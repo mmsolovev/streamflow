@@ -15,8 +15,8 @@ async def has_access(ctx):
 
 def setup(bot):
 
-    register_command("отбой", "Команда: !отбой Выключить бота", "mod")
-    register_command("старт", "Команда: !старт Включить бота", "mod")
+    register_command("отбой", "!отбой — выключить ответы бота на команды", "mod")
+    register_command("старт", "!старт — включить ответы бота на команды", "mod")
 
     @commands.command(name="отбой")
     async def stop_bot(ctx):

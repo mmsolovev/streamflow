@@ -796,6 +796,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bot-commands/{command_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Bot Command Detail
+         * @description Detailed command help and aggregated usage, filtered by viewer role.
+         */
+        get: operations["get_bot_command_detail_api_v1_bot_commands__command_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/bot-commands/{command_id}": {
         parameters: {
             query?: never;
@@ -1357,6 +1377,54 @@ export interface components {
              * @default self
              */
             bot_name: string;
+            /**
+             * Access Level
+             * @default user
+             */
+            access_level: string;
+            /** Details */
+            details?: string | null;
+            /** Examples */
+            examples?: string[];
+        };
+        /** BotCommandDetailView */
+        BotCommandDetailView: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Bot Name */
+            bot_name: string;
+            /** Is Visible */
+            is_visible: boolean;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Access Level
+             * @default user
+             */
+            access_level: string;
+            /**
+             * Usage Count
+             * @default 0
+             */
+            usage_count: number;
+            /** Details */
+            details: string;
+            /** Aliases */
+            aliases: string[];
+            /** Examples */
+            examples: string[];
+            /** Usage Last 30 Days */
+            usage_last_30_days: number;
+            /** Unique Users */
+            unique_users: number;
+            /** Last Used At */
+            last_used_at: string | null;
+            /** Usage By Month */
+            usage_by_month: components["schemas"]["BotCommandUsageMonth"][];
         };
         /**
          * BotCommandStateUpdateIn
@@ -1367,6 +1435,13 @@ export interface components {
             is_visible?: boolean | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /** BotCommandUsageMonth */
+        BotCommandUsageMonth: {
+            /** Month */
+            month: string;
+            /** Count */
+            count: number;
         };
         /**
          * BotCommandView
@@ -1385,6 +1460,16 @@ export interface components {
             is_visible: boolean;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Access Level
+             * @default user
+             */
+            access_level: string;
+            /**
+             * Usage Count
+             * @default 0
+             */
+            usage_count: number;
         };
         /**
          * ChannelInfo
@@ -4126,6 +4211,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BotCommandView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_bot_command_detail_api_v1_bot_commands__command_name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                command_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BotCommandDetailView"];
                 };
             };
             /** @description Validation Error */

@@ -6,11 +6,12 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
-from backend.deps import AdminDep, SessionDep
+from backend.deps import AdminDep, OptionalActorDep, SessionDep
 from backend.repositories import bot_commands as repo
 from backend.repositories.list_query import parse_list_query
 from backend.schemas.bot_command import (
     BotCommandCreateIn,
+    BotCommandDetailView,
     BotCommandStateUpdateIn,
     BotCommandView,
 )
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/bot-commands", tags=["bot-commands"])
 @router.get("", response_model=Page[BotCommandView])
 async def list_bot_commands(
     session: SessionDep,
+    actor: OptionalActorDep,
     search: str | None = Query(None, max_length=64),
     sort: str | None = Query(None, max_length=32),
     direction: str | None = Query(None, pattern="^(asc|desc)$"),
@@ -32,7 +34,7 @@ async def list_bot_commands(
     """Список команд из реестра `bot_commands`."""
     query = parse_list_query(search=search, sort=sort, direction=direction, filters=[])
     items, total, total_all, aggregates = await repo.list_bot_commands(
-        session, limit=limit, offset=offset, query=query
+        session, limit=limit, offset=offset, query=query, actor=actor
     )
     return Page[BotCommandView](
         items=[BotCommandView(**item) for item in items],
@@ -42,6 +44,24 @@ async def list_bot_commands(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/{command_name}", response_model=BotCommandDetailView)
+async def get_bot_command_detail(
+    command_name: str,
+    session: SessionDep,
+    actor: OptionalActorDep,
+) -> BotCommandDetailView:
+    """Detailed command help and aggregated usage, filtered by viewer role."""
+    item = await repo.get_bot_command_detail(
+        session, command_name=command_name, actor=actor
+    )
+    if item is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "not_found", "message": "Команда не найдена."},
+        )
+    return BotCommandDetailView(**item)
 
 
 @router.post("", response_model=BotCommandView, status_code=status.HTTP_201_CREATED)
@@ -66,6 +86,9 @@ async def create_bot_command(
     command = BotCommand(
         name=body.name,
         description=body.description,
+        details=body.details,
+        examples=body.examples,
+        access_level=body.access_level,
         created_at=datetime.now(timezone.utc).replace(tzinfo=None),
         bot_name=body.bot_name,
         is_active=True,
@@ -86,6 +109,9 @@ def _to_view(command: BotCommand) -> BotCommandView:
         bot_name=command.bot_name,
         is_visible=bool(command.is_visible),
         is_active=bool(command.is_active),
+        access_level=getattr(command, "access_level", None) or "user",
+        usage_count=int(getattr(command, "usage_count", 0) or 0),
+        rank=0,
     )
 
 

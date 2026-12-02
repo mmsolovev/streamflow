@@ -62,6 +62,7 @@ e2e/            Playwright
 | `/media/recordings` | `MediaPage section="recordings"` | готово |
 | `/media/clips` | `MediaPage section="clips"` | готово |
 | `/bot/commands` | `BotPage section="commands"` | готово |
+| `/bot/commands/:commandName` | `BotCommandDetailPage` | готово |
 | `/events` | `PlaceholderPage` | заглушка |
 | `/interactive` | `PlaceholderPage` | заглушка |
 | `/admin` | `ProtectedRoute → /admin/management` | admin |
@@ -79,7 +80,8 @@ e2e/            Playwright
 фильтры доступны по игре и автору. Twitch-плеер запускается кликом по обложке.
 Игра ведёт на её страницу, дата — к соответствующему стриму. Разделы статистики:
 `games`, `streams`, `releases`, `recommendations`, `hltb`. Раздел бота:
-`commands` (реестр `bot_commands`). Админ-разделы:
+`commands` (реестр `bot_commands`; список и подробная страница фильтруются по
+минимальному уровню доступа команды). Админ-разделы:
 `management`, `connections`, `telegram`, `links`; Telegram-подразделы — `start`,
 `during`, `end` (по умолчанию `end`).
 

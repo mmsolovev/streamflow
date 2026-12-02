@@ -88,6 +88,8 @@ def resolve_external_id(
     )
 
     for vod in candidates:
+        if _naive_vod_created_at(vod) is None:
+            continue
         if is_match(stream_for_match, vod):
             return extract_stream_id_from_vod(vod)
     return None

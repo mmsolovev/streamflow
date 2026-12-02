@@ -4,6 +4,9 @@
 `bot_commands` / `bot_command_aliases` и заполняется при старте бота через
 `services.command_registry.register_command(...)`. Команда `!команды` читает
 этот реестр и показывает только `is_active=True` и `is_visible=True`.
+На сайте команды дополнительно фильтруются по минимальному `access_level`
+(`user`, `editor`, `admin`; старые `all` и `mod` приводятся к `user` и `admin`);
+страница каждой команды показывает примеры и статистику использования.
 
 ## Права
 

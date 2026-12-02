@@ -15,6 +15,7 @@ from database.models import (
     StreamGame,
     StreamRecording,
     StreamRecordingMedia,
+    TelegramAnnouncement,
     TelegramAnnouncementMedia,
     TelegramAnnouncementVod,
     User,
@@ -63,7 +64,18 @@ async def _recording_preview_urls(
                 selected[int(recording_id)] = (priority, url)
 
     telegram_result = await session.execute(
-        select(TelegramAnnouncementVod.recording_id, MediaAsset)
+        select(StreamRecording.id, MediaAsset)
+        .select_from(TelegramAnnouncementVod)
+        .join(
+            StreamRecording,
+            or_(
+                TelegramAnnouncementVod.recording_id == StreamRecording.id,
+                and_(
+                    TelegramAnnouncementVod.recording_id.is_(None),
+                    TelegramAnnouncementVod.stream_db_id == StreamRecording.stream_id,
+                ),
+            ),
+        )
         .join(
             TelegramAnnouncementMedia,
             TelegramAnnouncementMedia.announcement_id
@@ -71,7 +83,7 @@ async def _recording_preview_urls(
         )
         .join(MediaAsset, MediaAsset.id == TelegramAnnouncementMedia.asset_id)
         .where(
-            TelegramAnnouncementVod.recording_id.in_(recording_ids),
+            StreamRecording.id.in_(recording_ids),
             TelegramAnnouncementMedia.role == "photo",
         )
         .order_by(
@@ -87,6 +99,49 @@ async def _recording_preview_urls(
             current is None or priorities["telegram_preview"] < current[0]
         ):
             selected[key] = (priorities["telegram_preview"], url)
+    # While a stream is live, the Telegram VOD job has not necessarily been
+    # created yet (it is normally created on stream.offline). Match an
+    # unresolved recording to the nearest Telegram announcement in the same
+    # stream-start window so its original photo can be displayed immediately.
+    unresolved_ids = [
+        recording_id for recording_id in recording_ids if recording_id not in selected
+    ]
+    if unresolved_ids:
+        live_result = await session.execute(
+            select(StreamRecording.id, Stream.started_at, TelegramAnnouncement.posted_at, MediaAsset)
+            .join(Stream, Stream.id == StreamRecording.stream_id)
+            .join(
+                TelegramAnnouncement,
+                and_(
+                    TelegramAnnouncement.posted_at >= Stream.started_at - timedelta(hours=1),
+                    TelegramAnnouncement.posted_at <= Stream.started_at + timedelta(minutes=60),
+                ),
+            )
+            .join(
+                TelegramAnnouncementMedia,
+                TelegramAnnouncementMedia.announcement_id == TelegramAnnouncement.id,
+            )
+            .join(MediaAsset, MediaAsset.id == TelegramAnnouncementMedia.asset_id)
+            .where(
+                StreamRecording.id.in_(unresolved_ids),
+                TelegramAnnouncementMedia.role == "photo",
+                Stream.started_at.is_not(None),
+                TelegramAnnouncement.status != "skipped",
+            )
+        )
+        nearest: dict[int, tuple[timedelta, str]] = {}
+        for recording_id, started_at, posted_at, asset in live_result.all():
+            url = public_asset_url(asset)
+            if url is None or started_at is None or posted_at is None:
+                continue
+            distance = abs(posted_at - started_at)
+            key = int(recording_id)
+            current = nearest.get(key)
+            if current is None or distance < current[0]:
+                nearest[key] = (distance, url)
+        for recording_id, (_, url) in nearest.items():
+            selected[recording_id] = (priorities["telegram_preview"], url)
+
     return {recording_id: item[1] for recording_id, item in selected.items()}
 
 

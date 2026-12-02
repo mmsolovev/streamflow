@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 
 import type { EntityColumn, SortDir } from '@/components/entity/types'
 import { cn } from '@/lib/cn'
@@ -28,6 +29,7 @@ export function EntityTable<T>({
   onFilterToggle,
   rowClassName,
   highlightedRowKey,
+  rowTo,
 }: {
   columns: EntityColumn<T>[]
   rows: T[]
@@ -44,7 +46,13 @@ export function EntityTable<T>({
   rowClassName?: string | ((row: T) => string)
   /** Ключ строки, которую нужно подсветить (например, только что добавленная игра). */
   highlightedRowKey?: string | number | null
+  rowTo?: (row: T) => string
 }) {
+  const navigate = useNavigate()
+  const isInteractive = (target: EventTarget | null) =>
+    target instanceof Element &&
+    Boolean(target.closest('a,button,input,textarea,select,[role="button"]'))
+
   return (
     <div className="flex flex-col">
       <div
@@ -74,7 +82,9 @@ export function EntityTable<T>({
                     active && 'text-[var(--accent)]',
                   )}
                 >
-                  <span className={cn('truncate', caseClass)}>{column.label}</span>
+                  <span className={cn('truncate', caseClass)} title={column.title}>
+                    {column.label}
+                  </span>
                   {active ? (
                     sortDir === 'asc' ? (
                       <ArrowUp className="h-3 w-3 shrink-0" />
@@ -93,10 +103,14 @@ export function EntityTable<T>({
                     filterActive && 'text-[var(--accent)]',
                   )}
                 >
-                  <span className={cn('truncate', caseClass)}>{column.label}</span>
+                  <span className={cn('truncate', caseClass)} title={column.title}>
+                    {column.label}
+                  </span>
                 </button>
               ) : (
-                <span className={cn('truncate', caseClass)}>{column.label}</span>
+                <span className={cn('truncate', caseClass)} title={column.title}>
+                  {column.label}
+                </span>
               )}
             </div>
           )
@@ -104,20 +118,46 @@ export function EntityTable<T>({
       </div>
 
       <div className="mt-2 flex flex-col gap-2">
-        {rows.map((row) => {
+        {rows.map((row, rowIndex) => {
           const key = rowKey(row)
+          const targetUrl = rowTo?.(row)
           const rowClasses =
             typeof rowClassName === 'function' ? rowClassName(row) : rowClassName
           const highlighted =
             highlightedRowKey !== null &&
             highlightedRowKey !== undefined &&
             String(key) === String(highlightedRowKey)
+          const clickable = Boolean(targetUrl)
           return (
             <div
               key={key}
               data-row-key={String(key)}
+              role={clickable ? 'link' : undefined}
+              tabIndex={clickable ? 0 : undefined}
+              onClick={
+                clickable
+                  ? (event) => {
+                      if (!isInteractive(event.target) && targetUrl) navigate(targetUrl)
+                    }
+                  : undefined
+              }
+              onKeyDown={
+                clickable
+                  ? (event) => {
+                      if (
+                        (event.key === 'Enter' || event.key === ' ') &&
+                        !isInteractive(event.target)
+                      ) {
+                        event.preventDefault()
+                        if (targetUrl) navigate(targetUrl)
+                      }
+                    }
+                  : undefined
+              }
               className={cn(
                 'grid min-h-[3.75rem] items-stretch gap-x-3 rounded-xl border-[0.5px] border-[var(--accent)] bg-[var(--card-bg)] px-4 py-3 transition-colors hover:[background:color-mix(in_srgb,var(--card-bg)_88%,var(--accent))]',
+                clickable &&
+                  'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
                 rowClasses,
                 highlighted &&
                   'ring-2 ring-[var(--accent)] [background:color-mix(in_srgb,var(--card-bg)_85%,var(--accent))]',
@@ -134,7 +174,7 @@ export function EntityTable<T>({
                     column.className,
                   )}
                 >
-                  {column.render(row)}
+                  {column.render(row, rowIndex)}
                 </div>
               ))}
             </div>

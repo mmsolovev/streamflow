@@ -2724,6 +2724,49 @@
         }
       }
     },
+    "/api/v1/bot-commands/{command_name}": {
+      "get": {
+        "tags": [
+          "bot-commands"
+        ],
+        "summary": "Get Bot Command Detail",
+        "description": "Detailed command help and aggregated usage, filtered by viewer role.",
+        "operationId": "get_bot_command_detail_api_v1_bot_commands__command_name__get",
+        "parameters": [
+          {
+            "name": "command_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Command Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BotCommandDetailView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/bot-commands/{command_id}": {
       "patch": {
         "tags": [
@@ -4028,6 +4071,30 @@
             "maxLength": 50,
             "title": "Bot Name",
             "default": "self"
+          },
+          "access_level": {
+            "type": "string",
+            "pattern": "^(user|editor|admin)$",
+            "title": "Access Level",
+            "default": "user"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
           }
         },
         "type": "object",
@@ -4037,6 +4104,106 @@
         ],
         "title": "BotCommandCreateIn",
         "description": "Новая команда другого бота (ручное добавление в реестр)."
+      },
+      "BotCommandDetailView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "bot_name": {
+            "type": "string",
+            "title": "Bot Name"
+          },
+          "is_visible": {
+            "type": "boolean",
+            "title": "Is Visible"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "access_level": {
+            "type": "string",
+            "title": "Access Level",
+            "default": "user"
+          },
+          "usage_count": {
+            "type": "integer",
+            "title": "Usage Count",
+            "default": 0
+          },
+          "details": {
+            "type": "string",
+            "title": "Details"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "usage_last_30_days": {
+            "type": "integer",
+            "title": "Usage Last 30 Days"
+          },
+          "unique_users": {
+            "type": "integer",
+            "title": "Unique Users"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "usage_by_month": {
+            "items": {
+              "$ref": "#/components/schemas/BotCommandUsageMonth"
+            },
+            "type": "array",
+            "title": "Usage By Month"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "bot_name",
+          "is_visible",
+          "is_active",
+          "details",
+          "aliases",
+          "examples",
+          "usage_last_30_days",
+          "unique_users",
+          "last_used_at",
+          "usage_by_month"
+        ],
+        "title": "BotCommandDetailView"
       },
       "BotCommandStateUpdateIn": {
         "properties": {
@@ -4067,6 +4234,24 @@
         "title": "BotCommandStateUpdateIn",
         "description": "Частичное обновление флагов команды (только администратор)."
       },
+      "BotCommandUsageMonth": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "count"
+        ],
+        "title": "BotCommandUsageMonth"
+      },
       "BotCommandView": {
         "properties": {
           "id": {
@@ -4092,6 +4277,16 @@
           "is_active": {
             "type": "boolean",
             "title": "Is Active"
+          },
+          "access_level": {
+            "type": "string",
+            "title": "Access Level",
+            "default": "user"
+          },
+          "usage_count": {
+            "type": "integer",
+            "title": "Usage Count",
+            "default": 0
           }
         },
         "type": "object",

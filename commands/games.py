@@ -9,7 +9,7 @@ from utils.delays import custom_delay, human_delay
 def setup(bot):
     register_command(
         "игры",
-        "Команда: !игры [название игры] — вывод статистики по игре на стриме",
+        "!игры [игра] — статистика игры со стримов канала",
         "all",
         aliases=["игра"],
     )

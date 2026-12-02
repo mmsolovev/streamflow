@@ -344,6 +344,7 @@ function makeColumns(
       render: (game) => game.currentStandalone ? null : (
         <FlagToggle
           value={game.liked}
+          variant="heart"
           label="Понравилось"
           onChange={flags.canEdit ? (next) => flags.onToggleLiked(game, next) : undefined}
           busy={flags.busyGameId === game.id}
@@ -358,6 +359,7 @@ function makeColumns(
       render: (game) => game.currentStandalone ? null : (
         <FlagToggle
           value={game.completed}
+          variant="check"
           label="Пройдено"
           onChange={
             flags.canEdit ? (next) => flags.onToggleCompleted(game, next) : undefined

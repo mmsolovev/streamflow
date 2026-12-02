@@ -23,8 +23,8 @@ from utils.time_format import format_hours_minutes
 logger = get_logger("services.hltb")
 
 HLTB_COMMAND_DESCRIPTION = (
-    "Команда: !hltb [название] — время прохождения игры с сайта HLTB, "
-    "если пусто берется текущая игра стрима"
+    "!hltb [игра] — примерное время прохождения по HowLongToBeat; "
+    "без аргумента — текущая игра стрима"
 )
 
 NON_GAME_CATEGORIES = {

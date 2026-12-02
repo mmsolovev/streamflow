@@ -391,10 +391,21 @@ class BotCommand(Base):
     id = Column(Integer, primary_key=True)
     name = Column(String(50), nullable=False, unique=True)
     description = Column(Text, nullable=False)
+    details = Column(Text)
+    examples = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    # user | editor | admin — minimum site role allowed to view the command.
+    access_level = Column(String(20), nullable=False, default="user", server_default="user")
     created_at = Column(DateTime)
     is_visible = Column(Boolean, default=True)
     is_active = Column(Boolean, default=True)
     bot_name = Column(String(50), nullable=False, default="self")
+    __table_args__ = (
+        CheckConstraint(
+            "access_level IN ('user', 'editor', 'admin')",
+            name="ck_bot_commands_access_level",
+        ),
+        Index("ix_bot_commands_access_level", "access_level"),
+    )
 
 
 class BotCommandAlias(Base):

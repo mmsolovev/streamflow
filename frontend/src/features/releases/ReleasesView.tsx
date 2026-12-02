@@ -167,6 +167,7 @@ function makeColumns(
       render: (release) => (
         <FlagToggle
           value={release.interested}
+          variant="check"
           label="Интересно"
           onChange={
             flags.canEdit ? (next) => flags.onToggleInterested(release, next) : undefined

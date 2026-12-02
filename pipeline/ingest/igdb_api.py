@@ -10,7 +10,7 @@ import random
 import time as _time
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from weakref import WeakKeyDictionary
 
 import aiohttp
@@ -253,7 +253,14 @@ async def search_recommendation_candidates(
 
 
 async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetadata]:
+    if limit <= 0:
+        return []
 
+    state = _get_state()
+    now_dt = datetime.now(timezone.utc)
+    now = int(now_dt.timestamp())
+    month_later = int((now_dt + timedelta(days=30)).timestamp())
+    timeout = aiohttp.ClientTimeout(total=30)
     async with aiohttp.ClientSession(timeout=timeout) as session:
         body = f"""
         fields
@@ -278,8 +285,9 @@ async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetada
         output: list[RecommendationMetadata] = []
 
         for game in results:
-            release_ts = game.get("first_release_date")
-            if not release_ts:
+            try:
+                release_ts = int(game.get("first_release_date"))
+            except (TypeError, ValueError):
                 continue
             if release_ts < now or release_ts > month_later:
                 continue

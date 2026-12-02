@@ -30,6 +30,9 @@ async def ensure_bot_commands(session: AsyncSession) -> None:
             cmd = BotCommand(
                 name=name,
                 description=info["description"],
+                details=info.get("details"),
+                examples=info.get("examples") or [],
+                access_level=info.get("access", "user"),
                 created_at=_utcnow(),
                 bot_name="self",
                 is_active=True,
@@ -37,6 +40,15 @@ async def ensure_bot_commands(session: AsyncSession) -> None:
             )
             session.add(cmd)
             await session.flush()
+        else:
+            # Internal command metadata is code-owned, so keep the public
+            # summary, detail page and access level aligned after bot updates.
+            cmd.description = info["description"]
+            cmd.details = info.get("details")
+            cmd.examples = info.get("examples") or []
+            cmd.access_level = info.get("access", "user")
+            cmd.bot_name = "self"
+            session.add(cmd)
 
         for alias in info.get("aliases", []):
             result = await session.execute(

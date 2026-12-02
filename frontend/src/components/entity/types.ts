@@ -22,8 +22,9 @@ export interface EntityColumn<T> {
   tieBreaks?: ((a: T, b: T) => number)[]
   /** Не переводить заголовок в верхний регистр (напр. аббревиатуры/бренды). */
   noUppercase?: boolean
+  title?: string
   align?: 'left' | 'right' | 'center'
   /** Доп. классы для ячейки (напр. ширины уже задаются grid-шаблоном). */
   className?: string
-  render: (row: T) => ReactNode
+  render: (row: T, index?: number) => ReactNode
 }
