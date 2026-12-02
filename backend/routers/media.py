@@ -174,7 +174,7 @@ async def list_recordings(
     sort: str = Query("date", pattern="^(date|views|title|duration)$"),
     direction: str = Query("desc", pattern="^(asc|desc)$"),
     filters: list[str] = Query(default=[]),
-    limit: int = Query(24, ge=1, le=100),
+    limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> Page[RecordingView]:
     items, total, total_all = await repo.list_recordings(
@@ -203,7 +203,7 @@ async def list_clips(
     sort: str = Query("views", pattern="^(date|views|title|duration)$"),
     direction: str = Query("desc", pattern="^(asc|desc)$"),
     filters: list[str] = Query(default=[]),
-    limit: int = Query(24, ge=1, le=100),
+    limit: int = Query(25, ge=1, le=100),
     offset: int = Query(0, ge=0),
 ) -> Page[ClipView]:
     items, total, total_all = await repo.list_clips(

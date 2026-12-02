@@ -47,7 +47,7 @@ def setup(bot):
 
     register_command(
         "команды",
-        "Команда: !команды [название команды] — описание команды, либо список доступных команд",
+        "!команды [название] — список команд или описание выбранной команды",
         "all",
         aliases = ["команда", "помощь", "help"],
     )
@@ -70,7 +70,7 @@ def setup(bot):
                 cmd = _find_command(rows, aliases, cmd_name)
                 if cmd is not None:
                     if cmd.description.strip():
-                        await ctx.send(cmd.description)
+                        await ctx.send(f"Команда: {cmd.description.strip()}")
                     else:
                         owner = f" (команда {cmd.bot_name})" if cmd.bot_name != "self" else ""
                         await ctx.send(f"Команда !{cmd.name}{owner} — описание не задано")

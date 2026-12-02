@@ -17,6 +17,9 @@ export function AddBotCommandModal({ open, onClose }: AddBotCommandModalProps) {
   const [botName, setBotName] = useState('')
   const [commandName, setCommandName] = useState('')
   const [description, setDescription] = useState('')
+  const [details, setDetails] = useState('')
+  const [examples, setExamples] = useState('')
+  const [accessLevel, setAccessLevel] = useState<'user' | 'editor' | 'admin'>('user')
 
   if (!open) return null
 
@@ -32,10 +35,19 @@ export function AddBotCommandModal({ open, onClose }: AddBotCommandModalProps) {
         name: commandName.trim(),
         description: description.trim(),
         bot_name: botName.trim() || 'self',
+        details: details.trim() || null,
+        examples: examples
+          .split('\n')
+          .map((example) => example.trim())
+          .filter(Boolean),
+        access_level: accessLevel,
       })
       setBotName('')
       setCommandName('')
       setDescription('')
+      setDetails('')
+      setExamples('')
+      setAccessLevel('user')
       onClose()
     } catch {
       // Ошибка уже показана в onError хука.
@@ -44,7 +56,7 @@ export function AddBotCommandModal({ open, onClose }: AddBotCommandModalProps) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex w-full max-w-lg flex-col overflow-hidden rounded-lg border border-[var(--accent)] bg-[var(--card-bg)] shadow-xl shadow-black/40">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-y-auto rounded-lg border border-[var(--accent)] bg-[var(--card-bg)] shadow-xl shadow-black/40">
         <div className="flex shrink-0 items-center justify-between border-b border-[color-mix(in_srgb,var(--accent)_30%,transparent)] px-5 py-3">
           <h2 className="font-social text-sm uppercase tracking-wide text-[var(--accent)]">
             Добавить команду
@@ -89,6 +101,46 @@ export function AddBotCommandModal({ open, onClose }: AddBotCommandModalProps) {
                   rows={3}
                   placeholder="Что делает команда"
                   className="w-full resize-none rounded-md border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--section-bg)] px-3 py-1.5 text-sm text-[var(--text)] outline-none transition-colors placeholder:text-[var(--text-muted)] focus:border-[var(--accent)]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  Права
+                </label>
+                <select
+                  value={accessLevel}
+                  onChange={(event) =>
+                    setAccessLevel(event.target.value as typeof accessLevel)
+                  }
+                  className="w-full rounded-md border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--section-bg)] px-3 py-1.5 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                >
+                  <option value="user">Пользователь</option>
+                  <option value="editor">Редактор</option>
+                  <option value="admin">Админ</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  Подробности
+                </label>
+                <textarea
+                  value={details}
+                  onChange={(event) => setDetails(event.target.value)}
+                  rows={3}
+                  placeholder="Подробное описание команды"
+                  className="w-full resize-y rounded-md border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--section-bg)] px-3 py-1.5 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                  Примеры (по одному на строку)
+                </label>
+                <textarea
+                  value={examples}
+                  onChange={(event) => setExamples(event.target.value)}
+                  rows={3}
+                  placeholder="!команда пример"
+                  className="w-full resize-y rounded-md border border-[color-mix(in_srgb,var(--accent)_30%,transparent)] bg-[var(--section-bg)] px-3 py-1.5 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
                 />
               </div>
               <div className="space-y-1">

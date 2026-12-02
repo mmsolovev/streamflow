@@ -74,7 +74,7 @@
 
 | Таблица | Назначение |
 |---|---|
-| `bot_commands` | реестр команд: name, description, `is_visible`, `is_active`, `bot_name` |
+| `bot_commands` | реестр команд: краткое description, подробные `details`/`examples`, минимальный `access_level`, `is_visible`, `is_active`, `bot_name` |
 | `bot_command_aliases` | алиасы команд |
 | `command_usage_logs` | статистика использования команд: `stream_id`, `invoked_name` (фактический алиас), `twitch_message_id`, `created_at` |
 | `calendar_days` | календарные даты (`day`, `month`, `day_of_year`) |
@@ -171,7 +171,7 @@ python -m pipeline.orchestrator.rollback_stats --stream 123
 
 ## Миграции
 
-Текущая история — `alembic/versions/0001…0027`:
+Текущая история — `alembic/versions/0001…0028`:
 
 - `0001` — начальная схема;
 - `0002` — аббревиатуры жанров/платформ;
@@ -198,5 +198,6 @@ python -m pipeline.orchestrator.rollback_stats --stream 123
 - `0025` — заголовки ссылок на обзоры игр.
 - `0026` — метаданные `stream_recordings`, Twitch VOD ID на клипах и устойчивые состояния/задачи синхронизации клипов.
 - `0027` — медиатека и типизированные связи, перенос IGDB/Twitch превью, ссылки соцсетей; удаление legacy-колонок обложек.
+- `0028` — уровни доступа, подробное описание и примеры команд.
 
 Проверить текущую ревизию: `.venv\Scripts\python.exe -m alembic current`.

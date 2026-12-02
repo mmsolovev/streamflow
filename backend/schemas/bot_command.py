@@ -1,6 +1,7 @@
 """Bot command DTOs (`bot_commands` registry)."""
 from __future__ import annotations
 
+from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -15,6 +16,24 @@ class BotCommandView(BaseModel):
     bot_name: str
     is_visible: bool
     is_active: bool
+    access_level: str = "user"
+    usage_count: int = 0
+    rank: int = 0
+
+
+class BotCommandUsageMonth(BaseModel):
+    month: str
+    count: int
+
+
+class BotCommandDetailView(BotCommandView):
+    details: str
+    aliases: list[str]
+    examples: list[str]
+    usage_last_30_days: int
+    unique_users: int
+    last_used_at: datetime | None
+    usage_by_month: list[BotCommandUsageMonth]
 
 
 class BotCommandStateUpdateIn(BaseModel):
@@ -31,6 +50,9 @@ class BotCommandCreateIn(BaseModel):
     description: str = Field(..., min_length=1)
     #: `self` — команда основного бота Mishgan; иначе имя внешнего бота.
     bot_name: str = Field("self", max_length=50)
+    access_level: str = Field("user", pattern="^(user|editor|admin)$")
+    details: str | None = None
+    examples: list[str] = Field(default_factory=list)
 
     @field_validator("name")
     @classmethod

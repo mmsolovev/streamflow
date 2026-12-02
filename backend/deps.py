@@ -144,6 +144,27 @@ async def get_current_actor(request: Request, user: CurrentUserDep) -> Actor:
 CurrentActorDep = Annotated[Actor, Depends(get_current_actor)]
 
 
+async def get_optional_current_actor(
+    session: SessionDep,
+    request: Request,
+) -> Actor | None:
+    """Resolve a web actor when a valid session cookie is present, else anonymous."""
+    settings = get_backend_settings()
+    if not request.cookies.get(settings.backend_cookie_name):
+        return None
+    try:
+        user = await _resolve_user(session, request)
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_401_UNAUTHORIZED:
+            return None
+        raise
+    actor = getattr(request.state, "actor", None)
+    return actor if actor is not None else actor_from_user(user)
+
+
+OptionalActorDep = Annotated[Actor | None, Depends(get_optional_current_actor)]
+
+
 def require_capability(capability: Capability) -> Callable[[Actor], Actor]:
     def _dependency(actor: CurrentActorDep) -> Actor:
         if not can(actor.role, capability, actor.restrictions):

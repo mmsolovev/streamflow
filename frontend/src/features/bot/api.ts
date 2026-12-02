@@ -1,5 +1,10 @@
 import { api } from '@/api/client'
-import type { BotCommandCreateBody, BotCommandView, BotCommandsPage } from '@/api/types'
+import type {
+  BotCommandCreateBody,
+  BotCommandDetailView,
+  BotCommandView,
+  BotCommandsPage,
+} from '@/api/types'
 
 export interface BotCommandListParams {
   search?: string
@@ -19,6 +24,13 @@ export interface BotCommandStatePatch {
 export function listBotCommands(params: BotCommandListParams): Promise<BotCommandsPage> {
   return api
     .get<BotCommandsPage>('/bot-commands', { params })
+    .then((response) => response.data)
+}
+
+/** Подробности команды, алиасы и статистика использования. */
+export function getBotCommandDetail(name: string): Promise<BotCommandDetailView> {
+  return api
+    .get<BotCommandDetailView>(`/bot-commands/${encodeURIComponent(name)}`)
     .then((response) => response.data)
 }
 

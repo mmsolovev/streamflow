@@ -24,7 +24,7 @@ async def _schedule_recommendation_sheets_sync(ctx, reason: str):
 def setup(bot):
     register_command(
         "рек",
-        "Команда: !рек [название игры] — предложить игру для стрима или проголосовать за уже предложенную",
+        "!рек [игра] — предложить игру для стрима или добавить голос",
         "all",
     )
 

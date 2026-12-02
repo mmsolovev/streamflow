@@ -28,7 +28,9 @@ import { MediaCard, type MediaItem } from './MediaCard'
 import { MediaPlayerModal } from './MediaPlayerModal'
 import { RecordingPreviewEditModal } from './RecordingPreviewEditModal'
 
-const PAGE_SIZE = 24
+// The recordings grid has five columns on wide screens; keep one full 5x5
+// page so the last slot is not left empty and the 25th card is not deferred.
+const PAGE_SIZE = 25
 const CLIP_PERIODS: { key: ClipPeriod; label: string }[] = [
   { key: 'day', label: 'День' },
   { key: 'week', label: 'Неделя' },

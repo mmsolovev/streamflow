@@ -49,6 +49,7 @@ export type HltbLookup = Schemas['HltbLookupOut']
 export type HltbAddResult = Schemas['HltbAddOut']
 
 export type BotCommandView = Schemas['BotCommandView']
+export type BotCommandDetailView = Schemas['BotCommandDetailView']
 export type BotCommandsPage = Schemas['Page_BotCommandView_']
 export type BotCommandCreateBody = Schemas['BotCommandCreateIn']
 

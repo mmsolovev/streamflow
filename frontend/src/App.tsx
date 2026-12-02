@@ -4,6 +4,7 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { AdminPage } from '@/pages/AdminPage'
 import { BotPage } from '@/pages/BotPage'
+import { BotCommandDetailPage } from '@/pages/BotCommandDetailPage'
 import { GameDetailPage } from '@/pages/GameDetailPage'
 import { MediaPage } from '@/pages/MediaPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
@@ -24,13 +25,11 @@ export default function App() {
         <Route path="recommendations" element={<StatsPage section="recommendations" />} />
         <Route path="hltb" element={<StatsPage section="hltb" />} />
         <Route path="media" element={<Navigate to="/media/recordings" replace />} />
-        <Route
-          path="media/recordings"
-          element={<MediaPage section="recordings" />}
-        />
+        <Route path="media/recordings" element={<MediaPage section="recordings" />} />
         <Route path="media/clips" element={<MediaPage section="clips" />} />
         <Route path="privacy" element={<PrivacyPage />} />
         <Route path="bot" element={<Navigate to="/bot/commands" replace />} />
+        <Route path="bot/commands/:commandName" element={<BotCommandDetailPage />} />
         <Route path="bot/commands" element={<BotPage section="commands" />} />
         <Route
           path="events"

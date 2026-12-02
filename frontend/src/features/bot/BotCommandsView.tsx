@@ -24,12 +24,20 @@ import { useTableSort } from '@/hooks/useTableSort'
 import { formatNumber } from '@/lib/format'
 
 const PAGE_SIZE = 50
+type RankedBotCommand = BotCommandView & { rank: number }
 
-const GRID = `minmax(120px, 0.7fr) minmax(340px, 3.4fr) minmax(150px, 0.9fr) 110px 120px`
+const GRID = `64px 120px minmax(360px, 1fr) 150px 100px 100px 130px`
+const PUBLIC_GRID = `64px 120px minmax(360px, 1fr) 150px 130px`
 
 /** Команда основного бота в реестре хранится как `self`. */
 function botLabel(botName: string): string {
   return botName === 'self' ? 'mishgan_sol' : botName
+}
+
+function accessLabel(access: string): string {
+  if (access === 'admin') return 'Админ'
+  if (access === 'editor') return 'Редактор'
+  return 'Все'
 }
 
 /** Раздел «Команды»: реестр `bot_commands` одной таблицей-«островками». */
@@ -43,8 +51,19 @@ export function BotCommandsView() {
   const debouncedSearch = useDebouncedValue(search)
   const [addOpen, setAddOpen] = useState(false)
 
-  const columns = useMemo<EntityColumn<BotCommandView>[]>(
-    () => [
+  const columns = useMemo<EntityColumn<RankedBotCommand>[]>(() => {
+    const base: EntityColumn<RankedBotCommand>[] = [
+      {
+        // Внутренний ключ остаётся `usage`, чтобы сервер сохранил сортировку по популярности.
+        key: 'usage',
+        label: 'Ранг',
+        align: 'center',
+        sortValue: (command) => command.usage_count,
+        defaultDir: 'desc',
+        render: (command) => (
+          <span className="text-[var(--text-muted)]">#{command.rank}</span>
+        ),
+      },
       {
         key: 'name',
         label: 'Команда',
@@ -76,55 +95,83 @@ export function BotCommandsView() {
           </span>
         ),
       },
-      {
-        key: 'visible',
-        label: 'Показывать',
-        align: 'center',
-        render: (command) => (
-          <FlagToggle
-            value={command.is_visible}
-            label="Показывать в списке команд"
-            onChange={
-              isAdmin
-                ? (next) =>
-                    updateState({
-                      commandId: command.id,
-                      patch: { is_visible: next },
-                    })
-                : undefined
-            }
-            busy={busyCommandId === command.id}
-          />
-        ),
-      },
-      {
-        key: 'access',
-        label: 'Доступность',
-        align: 'center',
-        render: (command) => (
-          <FlagToggle
-            value={command.is_active}
-            label="Команда доступна"
-            onChange={
-              isAdmin
-                ? (next) =>
-                    updateState({
-                      commandId: command.id,
-                      patch: { is_active: next },
-                    })
-                : undefined
-            }
-            busy={busyCommandId === command.id}
-          />
-        ),
-      },
-    ],
-    [isAdmin, busyCommandId, updateState],
-  )
+    ]
+    if (isAdmin) {
+      base.push(
+        {
+          key: 'visible',
+          label: '!команды',
+          noUppercase: true,
+          title: 'Отображать в команде !команды в чате',
+          align: 'center',
+          render: (command) => (
+            <FlagToggle
+              value={command.is_visible}
+              variant="switch"
+              label="Отображать в команде !команды в чате"
+              onChange={
+                isAdmin
+                  ? (next) =>
+                      updateState({
+                        commandId: command.id,
+                        patch: { is_visible: next },
+                      })
+                  : undefined
+              }
+              busy={busyCommandId === command.id}
+            />
+          ),
+        },
+        {
+          key: 'active',
+          label: 'Включена',
+          title: 'Команда доступна в чате',
+          align: 'center',
+          render: (command) => (
+            <FlagToggle
+              value={command.is_active}
+              variant="switch"
+              label="Команда доступна"
+              onChange={
+                isAdmin
+                  ? (next) =>
+                      updateState({
+                        commandId: command.id,
+                        patch: { is_active: next },
+                      })
+                  : undefined
+              }
+              busy={busyCommandId === command.id}
+            />
+          ),
+        },
+      )
+    }
+    base.push({
+      key: 'access',
+      label: 'Доступ',
+      align: 'center',
+      sortValue: (command) => command.access_level,
+      render: (command) => (
+        <span
+          className={
+            command.access_level === 'admin'
+              ? 'text-red-300'
+              : command.access_level === 'editor'
+                ? 'text-amber-300'
+                : 'text-[var(--text-muted)]'
+          }
+        >
+          {accessLabel(command.access_level)}
+        </span>
+      ),
+    })
+    return base
+  }, [isAdmin, busyCommandId, updateState])
 
   const { sortKey, sortDir, onSort } = useTableSort([], columns, {
-    key: 'name',
-    dir: 'asc',
+    key: 'usage',
+    dir: 'desc',
   })
 
   // Поиск, сортировка и пагинация — на сервере.
@@ -138,7 +185,7 @@ export function BotCommandsView() {
 
   useResetOffsetOn(setOffset, [debouncedSearch, sortKey, sortDir])
 
-  const pageItems = query.data?.items ?? []
+  const pageItems = (query.data?.items ?? []) as RankedBotCommand[]
   const total = query.data?.total ?? 0
   const totalAll = query.data?.total_all ?? 0
   const aggregates = query.data?.aggregates
@@ -174,11 +221,9 @@ export function BotCommandsView() {
         }
         hint={
           <>
-            Команда бота:{' '}
-            <span className="font-social text-[var(--accent)]">
-              !команды [название команды]
-            </span>{' '}
-            — написать в чат Twitch для получения краткого описания команды
+            Подробности и примеры — нажмите на строку команды. Вызовите в Twitch-чате{' '}
+            <span className="font-social text-[var(--accent)]">!команды [название]</span>{' '}
+            чтобы получить краткую справку.
           </>
         }
       >
@@ -191,7 +236,7 @@ export function BotCommandsView() {
       </SectionHeader>
 
       {query.isLoading ? (
-        <TableSkeleton columns={5} />
+        <TableSkeleton columns={isAdmin ? 7 : 5} />
       ) : query.isError ? (
         <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : pageItems.length === 0 ? (
@@ -205,8 +250,9 @@ export function BotCommandsView() {
             sortKey={sortKey}
             sortDir={sortDir}
             onSort={onSort}
-            gridTemplate={GRID}
-            minWidth="900px"
+            gridTemplate={isAdmin ? GRID : PUBLIC_GRID}
+            minWidth={isAdmin ? '1100px' : '900px'}
+            rowTo={(command) => `/bot/commands/${encodeURIComponent(command.name)}`}
           />
           <Pagination
             total={total}

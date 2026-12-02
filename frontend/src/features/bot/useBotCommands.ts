@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import type { BotCommandCreateBody, BotCommandsPage } from '@/api/types'
 import {
   createBotCommand,
+  getBotCommandDetail,
   listBotCommands,
   updateBotCommandState,
 } from '@/features/bot/api'
@@ -15,6 +16,14 @@ export function useBotCommandsList(params: BotCommandListParams) {
     queryKey: ['bot-commands', 'list', params],
     queryFn: () => listBotCommands(params),
     placeholderData: (previous) => previous,
+  })
+}
+
+export function useBotCommandDetail(name: string) {
+  return useQuery({
+    queryKey: ['bot-commands', 'detail', name],
+    queryFn: () => getBotCommandDetail(name),
+    enabled: Boolean(name),
   })
 }
 
