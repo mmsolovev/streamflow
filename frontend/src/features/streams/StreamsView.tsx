@@ -9,6 +9,7 @@ import { EntityList } from '@/components/entity/EntityList'
 import { GameCoverStrip } from '@/components/entity/GameCoverStrip'
 import { ParticipantsCell } from '@/components/entity/ParticipantsCell'
 import { TagsCell } from '@/components/entity/TagsCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -41,7 +42,8 @@ import { buildTagFilterEntries, streamTagGroups } from '@/lib/tags'
 
 const PAGE_SIZE = 24
 
-const GRID = `120px minmax(200px, 2.5fr) minmax(350px, 2.2fr) 148px 80px 80px minmax(160px, 1.2fr) ${TAGS_COLUMN_WIDTH}`
+// 20% ширины участников отдано названию: 1.2fr → 0.96fr, 2.5fr → 2.74fr.
+const GRID = `120px minmax(200px, 2.74fr) minmax(350px, 2.2fr) 148px 80px 80px minmax(128px, 0.96fr) ${TAGS_COLUMN_WIDTH}`
 
 const tagKey = (value: string) => `tag:${value}`
 const participantKey = (login: string) => `participant:${login.trim().toLowerCase()}`
@@ -57,9 +59,12 @@ type StreamTableItem = StreamView & { live?: CurrentStreamView }
 
 function LiveMentionParticipants({ logins }: { logins: string[] }) {
   if (logins.length === 0) return null
+  const orderedLogins = [...logins].sort(
+    (left, right) => left.length - right.length || left.localeCompare(right, 'ru'),
+  )
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {logins.map((login) => (
+      {orderedLogins.map((login) => (
         <a
           key={login.toLowerCase()}
           href={`https://www.twitch.tv/${login.toLowerCase()}`}
@@ -82,6 +87,7 @@ function makeColumns(
   onParticipantClick: (login: string) => void,
   gamesByName: Map<string, import('@/lib/games').GameRef>,
   participantActions: ParticipantActions,
+  tagActions: { editMode: boolean; onEdit: (gameId: number, gameName: string) => void },
 ): EntityColumn<StreamTableItem>[] {
   return [
     {
@@ -135,7 +141,7 @@ function makeColumns(
     },
     {
       key: 'vod',
-      label: 'Ссылка',
+      label: 'Записи',
       align: 'center',
       filterValue: (stream) =>
         Boolean(stream.vod_urls?.length || stream.vod_url),
@@ -183,7 +189,7 @@ function makeColumns(
           to={`/media/clips?period=all&filters=stream%3A${stream.id}`}
           className="font-social text-[var(--brand-twitch)] transition-opacity hover:opacity-80"
         >
-          Клипы
+          Clips
         </Link>
       ),
     },
@@ -191,6 +197,7 @@ function makeColumns(
       key: 'participants',
       label: 'Участники',
       sortValue: (stream) => stream.participants.length,
+      filterValue: (stream) => stream.participants.length > 0,
       defaultDir: 'desc',
       render: (stream) =>
         stream.live ? (
@@ -212,11 +219,13 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (stream) => (
-        <TagsCell
-          groups={streamTagGroups(stream.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
+          <TagsCell groups={streamTagGroups(stream.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          {tagActions.editMode ? stream.games.map((gameName) => {
+            const game = gamesByName.get(normalizeGameName(gameName))
+            return game ? <GameTagsEditButton key={game.id} onClick={() => tagActions.onEdit(game.id, gameName)} gameName={gameName} /> : null
+          }) : null}
+        </span>
       ),
     },
   ]
@@ -240,6 +249,7 @@ export function StreamsView() {
     Number.isInteger(streamIdParam) && streamIdParam > 0 ? streamIdParam : undefined
   const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
     stream: StreamView
     participant: StreamParticipant
@@ -296,6 +306,7 @@ export function StreamsView() {
             setConfirmTarget({ stream, participant }),
           onAdd: (stream) => setAddTarget(stream),
         },
+        { editMode, onEdit: (id, name) => setTagsTarget({ id, name }) },
       ),
     [
       activeTags,
@@ -311,6 +322,18 @@ export function StreamsView() {
     key: 'date',
     dir: 'desc',
   })
+
+  const onSortWithParticipantFilter = useCallback(
+    (key: string) => {
+      onSort(key)
+      if (key === 'participants' && !activeFilters.includes('participants')) {
+        setActiveFilters((prev) =>
+          prev.includes('participants') ? prev : [...prev, 'participants'],
+        )
+      }
+    },
+    [activeFilters, onSort],
+  )
 
   // Сортировка, поиск, фильтры и пагинация — на сервере.
   const query = useStreamsList({
@@ -466,6 +489,8 @@ export function StreamsView() {
         />
       </SectionHeader>
 
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
+
       <ConfirmDialog
         open={confirmTarget !== null}
         title="Удалить участника"
@@ -524,7 +549,7 @@ export function StreamsView() {
             }
             sortKey={sortKey}
             sortDir={sortDir}
-            onSort={onSort}
+            onSort={onSortWithParticipantFilter}
             activeFilters={activeFilters}
             onFilterToggle={toggleFilter}
             gridTemplate={GRID}

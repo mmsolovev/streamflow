@@ -1,6 +1,7 @@
 ﻿import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Plus } from 'lucide-react'
+import { Check, Pencil, Plus, X } from 'lucide-react'
+import { toast } from 'sonner'
 
 import type { HltbView } from '@/api/types'
 import { EntityList } from '@/components/entity/EntityList'
@@ -14,7 +15,8 @@ import { TableSkeleton } from '@/components/ui/Skeleton'
 import { StatChip } from '@/components/ui/StatChip'
 import { useAuth } from '@/features/auth/context'
 import { AddHltbModal } from '@/features/hltb/AddHltbModal'
-import { useHltbList } from '@/features/hltb/useHltb'
+import { useHltbList, useUpdateHltbManual } from '@/features/hltb/useHltb'
+import type { HltbManualTimes } from '@/features/hltb/api'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useFocusGameRow } from '@/hooks/useFocusGameRow'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
@@ -31,15 +33,68 @@ function hltbCellValue(value: number | null | undefined): string | null {
   return value == null || value <= 0 ? null : formatHltbTime(value)
 }
 
+const TIME_FIELDS: Array<{ key: keyof HltbManualTimes; label: string }> = [
+  { key: 'all_styles', label: 'Все стили' },
+  { key: 'main_story', label: 'Сюжет' },
+  { key: 'main_extra', label: 'Сюжет+Доп' },
+  { key: 'completionist', label: 'Полное' },
+  { key: 'coop', label: 'Кооп' },
+  { key: 'multiplayer', label: 'Мультиплеер' },
+]
+
+type Draft = Record<keyof HltbManualTimes, string>
+
+function draftFor(item: HltbView): Draft {
+  return Object.fromEntries(
+    TIME_FIELDS.map(({ key }) => [key, item[key] == null ? '' : String(item[key])]),
+  ) as Draft
+}
+
+function parseDraft(draft: Draft): HltbManualTimes {
+  const result = {} as HltbManualTimes
+  for (const { key, label } of TIME_FIELDS) {
+    const raw = draft[key].trim().replace(',', '.')
+    if (!raw) {
+      result[key] = null
+      continue
+    }
+    const value = Number(raw)
+    if (!Number.isFinite(value) || value < 0) throw new Error(`«${label}» должно быть неотрицательным числом.`)
+    result[key] = value
+  }
+  return result
+}
+
 /** Раздел «HowLongToBeat»: время прохождения игр (по данным game_metadata_hltb). */
 export function HltbTable() {
   const { canEdit } = useAuth()
   const [offset, setOffset] = useOffset()
   const [searchParams] = useSearchParams()
   const [addOpen, setAddOpen] = useState(false)
+  const [editMode, setEditMode] = useState(false)
+  const [drafts, setDrafts] = useState<Record<number, Draft>>({})
+  const updateManual = useUpdateHltbManual({ notify: false })
 
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
   const debouncedSearch = useDebouncedValue(search)
+
+  const timeInput = useCallback((item: HltbView, key: keyof HltbManualTimes) => {
+    const value = drafts[item.id]?.[key] ?? (item[key] == null ? '' : String(item[key]))
+    return (
+      <input
+        type="text"
+        inputMode="decimal"
+        value={value}
+        onChange={(event) => setDrafts((current) => ({
+          ...current,
+          [item.id]: { ...(current[item.id] ?? draftFor(item)), [key]: event.target.value },
+        }))}
+        placeholder="—"
+        className="w-20 rounded border border-white/15 bg-[var(--section-bg)] px-1.5 py-1 text-center text-xs text-[var(--text)] outline-none focus:border-[var(--accent)]"
+        aria-label={`${item.name}: ${TIME_FIELDS.find((field) => field.key === key)?.label}`}
+      />
+    )
+  }, [drafts])
 
   const columns = useMemo<EntityColumn<HltbView>[]>(
     () => [
@@ -64,7 +119,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.all_styles ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.all_styles),
+        render: (item) => editMode ? timeInput(item, 'all_styles') : hltbCellValue(item.all_styles),
       },
       {
         key: 'story',
@@ -72,7 +127,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.main_story ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.main_story),
+        render: (item) => editMode ? timeInput(item, 'main_story') : hltbCellValue(item.main_story),
       },
       {
         key: 'extra',
@@ -80,7 +135,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.main_extra ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.main_extra),
+        render: (item) => editMode ? timeInput(item, 'main_extra') : hltbCellValue(item.main_extra),
       },
       {
         key: 'completionist',
@@ -88,7 +143,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.completionist ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.completionist),
+        render: (item) => editMode ? timeInput(item, 'completionist') : hltbCellValue(item.completionist),
       },
       {
         key: 'coop',
@@ -96,7 +151,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.coop ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.coop),
+        render: (item) => editMode ? timeInput(item, 'coop') : hltbCellValue(item.coop),
       },
       {
         key: 'multiplayer',
@@ -104,7 +159,7 @@ export function HltbTable() {
         align: 'center',
         defaultDir: 'asc',
         sortValue: (item) => item.multiplayer ?? Number.POSITIVE_INFINITY,
-        render: (item) => hltbCellValue(item.multiplayer),
+        render: (item) => editMode ? timeInput(item, 'multiplayer') : hltbCellValue(item.multiplayer),
       },
       {
         key: 'link',
@@ -123,7 +178,7 @@ export function HltbTable() {
           ) : null,
       },
     ],
-    [],
+    [editMode, timeInput],
   )
 
   const { sortKey, sortDir, onSort } = useTableSort([], columns, {
@@ -156,6 +211,34 @@ export function HltbTable() {
 
   const handleSearch = useCallback((value: string) => setSearch(value), [])
 
+  const startEditing = () => {
+    setDrafts(Object.fromEntries(pageItems.map((item) => [item.id, draftFor(item)])))
+    setEditMode(true)
+  }
+
+  const saveEditing = async () => {
+    let valuesByGame: Array<{ gameId: number; values: HltbManualTimes }>
+    try {
+      valuesByGame = pageItems.map((item) => ({
+        gameId: item.id,
+        values: parseDraft(drafts[item.id] ?? draftFor(item)),
+      }))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Проверьте введённые значения.')
+      return
+    }
+    try {
+      for (const item of valuesByGame) {
+        await updateManual.mutateAsync(item)
+      }
+      setEditMode(false)
+      setDrafts({})
+      toast.success('Ручные значения времени прохождения сохранены.')
+    } catch {
+      // Ошибку показывает mutation или валидация формы.
+    }
+  }
+
   return (
     <div className="flex flex-1 flex-col">
       <SectionHeader
@@ -178,18 +261,27 @@ export function HltbTable() {
             </>
           ) : undefined
         }
-        action={
-          canEdit ? (
-            <button
-              type="button"
-              onClick={() => setAddOpen(true)}
-              className="flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90"
-            >
-              <Plus className="h-4 w-4" />
-              Добавить игру
+        action={canEdit ? (
+          <>
+            <button type="button" onClick={() => setAddOpen(true)} className="flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90">
+              <Plus className="h-4 w-4" /> Добавить игру
             </button>
-          ) : undefined
-        }
+            {!editMode ? (
+              <button type="button" onClick={startEditing} className="flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)]">
+                <Pencil className="h-4 w-4" /> Редактирование
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={() => { setEditMode(false); setDrafts({}) }} disabled={updateManual.isPending} className="flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-40">
+                  <X className="h-4 w-4" /> Отмена
+                </button>
+                <button type="button" onClick={() => void saveEditing()} disabled={updateManual.isPending} className="flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:opacity-90 disabled:opacity-40">
+                  <Check className="h-4 w-4" /> Сохранить
+                </button>
+              </>
+            )}
+          </>
+        ) : undefined}
         hint={
           <>
             Команда бота:{' '}

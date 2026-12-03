@@ -22,8 +22,6 @@ from database.models import (
     game_recommendations,
     streamers_on_stream,
 )
-from backend.repositories._shared import JUST_CHATTING_NAMES
-
 #: Платформы, которые попадают в теги (как в `game_tags`).
 _LIGHT_PLATFORM_NAMES = {"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}
 _LIGHT_PLATFORM_ABBR = {"PC", "PS4", "PS5"}
@@ -109,11 +107,7 @@ def stream_participant_condition(
 
 
 def stream_tag_condition(stream_id_column, values: list[str]) -> ColumnElement | None:
-    """Тег стрима (жанр игры, «Общение», «Участники», «IRL»).
-
-    Жанры берутся из игр стрима (как в `_genres_by_game_map`), остальные
-    значения — из самих тегов стрима.
-    """
+    """Фильтр по жанрам игр, связанных со стримом."""
     if not values:
         return None
     parts = []
@@ -121,26 +115,10 @@ def stream_tag_condition(stream_id_column, values: list[str]) -> ColumnElement |
         like = value.strip().lower()
         if not like:
             continue
-        if like == "общение":
-            parts.append(_stream_just_chatting_condition(stream_id_column))
-        elif like == "участники":
-            parts.append(
-                select(streamers_on_stream.c.stream_id)
-                .where(streamers_on_stream.c.stream_id == stream_id_column)
-                .exists()
-            )
-        elif like == "irl":
-            parts.append(
-                select(StreamGame.stream_id)
-                .where(
-                    StreamGame.stream_id == stream_id_column,
-                    or_(
-                        func.lower(func.coalesce(Stream.title, "")).like("%irl%"),
-                        func.lower(func.coalesce(Game.name, "")).like("%irl%"),
-                    ),
-                )
-                .exists()
-            )
+        if like == "irl":
+            parts.append(_stream_irl_condition(stream_id_column))
+        elif like == "кооп":
+            parts.append(_stream_coop_condition(stream_id_column))
         else:
             parts.append(_stream_genre_condition(stream_id_column, like))
     if not parts:
@@ -162,17 +140,23 @@ def _stream_genre_condition(stream_id_column, like: str) -> ColumnElement:
     )
 
 
-def _stream_just_chatting_condition(stream_id_column) -> ColumnElement:
-    """В стриме есть «Just Chatting» (тег «Общение»)."""
-    return (
+def _stream_irl_condition(stream_id_column) -> ColumnElement:
+    return or_(
+        func.lower(func.coalesce(Stream.title, "")).like("%irl%"),
         select(StreamGame.stream_id)
         .join(Game, Game.id == StreamGame.game_id)
         .where(
             StreamGame.stream_id == stream_id_column,
-            func.lower(Game.name).in_([name.lower() for name in JUST_CHATTING_NAMES]),
+            func.lower(Game.name) == "irl",
         )
-        .exists()
+        .exists(),
     )
+
+
+def _stream_coop_condition(stream_id_column) -> ColumnElement:
+    return select(streamers_on_stream.c.stream_id).where(
+        streamers_on_stream.c.stream_id == stream_id_column,
+    ).exists()
 
 
 def _recommender_label(login: str, display_name: str | None) -> str:
@@ -210,12 +194,7 @@ async def filter_options_for_games(
             select(func.coalesce(Platform.abbreviation, Platform.name))
             .join(game_platforms, game_platforms.c.platform_id == Platform.id)
             .join(game_ids, game_ids.c.id == game_platforms.c.game_id)
-            .where(
-                or_(
-                    Platform.name.in_(_LIGHT_PLATFORM_NAMES),
-                    Platform.abbreviation.in_(_LIGHT_PLATFORM_ABBR),
-                )
-            )
+            .where(Platform.name.in_(_LIGHT_PLATFORM_NAMES))
             .distinct()
         )
     ).scalars().all()
@@ -252,7 +231,7 @@ async def filter_options_for_games(
 
     return {
         "tags": sorted(
-            {value for value in genres if value and value not in JUST_CHATTING_NAMES}
+            {value for value in genres if value}
         ),
         "platforms": sorted({value.lower() for value in platforms if value}),
         "recommenders": recommender_entries,

@@ -470,7 +470,7 @@ async def _tags_map(session: AsyncSession, game_ids: list[int]) -> dict[int, str
     )
     genres_by_game: dict[int, list[str]] = {gid: [] for gid in ids}
     for game_id, value in genres_result.all():
-        if value and value not in JUST_CHATTING_NAMES:
+        if value:
             genres_by_game.setdefault(game_id, []).append(value)
 
     platforms_result = await session.execute(
@@ -478,10 +478,7 @@ async def _tags_map(session: AsyncSession, game_ids: list[int]) -> dict[int, str
         .join(Platform, Platform.id == game_platforms.c.platform_id)
         .where(
             game_platforms.c.game_id.in_(ids),
-            or_(
-                Platform.name.in_(_LIGHT_PLATFORMS),
-                Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
+            Platform.name.in_(_LIGHT_PLATFORMS),
         )
         .order_by(Platform.name)
     )
@@ -767,19 +764,86 @@ async def list_games_filter_options(session: AsyncSession) -> dict[str, list[str
         await session.execute(
             select(func.coalesce(Platform.abbreviation, Platform.name))
             .join(game_platforms, game_platforms.c.platform_id == Platform.id)
-            .where(
-                or_(
-                    Platform.name.in_(_LIGHT_PLATFORMS),
-                    Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
-                )
-            )
+            .where(Platform.name.in_(_LIGHT_PLATFORMS))
             .distinct()
         )
     ).scalars().all()
 
-    tags = sorted({value for value in genres if value and value not in JUST_CHATTING_NAMES})
+    tags = sorted({value for value in genres if value})
     platform_names = sorted({value.lower() for value in platforms if value})
     return {"tags": tags, "platforms": platform_names}
+
+
+async def get_game_tags(session: AsyncSession, game_id: int) -> dict | None:
+    game = await session.get(Game, game_id)
+    if game is None:
+        return None
+    genres = (
+        await session.execute(
+            select(Genre.name)
+            .join(game_genres, game_genres.c.genre_id == Genre.id)
+            .where(game_genres.c.game_id == game_id)
+            .order_by(func.lower(Genre.name))
+        )
+    ).scalars().all()
+    platforms = (
+        await session.execute(
+            select(Platform.name)
+            .join(game_platforms, game_platforms.c.platform_id == Platform.id)
+            .where(game_platforms.c.game_id == game_id)
+            .order_by(func.lower(Platform.name))
+        )
+    ).scalars().all()
+    return {
+        "game_id": game.id,
+        "game_name": game.name,
+        "genres": list(genres),
+        "platforms": list(platforms),
+    }
+
+
+async def update_game_tags(
+    session: AsyncSession,
+    game_id: int,
+    *,
+    genres: list[str],
+    platforms: list[str],
+) -> dict | None:
+    game = await session.get(Game, game_id)
+    if game is None:
+        return None
+
+    await session.execute(game_genres.delete().where(game_genres.c.game_id == game_id))
+    await session.execute(game_platforms.delete().where(game_platforms.c.game_id == game_id))
+
+    async def resolve_ids(values: list[str], model):
+        resolved: list[int] = []
+        for name in values:
+            item = (
+                await session.execute(
+                    select(model).where(func.lower(model.name) == name.casefold()).limit(1)
+                )
+            ).scalar_one_or_none()
+            if item is None:
+                item = model(name=name, created_at=datetime.utcnow())
+                session.add(item)
+                await session.flush()
+            resolved.append(int(item.id))
+        return resolved
+
+    genre_ids = await resolve_ids(genres, Genre)
+    platform_ids = await resolve_ids(platforms, Platform)
+    if genre_ids:
+        await session.execute(
+            game_genres.insert(),
+            [{"game_id": game_id, "genre_id": genre_id} for genre_id in genre_ids],
+        )
+    if platform_ids:
+        await session.execute(
+            game_platforms.insert(),
+            [{"game_id": game_id, "platform_id": platform_id} for platform_id in platform_ids],
+        )
+    return await get_game_tags(session, game_id)
 
 
 async def list_game_streams(
@@ -829,7 +893,7 @@ async def get_game(
                 .where(game_genres.c.game_id == game.id)
             )
         ).all()
-        if r[0] and r[0] not in JUST_CHATTING_NAMES
+        if r[0]
     ]
     platforms = [
         r[0]

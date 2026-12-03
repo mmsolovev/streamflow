@@ -1,7 +1,9 @@
 """HLTB DTOs."""
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+import math
+
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class HltbView(BaseModel):
@@ -61,4 +63,37 @@ class HltbAddOut(BaseModel):
     hltb_id: str
     hltb_name: str | None = None
     all_styles: float | None = None
+    message: str
+
+
+class HltbManualUpdateIn(BaseModel):
+    """Ручные значения времени прохождения в часах."""
+
+    all_styles: float | None = None
+    main_story: float | None = None
+    main_extra: float | None = None
+    completionist: float | None = None
+    coop: float | None = None
+    multiplayer: float | None = None
+
+    @field_validator(
+        "all_styles",
+        "main_story",
+        "main_extra",
+        "completionist",
+        "coop",
+        "multiplayer",
+    )
+    @classmethod
+    def normalize_hours(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("Время должно быть неотрицательным конечным числом часов.")
+        # HLTB displays whole minutes in the UI; keep the same precision in DB.
+        return round(value * 60) / 60
+
+
+class HltbManualUpdateOut(BaseModel):
+    game_id: int
     message: str

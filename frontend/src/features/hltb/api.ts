@@ -9,6 +9,15 @@ export interface HltbListParams {
   offset: number
 }
 
+export interface HltbManualTimes {
+  all_styles: number | null
+  main_story: number | null
+  main_extra: number | null
+  completionist: number | null
+  coop: number | null
+  multiplayer: number | null
+}
+
 /** Список HLTB: поиск, сортировка и пагинация — на сервере. */
 export function listHltb(params: HltbListParams): Promise<HltbPage> {
   return api.get<HltbPage>('/hltb', { params }).then((response) => response.data)
@@ -29,5 +38,16 @@ export async function addHltb(
     url,
     game_id: gameId ?? null,
   })
+  return data
+}
+
+export async function updateHltbManual(
+  gameId: number,
+  values: HltbManualTimes,
+): Promise<{ game_id: number; message: string }> {
+  const { data } = await api.patch<{ game_id: number; message: string }>(
+    `/hltb/${gameId}/manual`,
+    values,
+  )
   return data
 }

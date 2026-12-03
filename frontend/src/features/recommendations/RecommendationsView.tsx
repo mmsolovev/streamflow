@@ -8,6 +8,7 @@ import { DateCell } from '@/components/entity/DateCell'
 import { EntityList } from '@/components/entity/EntityList'
 import { RecommendersCell } from '@/components/entity/RecommendersCell'
 import { TagsCell } from '@/components/entity/TagsCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -51,6 +52,7 @@ function makeColumns(
     onDeleteRecommender: (item: RecommendationView, login: string) => void
     deletingLogin: string | null
   },
+  tags: { editMode: boolean; onEdit: (item: RecommendationView) => void },
 ): EntityColumn<RecommendationView>[] {
   return [
     {
@@ -151,11 +153,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (item) => (
-        <TagsCell
-          groups={parseTagGroups(item.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 items-center gap-1">
+          <TagsCell groups={parseTagGroups(item.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          {tags.editMode ? <GameTagsEditButton onClick={() => tags.onEdit(item)} gameName={item.title} /> : null}
+        </span>
       ),
     },
   ]
@@ -163,6 +164,7 @@ function makeColumns(
 
 export function RecommendationsView() {
   const { user } = useAuth()
+  const canEditTags = Boolean(user?.capabilities?.includes('edit_tables'))
   const deleteMutation = useDeleteRecommendation()
   const [offset, setOffset] = useOffset()
 
@@ -170,6 +172,7 @@ export function RecommendationsView() {
   const debouncedSearch = useDebouncedValue(search)
   const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
     item: RecommendationView
     login: string
@@ -233,8 +236,9 @@ export function RecommendationsView() {
               null)
             : null,
         },
+        { editMode: editMode && canEditTags, onEdit: (item) => setTagsTarget({ id: item.id, name: item.title }) },
       ),
-    [activeTags, activeRecLogins, toggleFilter, user, deleteMutation, editMode],
+    [activeTags, activeRecLogins, toggleFilter, user, deleteMutation, editMode, canEditTags],
   )
 
   const { sortKey, sortDir, onSort } = useTableSort([], columns, {
@@ -351,6 +355,8 @@ export function RecommendationsView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       <ConfirmDialog
         open={confirmTarget !== null}

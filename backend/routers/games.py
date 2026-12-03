@@ -7,7 +7,13 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy import delete, select
 
-from database.models import Game, GameMediaAsset, GameMetadataIGDB, streamer_games
+from database.models import (
+    Game,
+    GameMediaAsset,
+    GameMetadataHLTB,
+    GameMetadataIGDB,
+    streamer_games,
+)
 from backend.deps import EditorDep, SessionDep, StreamerIdDep
 from backend.repositories import games as repo
 from backend.repositories.list_query import parse_list_query
@@ -15,10 +21,13 @@ from backend.schemas.common import Page
 from backend.schemas.game import (
     CurrentStreamGame,
     GameDetail,
+    GameHLTBRefreshOut,
     GameIGDBRefreshIn,
     GameIGDBRefreshOut,
     GameReviewsUpdateIn,
     GameReviewsUpdateOut,
+    GameTagsUpdateIn,
+    GameTagsView,
     GameStateUpdateIn,
     GameStateUpdateOut,
     GameStream,
@@ -172,6 +181,30 @@ async def refresh_game_igdb(
     )
 
 
+@router.post("/{game_id}/refresh-hltb", response_model=GameHLTBRefreshOut)
+async def refresh_game_hltb(
+    game_id: int,
+    session: SessionDep,
+    _user: EditorDep,
+) -> GameHLTBRefreshOut:
+    game = await session.get(Game, game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+
+    from services.hltb_service import refresh_hltb_for_game
+
+    result = await refresh_hltb_for_game(game_id)
+    if result is None:
+        raise HTTPException(
+            status_code=502,
+            detail="Не удалось обновить данные HowLongToBeat.",
+        )
+    return GameHLTBRefreshOut(
+        **result,
+        message=f"Данные HowLongToBeat для игры «{game.name}» обновлены.",
+    )
+
+
 @router.put("/{game_id}/cover/url")
 async def set_game_cover_url(
     game_id: int,
@@ -308,10 +341,52 @@ async def update_game_igdb_id(
     )
 
 
+@router.delete("/{game_id}/hltb", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_game_hltb(
+    game_id: int,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> None:
+    game = await session.get(Game, game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    metadata = await session.get(GameMetadataHLTB, game_id)
+    if metadata is not None:
+        await session.delete(metadata)
+        await session.commit()
+
+
 @router.get("/covers", response_model=list[dict])
 async def games_covers(session: SessionDep) -> list[dict]:
     """Имя → обложка игры (для полосы обложек в разделе «Стримы»)."""
     return await repo.list_games_covers(session)
+
+
+@router.get("/{game_id}/tags", response_model=GameTagsView)
+async def get_game_tags(game_id: int, session: SessionDep) -> GameTagsView:
+    item = await repo.get_game_tags(session, game_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    return GameTagsView(**item)
+
+
+@router.patch("/{game_id}/tags", response_model=GameTagsView)
+async def update_game_tags(
+    game_id: int,
+    body: GameTagsUpdateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> GameTagsView:
+    item = await repo.update_game_tags(
+        session,
+        game_id,
+        genres=body.genres,
+        platforms=body.platforms,
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    await session.commit()
+    return GameTagsView(**item)
 
 
 @router.get("/filters", response_model=dict)

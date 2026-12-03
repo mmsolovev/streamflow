@@ -82,6 +82,34 @@ class GameReviewsUpdateOut(BaseModel):
     links: list[GameReviewLink]
 
 
+class GameTagsUpdateIn(BaseModel):
+    genres: list[str] = Field(default_factory=list, max_length=100)
+    platforms: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("genres", "platforms")
+    @classmethod
+    def normalize_names(cls, values: list[str]) -> list[str]:
+        result: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            normalized = value.strip()
+            key = normalized.casefold()
+            if not normalized or key in seen:
+                continue
+            if len(normalized) > 100:
+                raise ValueError("Название тега не должно быть длиннее 100 символов.")
+            seen.add(key)
+            result.append(normalized)
+        return result
+
+
+class GameTagsView(BaseModel):
+    game_id: int
+    game_name: str
+    genres: list[str] = Field(default_factory=list)
+    platforms: list[str] = Field(default_factory=list)
+
+
 class GameIGDBRefreshIn(BaseModel):
     igdb_id: str | None = Field(default=None, max_length=32)
     igdb_url: str | None = Field(default=None, max_length=2048)
@@ -112,6 +140,13 @@ class GameIGDBRefreshOut(BaseModel):
     game_id: int
     igdb_id: str
     igdb_name: str
+    message: str
+
+
+class GameHLTBRefreshOut(BaseModel):
+    game_id: int
+    hltb_id: str
+    hltb_name: str | None = None
     message: str
 
 

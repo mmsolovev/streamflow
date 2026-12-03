@@ -88,6 +88,32 @@ export function refreshGameIGDB(
     .then((response) => response.data)
 }
 
+export async function refreshGameHLTB(gameId: number) {
+  const { data } = await api.post<{
+    game_id: number
+    hltb_id: string
+    hltb_name: string | null
+    message: string
+  }>(`/games/${gameId}/refresh-hltb`)
+  return data
+}
+
+export async function updateGameHLTB(gameId: number, value: string) {
+  const { data } = await api.post<{
+    game_id: number
+    game_name: string
+    hltb_id: string
+    hltb_name: string | null
+    all_styles: number | null
+    message: string
+  }>('/hltb', { url: value, game_id: gameId })
+  return data
+}
+
+export async function deleteGameHLTB(gameId: number): Promise<void> {
+  await api.delete(`/games/${gameId}/hltb`)
+}
+
 export async function setGameCoverUrl(gameId: number, url: string) {
   const { data } = await api.put<{ game_id: number; cover_url: string }>(
     `/games/${gameId}/cover/url`,
@@ -129,4 +155,40 @@ export async function updateGameReviews(
     { links },
   )
   return data
+}
+export interface GameTags {
+  game_id: number
+  game_name: string
+  genres: string[]
+  platforms: string[]
+}
+
+export interface GameTagsUpdate {
+  genres: string[]
+  platforms: string[]
+}
+
+export interface TaxonomyOption {
+  id: number
+  name: string
+  slug: string | null
+  abbreviation: string | null
+}
+
+export async function getGameTags(gameId: number): Promise<GameTags> {
+  const { data } = await api.get<GameTags>(`/games/${gameId}/tags`)
+  return data
+}
+
+export async function updateGameTags(
+  gameId: number,
+  values: GameTagsUpdate,
+): Promise<GameTags> {
+  const { data } = await api.patch<GameTags>(`/games/${gameId}/tags`, values)
+  return data
+}
+
+export async function listTaxonomyOptions(kind: 'genres' | 'platforms'): Promise<TaxonomyOption[]> {
+  const { data } = await api.get<{ items: TaxonomyOption[] }>(`/meta/${kind}`)
+  return data.items
 }

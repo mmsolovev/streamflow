@@ -55,22 +55,14 @@ async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
                 seen_genres.add(genre)
                 genre_names.append(genre)
 
-    game_names = {game.name for game in stream_games}
     stream_tags = []
-    has_just_chatting = bool(game_names & {"Just Chatting", "Общение"})
-    has_other_games = len(game_names) > 0 and not (len(game_names) == 1 and has_just_chatting)
-    if has_just_chatting and not has_other_games:
-        stream_tags.append("Общение")
     if genre_names:
-        # If Just Chatting is present together with other games - don't add "Общение" tag
-        if has_just_chatting and has_other_games:
-            # Filter out "Just Chatting" genre if somehow added? But we get from game_genres
-            # In that case - just don't add special tag
-            pass
         stream_tags.append(", ".join(genre_names))
     if participant_names:
-        stream_tags.append("Участники")
-    if "IRL" in (stream.title or "") or "IRL" in game_names:
+        stream_tags.append("Кооп")
+    if "irl" in (stream.title or "").casefold() or any(
+        (game.name or "").casefold() == "irl" for game in stream_games
+    ):
         stream_tags.append("IRL")
 
     vod_result = await session.execute(

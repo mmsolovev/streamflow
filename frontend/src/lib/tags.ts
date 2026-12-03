@@ -1,15 +1,6 @@
-/**
- * Отображаемые псевдонимы тегов: одинаковые по смыслу значения приводим к одному.
- * Например, категория/жанр «Just Chatting» показывается как «Общение».
- */
-const TAG_ALIASES: Record<string, string> = {
-  'just chatting': 'Общение',
-}
-
 /** Приводит значение тега к отображаемому виду. */
 export function normalizeTag(value: string): string {
-  const trimmed = value.trim()
-  return TAG_ALIASES[trimmed.toLowerCase()] ?? trimmed
+  return value.trim()
 }
 
 /** Разбирает перечисление через запятую в нормализованные значения. */

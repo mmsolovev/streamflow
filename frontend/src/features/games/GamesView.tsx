@@ -22,6 +22,7 @@ import { TableSkeleton } from '@/components/ui/Skeleton'
 import { StatChip } from '@/components/ui/StatChip'
 import { useAuth } from '@/features/auth/context'
 import { GameReviewCell } from '@/features/games/GameReviewCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
 import {
   useCurrentStreamGames,
   useGamesFilterOptions,
@@ -126,6 +127,7 @@ function makeColumns(
   onTagClick: (value: string) => void,
   flags: GameFlagActions,
   reviews: GameReviewActions,
+  tags: { editMode: boolean; onEdit: (game: GameTableRow) => void },
 ): EntityColumn<GameTableRow>[] {
   return [
     {
@@ -378,7 +380,7 @@ function makeColumns(
             to={`/media/clips?period=all&filters=game%3A${game.id}`}
             className="font-social text-[var(--accent)] transition-opacity hover:opacity-80"
           >
-            Клипы
+            Clips
           </Link>
         ),
     },
@@ -402,11 +404,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (game) => game.currentStandalone ? null : (
-        <TagsCell
-          groups={parseTagGroups(game.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 items-center gap-1">
+          <TagsCell groups={parseTagGroups(game.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          {tags.editMode && game.id > 0 ? <GameTagsEditButton onClick={() => tags.onEdit(game)} gameName={game.name} /> : null}
+        </span>
       ),
     },
   ]
@@ -484,6 +485,7 @@ export function GamesView() {
   const debouncedSearch = useDebouncedValue(search)
   const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
 
   const toggleFilter = useCallback((key: string) => {
     setActiveFilters((prev) =>
@@ -543,6 +545,7 @@ export function GamesView() {
             await saveReviews({ gameId: game.id, links })
           },
         },
+        { editMode, onEdit: (game) => setTagsTarget({ id: game.id, name: game.name }) },
       ),
     [
       activeTags,
@@ -699,6 +702,8 @@ export function GamesView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       {query.isLoading && currentRows.length === 0 ? (
         <TableSkeleton columns={12} />

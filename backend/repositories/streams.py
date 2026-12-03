@@ -20,7 +20,6 @@ from database.models import (
     game_genres,
     streamers_on_stream,
 )
-from backend.repositories._shared import JUST_CHATTING_NAMES
 from backend.repositories.filters import stream_participant_condition, stream_tag_condition
 from backend.repositories.list_query import ListQuery
 from config import settings as bot_settings
@@ -78,14 +77,12 @@ async def list_streams_filter_options(session: AsyncSession) -> dict:
                 if genre and genre not in seen:
                     seen.add(genre)
                     genre_names.append(genre)
-        has_just_chatting = bool(game_names & JUST_CHATTING_NAMES)
-        has_other_games = bool(game_names) and not (len(game_names) == 1 and has_just_chatting)
-        if has_just_chatting and not has_other_games:
-            values.add("Общение")
         values.update(genre_names)
         stream_participants = participants.get(stream.id, [])
+        if _is_irl_stream(stream.title, game_names):
+            values.add("IRL")
         if stream_participants:
-            values.add("Участники")
+            values.add("Кооп")
         for participant in stream_participants:
             login = (participant.get("login") or "").strip().lower()
             if not login:
@@ -95,8 +92,6 @@ async def list_streams_filter_options(session: AsyncSession) -> dict:
                 login,
                 {"login": login, "label": label},
             )
-        if "IRL" in (stream.title or "") or "IRL" in game_names:
-            values.add("IRL")
 
     return {
         "tags": sorted(values, key=lambda value: value.lower()),
@@ -148,6 +143,12 @@ async def list_streams(
                 StreamRecording.source == "twitch",
                 StreamRecording.is_available.is_(True),
             )
+            .exists()
+        )
+    if query.has("participants"):
+        where.append(
+            select(streamers_on_stream.c.stream_id)
+            .where(streamers_on_stream.c.stream_id == Stream.id)
             .exists()
         )
     tag_cond = stream_tag_condition(Stream.id, query.tags)
@@ -231,17 +232,7 @@ async def list_streams(
                     genre_names.append(genre)
 
         user_names = participants.get(stream.id, [])
-        tags = []
-        has_just_chatting = bool(game_names & JUST_CHATTING_NAMES)
-        has_other_games = bool(game_names) and not (len(game_names) == 1 and has_just_chatting)
-        if has_just_chatting and not has_other_games:
-            tags.append("Общение")
-        if genre_names:
-            tags.append(", ".join(genre_names))
-        if user_names:
-            tags.append("Участники")
-        if "IRL" in (stream.title or "") or "IRL" in game_names:
-            tags.append("IRL")
+        tags = _stream_tags(stream.title, game_names, genre_names, user_names)
 
         vod_urls = vod_by_stream.get(stream.id, [])
         items.append({
@@ -399,17 +390,7 @@ async def get_stream(session: AsyncSession, stream_id: int) -> dict | None:
                 genre_names.append(genre)
 
     user_names = participants.get(stream.id, [])
-    tags = []
-    has_just_chatting = bool(game_names & JUST_CHATTING_NAMES)
-    has_other_games = bool(game_names) and not (len(game_names) == 1 and has_just_chatting)
-    if has_just_chatting and not has_other_games:
-        tags.append("Общение")
-    if genre_names:
-        tags.append(", ".join(genre_names))
-    if user_names:
-        tags.append("Участники")
-    if "IRL" in (stream.title or "") or "IRL" in game_names:
-        tags.append("IRL")
+    tags = _stream_tags(stream.title, game_names, genre_names, user_names)
 
     vod_urls = vod_by_stream.get(stream.id, [])
     return {
@@ -426,6 +407,26 @@ async def get_stream(session: AsyncSession, stream_id: int) -> dict | None:
         "avg_viewers": stream.avg_viewers,
         "max_viewers": stream.max_viewers,
     }
+
+
+def _is_irl_stream(title: str | None, game_names: set[str]) -> bool:
+    return "irl" in (title or "").casefold() or any(
+        name.casefold() == "irl" for name in game_names
+    )
+
+
+def _stream_tags(
+    title: str | None,
+    game_names: set[str],
+    genre_names: list[str],
+    participants: list[dict],
+) -> list[str]:
+    tags = [", ".join(genre_names)] if genre_names else []
+    if participants:
+        tags.append("Кооп")
+    if _is_irl_stream(title, game_names):
+        tags.append("IRL")
+    return tags
 
 
 async def _participants_map(session: AsyncSession, stream_ids: list[int]) -> dict[int, list[dict]]:
@@ -476,7 +477,7 @@ async def _genres_by_game_map(session: AsyncSession, stream_ids: list[int]) -> d
     mapping: dict[int, list[str]] = {}
     for game_id, abbreviation, name in result.all():
         genre = abbreviation or name
-        if not genre or genre in JUST_CHATTING_NAMES:
+        if not genre:
             continue
         mapping.setdefault(game_id, []).append(genre)
     return mapping

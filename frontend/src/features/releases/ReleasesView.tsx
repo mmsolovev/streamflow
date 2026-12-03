@@ -7,6 +7,7 @@ import { CoverImage } from '@/components/entity/CoverImage'
 import { EntityList } from '@/components/entity/EntityList'
 import { RecommendersCell } from '@/components/entity/RecommendersCell'
 import { TagsCell } from '@/components/entity/TagsCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -70,6 +71,7 @@ function makeColumns(
     deletingLogin: string | null
   },
   flags: ReleaseFlagActions,
+  tags: { editMode: boolean; onEdit: (release: ReleaseView) => void },
 ): EntityColumn<ReleaseView>[] {
   return [
     {
@@ -199,11 +201,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (release) => (
-        <TagsCell
-          groups={parseTagGroups(release.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 items-center gap-1">
+          <TagsCell groups={parseTagGroups(release.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          {tags.editMode ? <GameTagsEditButton onClick={() => tags.onEdit(release)} gameName={release.name} /> : null}
+        </span>
       ),
     },
   ]
@@ -219,6 +220,7 @@ export function ReleasesView() {
   const debouncedSearch = useDebouncedValue(search)
   const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
     item: ReleaseView
     login: string
@@ -291,6 +293,7 @@ export function ReleasesView() {
             ? (interestedMutation.variables?.gameId ?? null)
             : null,
         },
+        { editMode, onEdit: (release) => setTagsTarget({ id: release.id, name: release.name }) },
       ),
     [
       activeTags,
@@ -418,6 +421,8 @@ export function ReleasesView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       <ConfirmDialog
         open={confirmTarget !== null}

@@ -105,19 +105,14 @@ async def game_tags(session: AsyncSession, game_id: int) -> tuple[str, str]:
         .join(game_genres, game_genres.c.genre_id == Genre.id)
         .where(game_genres.c.game_id == game_id)
     )
-    genres_text = ", ".join(
-        row[0] for row in genres_result.all() if row[0] and row[0] not in JUST_CHATTING_NAMES
-    )
+    genres_text = ", ".join(row[0] for row in genres_result.all() if row[0])
 
     platforms_result = await session.execute(
         select(func.coalesce(Platform.abbreviation, Platform.name))
         .join(game_platforms, game_platforms.c.platform_id == Platform.id)
         .where(
             game_platforms.c.game_id == game_id,
-            or_(
-                Platform.name.in_(_LIGHT_PLATFORMS),
-                Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
+            Platform.name.in_(_LIGHT_PLATFORMS),
         )
         .order_by(Platform.name)
     )

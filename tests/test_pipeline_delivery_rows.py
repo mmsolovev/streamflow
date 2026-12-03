@@ -250,7 +250,7 @@ async def test_stream_row_builder_maps_games_participants_genres_vod_and_duratio
     assert row[2] == "IRL stream"
     assert row[3] == "Just Chatting -> Hades"
     assert row[4] == '=HYPERLINK("https://twitch.tv/videos/7"; "Twitch")'
-    assert row[10] == "RPG, Участники, IRL"
+    assert row[10] == "RPG, Кооп, IRL"
     assert row[11] == "Alice Bob"
 
 

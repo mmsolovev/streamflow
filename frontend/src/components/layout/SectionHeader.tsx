@@ -12,6 +12,7 @@ export function SectionHeader({
   noUppercase = false,
   plainTitle = false,
   titleAdornment,
+  titleAction,
   children,
 }: {
   title: string
@@ -29,6 +30,7 @@ export function SectionHeader({
   plainTitle?: boolean
   /** Иконка/картинка рядом с заголовком. */
   titleAdornment?: ReactNode
+  titleAction?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -50,6 +52,7 @@ export function SectionHeader({
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>
             ) : null}
           </div>
+          {titleAction}
         </div>
         {action ? (
           <div className="ml-0 flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 sm:ml-6">

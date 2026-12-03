@@ -11,10 +11,9 @@ Contains:
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-import re
 from typing import Any
 
-from pipeline.transform.utils_transform import dedup_keep_order, normalize_genre_token, normalize_key, parse_csv
+from pipeline.transform.utils_transform import dedup_keep_order, normalize_genre_token, parse_csv
 
 
 def compute_stream_genres(
@@ -24,45 +23,20 @@ def compute_stream_genres(
     game_names: list[str],
     game_genres_texts: list[str | None],
 ) -> str | None:
-    title_raw = title or ""
-    title_norm = normalize_key(title_raw)
-    token_list = [t for t in re.findall(r"[\w@]+", title_raw, flags=re.UNICODE) if t]
-    title_tokens = {normalize_key(t) for t in token_list}
-    tags: list[str] = []
-
-    # Rule: if the only game is Just Chatting / Общение -> "Общение"
-    names_norm = [normalize_key(n) for n in game_names if n]
-    if len(names_norm) == 1 and names_norm[0] in {"just chatting", "общение"}:
-        tags.append("Общение")
-
-    # Rule: streams with participants -> "Кооп"
-    if has_participants:
-        tags.append("Кооп")
-
-    # Rule: keywords in title
-    if {"ирл", "кирл", "irl"} & title_tokens:
-        tags.append("IRL")
-    if "игрокон" in title_tokens and "с" in title_tokens and "@evikey" in title_tokens:
-        tags.append("IRL")
-    if "кукинг" in title_tokens or "кукинг" in title_norm:
-        tags.append("Кукинг")
-
-    # Genres from games
-    game_genres: list[str] = []
-    for gt in game_genres_texts:
-        for token in parse_csv(gt):
+    """Build stream tags from genres and stream-level special rules."""
+    genres: list[str] = []
+    for value in game_genres_texts:
+        for token in parse_csv(value):
             token = normalize_genre_token(token)
             if token:
-                game_genres.append(token)
-    game_genres = dedup_keep_order(game_genres)
-
-    # Desired order:
-    fixed_order = ["Общение", "Кооп", "Кукинг", "IRL"]
-    fixed = [t for t in fixed_order if any(normalize_key(x) == normalize_key(t) for x in tags)]
-    rest = [g for g in game_genres if normalize_key(g) not in {normalize_key(t) for t in fixed}]
-    rest = sorted(rest, key=lambda x: x.casefold())
-
-    result = dedup_keep_order(fixed + rest)
+                genres.append(token)
+    if has_participants:
+        genres.append("Кооп")
+    if "irl" in (title or "").casefold() or any(
+        (name or "").casefold() == "irl" for name in game_names
+    ):
+        genres.append("IRL")
+    result = sorted(dedup_keep_order(genres), key=lambda value: value.casefold())
     return ", ".join(result) if result else None
 
 
@@ -133,7 +107,6 @@ __all__ = [
     "compute_stream_genres",
     "extract_stream_id_from_vod",
     "is_match",
-    "normalize_key",
     "pick_vod_candidates",
 ]
 

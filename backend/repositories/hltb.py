@@ -31,6 +31,34 @@ def _has_data():
     )
 
 
+async def update_manual_times(
+    session: AsyncSession,
+    game_id: int,
+    values: dict[str, float | None],
+) -> GameMetadataHLTB | None:
+    """Сохраняет ручные времена, не меняя связь с HLTB и остальные поля."""
+    game = await session.get(Game, game_id)
+    if game is None:
+        return None
+
+    metadata = await session.get(GameMetadataHLTB, game_id)
+    if metadata is None:
+        metadata = GameMetadataHLTB(game_id=game_id, hltb_name=game.name)
+        session.add(metadata)
+
+    column_map = {
+        "all_styles": "hltb_all_styles",
+        "main_story": "hltb_main_story",
+        "main_extra": "hltb_main_extra",
+        "completionist": "hltb_completionist",
+        "coop": "hltb_coop",
+        "multiplayer": "hltb_multiplayer",
+    }
+    for key, value in values.items():
+        setattr(metadata, column_map[key], value)
+    return metadata
+
+
 async def list_hltb(
     session: AsyncSession,
     *,
