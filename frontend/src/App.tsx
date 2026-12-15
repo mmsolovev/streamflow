@@ -16,8 +16,8 @@ export default function App() {
   return (
     <Routes>
       <Route element={<AppLayout />}>
-        <Route index element={<Navigate to="/games" replace />} />
-        <Route path="stats/*" element={<Navigate to="/games" replace />} />
+        <Route index element={<Navigate to="/streams" replace />} />
+        <Route path="stats/*" element={<Navigate to="/streams" replace />} />
         <Route path="games/:gameId" element={<GameDetailPage />} />
         <Route path="games" element={<StatsPage section="games" />} />
         <Route path="streams" element={<StatsPage section="streams" />} />

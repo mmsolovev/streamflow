@@ -13,7 +13,7 @@ export const NAV_TABS: NavTab[] = [
   {
     key: 'stats',
     label: 'Статистика',
-    to: '/games',
+    to: '/streams',
     bases: ['/games', '/streams', '/releases', '/recommendations', '/movies', '/hltb'],
     enabled: true,
   },
@@ -59,8 +59,8 @@ export interface StatsTab {
 }
 
 export const STATS_TABS: StatsTab[] = [
-  { key: 'games', label: 'Игры', to: '/games' },
   { key: 'streams', label: 'Стримы', to: '/streams' },
+  { key: 'games', label: 'Игры', to: '/games' },
   { key: 'releases', label: 'Релизы', to: '/releases' },
   { key: 'recommendations', label: 'Советы', to: '/recommendations' },
   { key: 'movies', label: 'Фильмы', to: '/movies' },
