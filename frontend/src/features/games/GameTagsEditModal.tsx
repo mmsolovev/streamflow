@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Pencil, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { getGameTags, listTaxonomyOptions, updateGameTags } from '@/features/games/api'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Modal } from '@/components/ui/Modal'
 
 export function GameTagsEditButton({ onClick, gameName }: { onClick: () => void; gameName: string }) {
   return (
@@ -13,7 +14,7 @@ export function GameTagsEditButton({ onClick, gameName }: { onClick: () => void;
   )
 }
 
-function TagGroup({
+export function TagGroup({
   title,
   values,
   options,
@@ -67,7 +68,7 @@ function TagGroup({
           placeholder="Свой тег"
           className="min-w-0 flex-1 rounded-md border border-white/15 bg-[var(--section-bg)] px-2 py-1.5 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
         />
-        <button type="button" onClick={() => add(custom)} disabled={!custom.trim()} className="rounded-md border border-white/15 p-1.5 text-[var(--text-muted)] hover:border-[var(--accent)] hover:text-[var(--text)] disabled:opacity-40" title="Добавить свой тег" aria-label="Добавить свой тег">
+        <button type="button" onClick={() => add(custom)} disabled={!custom.trim()} className="rounded-md border border-[var(--accent)] bg-[var(--accent)] p-1.5 text-black shadow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40" title="Добавить свой тег" aria-label="Добавить свой тег">
           <Plus className="h-4 w-4" />
         </button>
       </div>
@@ -96,12 +97,10 @@ function GameTagsEditContent({
   const [genres, setGenres] = useState(initialGenres)
   const [platforms, setPlatforms] = useState(initialPlatforms)
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose() }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [busy, onClose])
+  const tagsChanged = genres.length !== initialGenres.length
+    || platforms.length !== initialPlatforms.length
+    || genres.some((tag) => !initialGenres.some((initial) => initial.toLowerCase() === tag.toLowerCase()))
+    || platforms.some((tag) => !initialPlatforms.some((initial) => initial.toLowerCase() === tag.toLowerCase()))
 
   const save = async () => {
     setBusy(true)
@@ -121,8 +120,7 @@ function GameTagsEditContent({
   }
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-3" onClick={() => !busy && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="game-tags-edit-title" onClick={(event) => event.stopPropagation()} className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl">
+    <Modal onClose={onClose} busy={busy} labelledBy="game-tags-edit-title" className="max-h-[94vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-white/10 p-4 sm:p-5">
           <div><h2 id="game-tags-edit-title" className="font-social text-sm uppercase">Редактирование тегов</h2><p className="mt-1 text-sm text-[var(--text-muted)]">{gameName}</p></div>
           <button type="button" disabled={busy} onClick={onClose} className="rounded p-1.5 text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-40" aria-label="Закрыть"><X className="h-4 w-4" /></button>
@@ -133,10 +131,9 @@ function GameTagsEditContent({
         </div>
         <footer className="flex justify-end gap-2 border-t border-white/10 p-4 sm:p-5">
           <button type="button" disabled={busy} onClick={onClose} className="rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text)] hover:bg-white/5 disabled:opacity-40">Отмена</button>
-          <button type="button" disabled={busy} onClick={() => void save()} className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:opacity-90 disabled:opacity-40">{busy ? 'Сохранение…' : 'Сохранить'}</button>
+          <button type="button" disabled={busy || !tagsChanged} onClick={() => void save()} className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">{busy ? 'Сохранение…' : 'Сохранить'}</button>
         </footer>
-      </section>
-    </div>
+    </Modal>
   )
 }
 

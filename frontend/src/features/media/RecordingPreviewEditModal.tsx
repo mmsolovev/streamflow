@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ImagePlus, Link2, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import type { RecordingView } from '@/api/types'
+import { Modal } from '@/components/ui/Modal'
 import {
   deleteRecordingPreview,
   setRecordingPreviewUrl,
@@ -21,14 +22,6 @@ export function RecordingPreviewEditModal({
   const [url, setUrl] = useState('')
   const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose()
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [busy, onClose])
-
   const run = async (action: () => Promise<unknown>, success: string) => {
     if (busy) return
     setBusy(true)
@@ -45,19 +38,7 @@ export function RecordingPreviewEditModal({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-3"
-      onClick={() => {
-        if (!busy) onClose()
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="recording-preview-title"
-        onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl"
-      >
+    <Modal onClose={onClose} busy={busy} labelledBy="recording-preview-title" className="w-full max-w-xl overflow-hidden rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-white/10 p-4">
           <div className="min-w-0">
             <h2 id="recording-preview-title" className="font-social text-sm uppercase">
@@ -153,7 +134,6 @@ export function RecordingPreviewEditModal({
             варианта не удаляет автоматически найденное фото.
           </p>
         </div>
-      </section>
-    </div>
+    </Modal>
   )
 }

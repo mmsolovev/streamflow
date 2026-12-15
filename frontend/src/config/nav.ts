@@ -14,7 +14,7 @@ export const NAV_TABS: NavTab[] = [
     key: 'stats',
     label: 'Статистика',
     to: '/games',
-    bases: ['/games', '/streams', '/releases', '/recommendations', '/hltb'],
+    bases: ['/games', '/streams', '/releases', '/recommendations', '/movies', '/hltb'],
     enabled: true,
   },
   {
@@ -48,7 +48,7 @@ export const NAV_TABS: NavTab[] = [
 ]
 
 /** Разделы вкладки «Статистика» (левая панель). */
-export type StatsSection = 'games' | 'streams' | 'releases' | 'recommendations' | 'hltb'
+export type StatsSection = 'games' | 'streams' | 'releases' | 'recommendations' | 'movies' | 'hltb'
 
 export interface StatsTab {
   key: StatsSection
@@ -63,6 +63,7 @@ export const STATS_TABS: StatsTab[] = [
   { key: 'streams', label: 'Стримы', to: '/streams' },
   { key: 'releases', label: 'Релизы', to: '/releases' },
   { key: 'recommendations', label: 'Советы', to: '/recommendations' },
+  { key: 'movies', label: 'Фильмы', to: '/movies' },
   { key: 'hltb', label: 'HowLongToBeat', to: '/hltb', noUppercase: true },
 ]
 
@@ -99,7 +100,7 @@ export const TELEGRAM_TABS: TelegramTabDef[] = [
 ]
 
 /** Разделы вкладки «Бот» (левая панель). */
-export type BotSection = 'commands'
+export type BotSection = 'commands' | 'vip' | 'seventv'
 
 export interface BotTab {
   key: BotSection
@@ -110,6 +111,8 @@ export interface BotTab {
 
 export const BOT_TABS: BotTab[] = [
   { key: 'commands', label: 'Команды', to: '/bot/commands' },
+  { key: 'vip', label: 'VIP', to: '/bot/vip' },
+  { key: 'seventv', label: '7TV', to: '/bot/7tv' },
 ]
 
 /** Разделы вкладки «Медиа» (левая панель). */

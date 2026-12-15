@@ -14,10 +14,8 @@ from database.models import (
     Game,
     GameMetadataIGDB,
     GameMetadataHLTB,
-    Genre,
-    Platform,
-    game_genres,
-    game_platforms,
+    Tag,
+    game_tags,
 )
 
 
@@ -46,7 +44,7 @@ async def select_igdb_enrichment_candidates(
                 GameMetadataIGDB.igdb_id.is_(None),
                 GameMetadataIGDB.steam_url.is_(None),
                 GameMetadataIGDB.steam_url == "",
-                GameMetadataIGDB.description_ru.is_(None),
+                GameMetadataIGDB.description_en.is_(None),
                 GameMetadataIGDB.release_date.is_(None),
             )
         )
@@ -158,16 +156,13 @@ async def link_igdb_genres_and_platforms(
 ) -> None:
     """
     Link genres/platforms from an IGDB raw_payload dict (GameMetadataIGDB.raw_payload)
-    into game_genres / game_platforms. Only links rows whose target already exists in
-    the genres/platforms tables; never inserts new targets.
+    into the unified game_tags table. Only links rows whose target already exists;
+    never inserts new targets.
     """
     if not isinstance(payload, dict):
         return
-    specs = (
-        ("genres", game_genres, "genre_id", Genre),
-        ("platforms", game_platforms, "platform_id", Platform),
-    )
-    for payload_key, link_table, fk_column, model in specs:
+    specs = (("genres", "genre"), ("platforms", "platform"))
+    for payload_key, tag_type in specs:
         for entry in payload.get(payload_key) or []:
             if not isinstance(entry, dict):
                 continue
@@ -176,7 +171,7 @@ async def link_igdb_genres_and_platforms(
                 continue
             target = (
                 await session.execute(
-                    select(model.id).where(model.name == name).limit(1)
+                    select(Tag.id).where(Tag.name == name, Tag.tag_type == tag_type).limit(1)
                 )
             ).first()
             if target is None:
@@ -184,17 +179,17 @@ async def link_igdb_genres_and_platforms(
             target_id = int(target[0])
             exists = (
                 await session.execute(
-                    select(link_table.c.game_id)
+                    select(game_tags.c.game_id)
                     .where(
-                        link_table.c.game_id == game_id,
-                        link_table.c[fk_column] == target_id,
+                        game_tags.c.game_id == game_id,
+                        game_tags.c.tag_id == target_id,
                     )
                     .limit(1)
                 )
             ).first()
             if not exists:
                 await session.execute(
-                    link_table.insert().values(game_id=game_id, **{fk_column: target_id})
+                    game_tags.insert().values(game_id=game_id, tag_id=target_id)
                 )
 
 

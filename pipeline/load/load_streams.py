@@ -14,7 +14,7 @@ from sqlalchemy.orm import selectinload
 from database.models import Game, Stream, StreamGame
 from pipeline.ingest.twitchtracker_parser import TwitchTrackerStreamRow
 from pipeline.load.load_participants import sync_stream_participants_from_title
-from pipeline.load.load_stream_games import sync_stream_games
+from pipeline.load.load_stream_games import sync_stream_games, sync_stream_tags
 from utils.time_utils import tracker_to_utc
 
 
@@ -115,6 +115,8 @@ async def sync_streams(
         if sync_participants_from_title:
             if await sync_stream_participants_from_title(session, stream, data.title):
                 changed = True
+
+        await sync_stream_tags(session, stream)
 
         if created:
             stats = SyncStats(added=stats.added + 1, updated=stats.updated, unchanged=stats.unchanged, deleted=stats.deleted)

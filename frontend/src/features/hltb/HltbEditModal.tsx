@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import type { HltbManualTimes } from '@/features/hltb/api'
 import { useUpdateHltbManual } from '@/features/hltb/useHltb'
+import { Modal } from '@/components/ui/Modal'
 
 const FIELDS: Array<{ key: keyof HltbManualTimes; label: string }> = [
   { key: 'all_styles', label: 'Все стили' },
@@ -54,14 +55,6 @@ export function HltbEditModal({
   const [draft, setDraft] = useState(() => toDraft(values))
   const update = useUpdateHltbManual()
 
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !update.isPending) onClose()
-    }
-    document.addEventListener('keydown', handleKey)
-    return () => document.removeEventListener('keydown', handleKey)
-  }, [onClose, update.isPending])
-
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (update.isPending) return
@@ -81,8 +74,7 @@ export function HltbEditModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/70 p-3" onClick={() => !update.isPending && onClose()}>
-      <section role="dialog" aria-modal="true" aria-labelledby="hltb-edit-title" onClick={(event) => event.stopPropagation()} className="w-full max-w-lg rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl">
+    <Modal onClose={onClose} busy={update.isPending} labelledBy="hltb-edit-title" className="w-full max-w-lg overflow-hidden rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-white/10 p-4 sm:p-5">
           <div>
             <h2 id="hltb-edit-title" className="font-social text-sm uppercase">Ручное время HLTB</h2>
@@ -114,7 +106,6 @@ export function HltbEditModal({
             <button type="submit" disabled={update.isPending} className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:opacity-90 disabled:opacity-40">{update.isPending ? 'Сохранение…' : 'Сохранить'}</button>
           </footer>
         </form>
-      </section>
-    </div>
+    </Modal>
   )
 }

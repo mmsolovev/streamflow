@@ -3,15 +3,32 @@ import type {
   ActionAccepted,
   PostEditSettings,
   PostStreamState,
+  TemplatePreviewInput,
   VodCheckResult,
+  PostEditPreview,
 } from './types'
 
 const BASE = '/admin/telegram/post-stream'
 
-export function getPostStream(runId?: number | null): Promise<PostStreamState> {
+export function getPostStream(
+  runId?: number | null,
+  params?: {
+    runs_offset?: number
+    runs_limit?: number
+    announcements_offset?: number
+    announcements_limit?: number
+    announcement_search?: string
+  },
+): Promise<PostStreamState> {
   return api
-    .get<PostStreamState>(BASE, { params: { run_id: runId ?? undefined } })
+    .get<PostStreamState>(BASE, {
+      params: { run_id: runId ?? undefined, ...params },
+    })
     .then((response) => response.data)
+}
+
+export function previewTemplate(body: TemplatePreviewInput): Promise<PostEditPreview> {
+  return api.post<PostEditPreview>(`${BASE}/preview`, body).then((response) => response.data)
 }
 
 export function updateSettings(

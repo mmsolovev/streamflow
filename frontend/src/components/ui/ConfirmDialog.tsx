@@ -1,6 +1,5 @@
-import { useEffect } from 'react'
-
 import { cn } from '@/lib/cn'
+import { Modal } from '@/components/ui/Modal'
 
 /**
  * Простой модальный диалог подтверждения (тёмный фон, Escape/фон — отмена).
@@ -23,28 +22,12 @@ export function ConfirmDialog({
   onCancel: () => void
   busy?: boolean
 }) {
-  useEffect(() => {
-    if (!open) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onCancel])
-
   if (!open) return null
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-      onClick={onCancel}
-    >
-      <div
-        onClick={(event) => event.stopPropagation()}
-        className="w-full max-w-sm overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40"
-      >
+    <Modal onClose={onCancel} busy={busy} labelledBy="confirm-dialog-title" className="w-full max-w-sm overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40">
         <div className="px-5 py-4">
-          <h2 className="text-sm font-medium text-[var(--text)]">{title}</h2>
+          <h2 id="confirm-dialog-title" className="text-sm font-medium text-[var(--text)]">{title}</h2>
           {message ? (
             <p className="mt-2 text-sm leading-snug text-[var(--text-muted)]">
               {message}
@@ -71,7 +54,6 @@ export function ConfirmDialog({
             {confirmLabel}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

@@ -276,7 +276,7 @@ async def test_streams_list_maps_tags_vods_and_aggregate_counts(monkeypatch):
         ]
     )
     monkeypatch.setattr(streams, "_participants_map", AsyncMock(return_value={7: [{"login": "guest"}]}))
-    monkeypatch.setattr(streams, "_genres_by_game_map", AsyncMock(return_value={9: ["Action"]}))
+    monkeypatch.setattr(streams, "_stream_tags_map", AsyncMock(return_value={7: ["Action", "Кооп", "IRL"]}))
     monkeypatch.setattr(streams, "_vods_map", AsyncMock(return_value={7: ["vod1", "vod2"]}))
 
     items, total, total_all, aggregates = await streams.list_streams(

@@ -3,6 +3,25 @@
 Dry-run is the default. The normal apply mode only fills missing values.
 ``--authoritative`` opts into replacing stream/game detail from TwitchTracker
 and removing database-only game rows for the selected page(s).
+
+Typical usage::
+
+    # Preview one page; does not change the database.
+    python -m pipeline.orchestrator.import_twitchtracker_stream_pages \\
+        --page stream_2026-12-11_09-59.html
+
+    # Apply safe additions and fill empty fields.
+    python -m pipeline.orchestrator.import_twitchtracker_stream_pages \\
+        --page stream_2026-12-11_09-59.html --apply
+
+    # Replace existing non-empty metrics for one verified page.
+    python -m pipeline.orchestrator.import_twitchtracker_stream_pages \\
+        --page stream_2026-12-12_08-45.html --apply --authoritative
+
+Use ``--authoritative`` only for a manually verified page: it can replace
+existing metrics and remove stream/game links absent from the TwitchTracker
+page. Use ``--game-map`` when a TwitchTracker category name must be mapped to
+an existing canonical game.
 """
 
 from __future__ import annotations
@@ -1049,7 +1068,15 @@ async def run(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Safely import archived TwitchTracker stream pages.",
+        epilog=(
+            "Default: dry-run. Add --apply to write accepted changes. "
+            "Add --authoritative only after reviewing the dry-run report; "
+            "it replaces non-empty metrics and removes DB-only game links."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument(
         "--apply",
         action="store_true",

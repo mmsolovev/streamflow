@@ -31,6 +31,8 @@ DESCRIPTION_SYSTEM_PROMPT = (
     "Пример 3: 'Динамичный рогалик, в котором ты — бог, сбежавший из подземного мира. Прорубайся через орды врагов, используя мифическое оружие и дары Олимпа.'"
 )
 
+TRANSLATION_SYSTEM_PROMPT = "Переведи текст видеоигры с английского на естественный русский. Сохрани смысл и факты. Верни только перевод без пояснений."
+
 MODELS = [
     "google/gemma-4-26b-a4b-it:free",
     "openrouter/free",
@@ -172,4 +174,24 @@ async def generate_short_description(english_summary: str, game_title: str | Non
         await asyncio.sleep(FREE_MODEL_RATE_LIMIT_DELAY)
 
     print(f"generate_short_description failed: {last_error}")
+    return None
+
+
+async def translate_description_to_russian(english_summary: str) -> str | None:
+    if not isinstance(english_summary, str) or len(english_summary.strip()) < 2:
+        return None
+    loop = asyncio.get_running_loop()
+    for model in MODELS:
+        try:
+            response = await asyncio.wait_for(loop.run_in_executor(None, lambda m=model: client.chat.completions.create(
+                model=m,
+                messages=[{"role": "system", "content": TRANSLATION_SYSTEM_PROMPT}, {"role": "user", "content": english_summary.strip()}],
+                max_tokens=1200,
+                temperature=0.4,
+            )), timeout=REQUEST_TIMEOUT)
+            content = " ".join((response.choices[0].message.content or "").split())
+            if content and _is_likely_russian(content):
+                return content
+        except Exception as exc:
+            print(f"OpenRouter translation error (model={model}): {exc}")
     return None

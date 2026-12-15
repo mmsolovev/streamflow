@@ -85,7 +85,12 @@ class Stream(Base):
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
-    stream_games = relationship("StreamGame", back_populates="stream", cascade="all, delete-orphan")
+    stream_games = relationship(
+        "StreamGame",
+        back_populates="stream",
+        cascade="all, delete-orphan",
+        order_by="StreamGame.position",
+    )
     stream_recordings = relationship("StreamRecording", back_populates="stream", cascade="all, delete-orphan")
     streamers_on_stream = relationship("User", secondary="streamers_on_stream", backref="streams_on")
     titles = relationship("StreamTitle", back_populates="stream", cascade="all, delete-orphan",
@@ -175,24 +180,87 @@ class GamesFranchise(Base):
     name = Column(Text, nullable=False, unique=True)
 
 
-class Genre(Base):
-    __tablename__ = "genres"
+class Tag(Base):
+    """Unified taxonomy for game, platform, and stream tags."""
+
+    __tablename__ = "tags"
 
     id = Column(Integer, primary_key=True)
-    name = Column(Text, nullable=False, unique=True)
-    slug = Column(Text, unique=True)
+    name = Column(Text, nullable=False)
+    tag_type = Column(String(20), nullable=False)
+    slug = Column(Text)
     abbreviation = Column(Text)
     created_at = Column(DateTime)
+    __table_args__ = (
+        UniqueConstraint("name", "tag_type", name="uq_tags_name_type"),
+        Index("ix_tags_type", "tag_type"),
+    )
 
 
-class Platform(Base):
-    __tablename__ = "platforms"
+class Movie(Base):
+    """A watched film or a single watched TV episode, independent of streams."""
+
+    __tablename__ = "movies"
 
     id = Column(Integer, primary_key=True)
-    name = Column(Text, nullable=False, unique=True)
-    slug = Column(Text, unique=True)
-    abbreviation = Column(Text)
+    viewed_at = Column(DateTime, nullable=False, index=True)
+    title = Column(Text, nullable=False)
+    original_title = Column(Text)
+    year = Column(Integer)
+    kind = Column(String(20), nullable=False, server_default="movie")
+    series_title = Column(Text)
+    series_original_title = Column(Text)
+    season_number = Column(Integer)
+    episode_number = Column(Integer)
+    kinopoisk_rating = Column(Numeric(3, 1))
+    imdb_rating = Column(Numeric(3, 2))
+    url = Column(Text)
     created_at = Column(DateTime)
+    updated_at = Column(DateTime)
+
+    tags = relationship("MovieTag", back_populates="movie", cascade="all, delete-orphan")
+    recordings = relationship("MovieRecording", back_populates="movie", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('movie', 'series')", name="ck_movies_kind"),
+        Index("ix_movies_kind", "kind"),
+    )
+
+
+class MovieTag(Base):
+    """Tags shown for movies (initially «Фильм» and «Сериал»)."""
+
+    __tablename__ = "movie_tags"
+
+    id = Column(Integer, primary_key=True)
+    movie_id = Column(Integer, ForeignKey("movies.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    created_at = Column(DateTime)
+
+    movie = relationship("Movie", back_populates="tags")
+
+    __table_args__ = (
+        UniqueConstraint("movie_id", "name", name="uq_movie_tags_movie_name"),
+        Index("ix_movie_tags_name", "name"),
+    )
+
+
+class MovieRecording(Base):
+    """A recording link that may be shared by several watched entries."""
+
+    __tablename__ = "movie_recordings"
+
+    id = Column(Integer, primary_key=True)
+    movie_id = Column(Integer, ForeignKey("movies.id", ondelete="CASCADE"), nullable=False)
+    url = Column(Text, nullable=False)
+    created_at = Column(DateTime)
+
+    movie = relationship("Movie", back_populates="recordings")
+
+    __table_args__ = (
+        UniqueConstraint("movie_id", "url", name="uq_movie_recordings_movie_url"),
+        Index("ix_movie_recordings_url", "url"),
+    )
 
 
 class Clip(Base):
@@ -213,6 +281,9 @@ class Clip(Base):
     duration_seconds = Column(Integer)
     views_count = Column(Integer)
     synced_at = Column(DateTime)
+    last_checked_at = Column(DateTime)
+    missing_checks = Column(Integer, nullable=False, default=0, server_default="0")
+    deleted_at = Column(DateTime)
 
 
 class MediaAsset(Base):
@@ -487,6 +558,36 @@ class StreamChatParticipant(Base):
     )
 
 
+class ChannelChatterPresence(Base):
+    """Последнее присутствие пользователя в чате конкретного Twitch-канала."""
+
+    __tablename__ = "channel_chatter_presence"
+
+    id = Column(BigInteger, primary_key=True)
+    broadcaster_twitch_id = Column(Text, nullable=False)
+    broadcaster_login = Column(Text, nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    first_seen_at = Column(DateTime, nullable=False)
+    last_seen_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+    __table_args__ = (
+        UniqueConstraint(
+            "broadcaster_twitch_id",
+            "user_id",
+            name="uq_channel_chatter_presence_broadcaster_user",
+        ),
+        Index(
+            "ix_channel_chatter_presence_broadcaster_last_seen",
+            "broadcaster_twitch_id",
+            "last_seen_at",
+        ),
+        Index(
+            "ix_channel_chatter_presence_user",
+            "user_id",
+        ),
+    )
+
+
 class VipHistory(Base):
     __tablename__ = "vip_history"
 
@@ -635,6 +736,124 @@ class TwitchRewardRedemption(Base):
         Index("ix_twitch_reward_redemptions_reward_id", "reward_id"),
         Index("ix_twitch_reward_redemptions_user_id", "user_id"),
         Index("ix_twitch_reward_redemptions_streamer_id", "streamer_id"),
+    )
+
+
+class VipStealSettings(Base):
+    """Настройки и состояние механики «Воровство випок» для канала."""
+
+    __tablename__ = "vip_steal_settings"
+
+    id = Column(Integer, primary_key=True)
+    streamer_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True)
+    enabled = Column(Boolean, nullable=False, server_default="false", default=False)
+    pool_size = Column(Integer, nullable=False, server_default="10", default=10)
+    base_reward_cost = Column(Integer, nullable=False, server_default="10000", default=10000)
+    steal_20_cost = Column(Integer, nullable=False, server_default="1000", default=1000)
+    steal_40_cost = Column(Integer, nullable=False, server_default="2000", default=2000)
+    steal_60_cost = Column(Integer, nullable=False, server_default="3000", default=3000)
+    steal_80_cost = Column(Integer, nullable=False, server_default="4000", default=4000)
+    timeout_20_seconds = Column(Integer, nullable=False, server_default="60", default=60)
+    timeout_40_seconds = Column(Integer, nullable=False, server_default="120", default=120)
+    timeout_60_seconds = Column(Integer, nullable=False, server_default="180", default=180)
+    timeout_80_seconds = Column(Integer, nullable=False, server_default="240", default=240)
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+
+
+class VipStealPoolEntry(Base):
+    """VIP, выданный именно пулом механики, а не любой VIP канала."""
+
+    __tablename__ = "vip_steal_pool_entries"
+
+    id = Column(BigInteger, primary_key=True)
+    settings_id = Column(Integer, ForeignKey("vip_steal_settings.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    source_redemption_id = Column(BigInteger, ForeignKey("twitch_reward_redemptions.id"))
+    granted_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime)
+    revoke_reason = Column(Text)
+    __table_args__ = (
+        Index("ix_vip_steal_pool_entries_settings_active", "settings_id", "revoked_at"),
+        Index("ix_vip_steal_pool_entries_user_active", "user_id", "revoked_at"),
+    )
+
+
+class VipStealAttempt(Base):
+    """Долговечная очередь обработки одной награды воровства."""
+
+    __tablename__ = "vip_steal_attempts"
+
+    id = Column(BigInteger, primary_key=True)
+    settings_id = Column(Integer, ForeignKey("vip_steal_settings.id"), nullable=False)
+    redemption_id = Column(BigInteger, ForeignKey("twitch_reward_redemptions.id"), nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    chance_percent = Column(Integer, nullable=False)
+    timeout_seconds = Column(Integer, nullable=False)
+    status = Column(String(24), nullable=False, server_default="queued", default="queued")
+    pool_entry_id = Column(BigInteger, ForeignKey("vip_steal_pool_entries.id"))
+    error_message = Column(Text)
+    queued_at = Column(DateTime, nullable=False)
+    processing_started_at = Column(DateTime)
+    processed_at = Column(DateTime)
+    __table_args__ = (
+        Index("ix_vip_steal_attempts_queue", "settings_id", "status", "queued_at"),
+    )
+
+
+class SevenTvSettings(Base):
+    """Настройки механики добавления смайликов 7TV через Channel Points."""
+
+    __tablename__ = "seventv_settings"
+
+    id = Column(Integer, primary_key=True)
+    streamer_id = Column(Integer, ForeignKey("users.id"), nullable=False, unique=True)
+    enabled = Column(Boolean, nullable=False, server_default="false", default=False)
+    emote_set_id = Column(String(64))
+    pool_size = Column(Integer, nullable=False, server_default="20", default=20)
+    reward_cost = Column(Integer, nullable=False, server_default="5000", default=5000)
+    twitch_reward_id = Column(String(100))
+    created_at = Column(DateTime, nullable=False)
+    updated_at = Column(DateTime, nullable=False)
+
+
+class SevenTvPoolEntry(Base):
+    """Смайлик, добавленный именно этой механикой, а не вручную в 7TV."""
+
+    __tablename__ = "seventv_pool_entries"
+
+    id = Column(BigInteger, primary_key=True)
+    settings_id = Column(Integer, ForeignKey("seventv_settings.id"), nullable=False)
+    emote_id = Column(String(64), nullable=False)
+    alias = Column(String(100), nullable=False)
+    source_redemption_id = Column(BigInteger, ForeignKey("seventv_redemptions.id"))
+    added_at = Column(DateTime, nullable=False)
+    removed_at = Column(DateTime)
+    __table_args__ = (
+        Index("ix_seventv_pool_entries_active", "settings_id", "removed_at"),
+        Index("ix_seventv_pool_entries_emote", "settings_id", "emote_id"),
+    )
+
+
+class SevenTvRedemption(Base):
+    """Долговечная очередь обработанных/ожидающих Channel Points-наград 7TV."""
+
+    __tablename__ = "seventv_redemptions"
+
+    id = Column(BigInteger, primary_key=True)
+    settings_id = Column(Integer, ForeignKey("seventv_settings.id"), nullable=False)
+    twitch_redemption_id = Column(String(100), nullable=False, unique=True)
+    user_id = Column(Integer, ForeignKey("users.id"))
+    user_input = Column(Text)
+    emote_id = Column(String(64))
+    alias = Column(String(100))
+    status = Column(String(24), nullable=False, server_default="queued", default="queued")
+    error_message = Column(Text)
+    redeemed_at = Column(DateTime, nullable=False)
+    processing_started_at = Column(DateTime)
+    processed_at = Column(DateTime)
+    __table_args__ = (
+        Index("ix_seventv_redemptions_queue", "settings_id", "status", "redeemed_at"),
     )
 
 
@@ -824,23 +1043,23 @@ game_recommendations = Table(
 )
 
 
-game_genres = Table(
-    "game_genres",
+game_tags = Table(
+    "game_tags",
     Base.metadata,
-    Column("game_id", Integer, ForeignKey("games.id"), nullable=False, primary_key=True),
-    Column("genre_id", Integer, ForeignKey("genres.id"), nullable=False, primary_key=True),
-    UniqueConstraint("game_id", "genre_id", name="uq_game_genres"),
-    Index("ix_game_genres_genre_id", "genre_id"),
+    Column("game_id", Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False, primary_key=True),
+    UniqueConstraint("game_id", "tag_id", name="uq_game_tags"),
+    Index("ix_game_tags_tag_id", "tag_id"),
 )
 
 
-game_platforms = Table(
-    "game_platforms",
+stream_tags = Table(
+    "stream_tags",
     Base.metadata,
-    Column("game_id", Integer, ForeignKey("games.id"), nullable=False, primary_key=True),
-    Column("platform_id", Integer, ForeignKey("platforms.id"), nullable=False, primary_key=True),
-    UniqueConstraint("game_id", "platform_id", name="uq_game_platforms"),
-    Index("ix_game_platforms_platform_id", "platform_id"),
+    Column("stream_id", Integer, ForeignKey("streams.id", ondelete="CASCADE"), nullable=False, primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False, primary_key=True),
+    UniqueConstraint("stream_id", "tag_id", name="uq_stream_tags"),
+    Index("ix_stream_tags_tag_id", "tag_id"),
 )
 
 
@@ -862,6 +1081,7 @@ class GameMetadataIGDB(Base):
     steam_score = Column(Float)
     description_en = Column(Text)
     description_ru = Column(Text)
+    description_short = Column(Text)
     raw_payload = Column(JSONB)
     synced_at = Column(DateTime)
 

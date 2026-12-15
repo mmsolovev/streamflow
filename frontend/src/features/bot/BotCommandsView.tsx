@@ -7,6 +7,7 @@ import type { EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import { FlagToggle } from '@/components/ui/FlagToggle'
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
@@ -21,6 +22,7 @@ import {
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import { formatNumber } from '@/lib/format'
 
 const PAGE_SIZE = 50
@@ -47,7 +49,7 @@ export function BotCommandsView() {
   const { mutate: updateState, isPending, variables } = stateMutation
   const busyCommandId = isPending ? variables?.commandId : undefined
   const [offset, setOffset] = useOffset()
-  const [search, setSearch] = useState('')
+  const { search, setSearch } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
   const [addOpen, setAddOpen] = useState(false)
 
@@ -226,6 +228,12 @@ export function BotCommandsView() {
             чтобы получить краткую справку.
           </>
         }
+        activeFilters={<ActiveFilters
+          options={search ? [{ key: 'search', label: `Поиск: ${search}` }] : []}
+          active={search ? ['search'] : []}
+          onRemove={() => setSearch('')}
+          onClear={() => setSearch('')}
+        />}
       >
         <SearchInput
           value={search}

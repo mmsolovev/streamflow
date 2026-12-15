@@ -26,12 +26,15 @@ from backend.routers import (
     hltb,
     meta,
     media,
+    movies,
     recommendations,
     releases,
+    seventv,
     streams,
     social_links,
     telegram_post_edit,
     users,
+    vip,
 )
 from database.db import AsyncSessionLocal
 from backend.security.maintenance import cleanup_expired_sessions_loop, sync_twitch_bans_loop
@@ -110,6 +113,7 @@ def create_app() -> FastAPI:
     app.include_router(hltb.router, prefix=prefix)
     app.include_router(streams.router, prefix=prefix)
     app.include_router(media.router, prefix=prefix)
+    app.include_router(movies.router, prefix=prefix)
     app.include_router(social_links.router, prefix=prefix)
     app.include_router(releases.router, prefix=prefix)
     app.include_router(recommendations.router, prefix=prefix)
@@ -119,6 +123,8 @@ def create_app() -> FastAPI:
     app.include_router(admin.router, prefix=prefix)
     app.include_router(users.router, prefix=prefix)
     app.include_router(telegram_post_edit.router, prefix=prefix)
+    app.include_router(vip.router, prefix=prefix)
+    app.include_router(seventv.router, prefix=prefix)
 
     return app
 

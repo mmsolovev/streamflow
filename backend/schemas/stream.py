@@ -34,6 +34,16 @@ class StreamView(BaseModel):
     max_viewers: Optional[int]
 
 
+class StreamTagsView(BaseModel):
+    stream_id: int
+    stream_title: str
+    tags: list[str]
+
+
+class StreamTagsUpdateIn(BaseModel):
+    tags: list[str]
+
+
 class CurrentStreamView(BaseModel):
     """Текущая трансляция, собранная из runtime-сессии и сэмплов."""
 

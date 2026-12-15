@@ -64,6 +64,9 @@
 | `web_sessions` | серверные веб-сессии: `token_hash`, `csrf_hash`, TTL |
 | `twitch_rewards`, `twitch_reward_redemptions` | награды канала и их активации |
 | `vip_history` | история VIP-статусов |
+| `vip_steal_settings` | настройки механики «Воровство випок» и состояние переключателя |
+| `vip_steal_pool_entries` | только VIP, выданные этой механикой; обычные VIP сюда не попадают |
+| `vip_steal_attempts` | устойчивая очередь активаций и результатов попыток |
 | `chat_messages` | сообщения основного канала: `twitch_message_id` (unique), `user_id`, `streamer_id`, `stream_id`, текст, `is_command`, `reply_parent_message_id`, `deleted_at`; хранятся бессрочно |
 | `stream_chat_participants` | присутствие на стриме: `stream_id` + `user_id`, первый/последний message, счётчик сообщений |
 

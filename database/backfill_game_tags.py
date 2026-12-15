@@ -19,10 +19,8 @@ from database.db import AsyncSessionLocal
 from database.models import (
     Game,
     GameMetadataIGDB,
-    Genre,
-    Platform,
-    game_genres,
-    game_platforms,
+    Tag,
+    game_tags,
 )
 from pipeline.ingest.igdb_api import fetch_igdb_metadata, fetch_igdb_metadata_by_id
 from pipeline.load.load_game_meta import apply_igdb_patch, link_igdb_genres_and_platforms
@@ -54,14 +52,14 @@ def _igdb_score(payload: dict) -> float | None:
 
 async def _missing_dictionary_names(session, payload: dict) -> list[str]:
     missing: list[str] = []
-    for key, model in (("genres", Genre), ("platforms", Platform)):
+    for key, tag_type in (("genres", "genre"), ("platforms", "platform")):
         for entry in payload.get(key) or []:
             if not isinstance(entry, dict):
                 continue
             name = (entry.get("name") or "").strip()
             if not name:
                 continue
-            found = (await session.execute(select(model.id).where(model.name == name).limit(1))).first()
+            found = (await session.execute(select(Tag.id).where(Tag.name == name, Tag.tag_type == tag_type).limit(1))).first()
             if found is None:
                 missing.append(f"{key}:{name}")
     return missing
@@ -161,8 +159,7 @@ async def _select_targets(session, *, explicit_ids: list[int], all_games: bool, 
     )
     if not all_games:
         base = base.where(
-            ~exists(select(1).select_from(game_genres).where(game_genres.c.game_id == Game.id)),
-            ~exists(select(1).select_from(game_platforms).where(game_platforms.c.game_id == Game.id)),
+            ~exists(select(1).select_from(game_tags).where(game_tags.c.game_id == Game.id)),
         )
     return list((await session.execute(base.order_by(Game.id))).scalars().all())
 
@@ -213,8 +210,7 @@ async def main_async(argv: list[str]) -> int:
                         fetched += 1
                         if fetch_note:
                             notes.append(fetch_note)
-                        await session.execute(game_genres.delete().where(game_genres.c.game_id == game.id))
-                        await session.execute(game_platforms.delete().where(game_platforms.c.game_id == game.id))
+                        await session.execute(game_tags.delete().where(game_tags.c.game_id == game.id))
                         notes.append("replaced links")
                     elif payload is None:
                         if not args.fetch_missing:

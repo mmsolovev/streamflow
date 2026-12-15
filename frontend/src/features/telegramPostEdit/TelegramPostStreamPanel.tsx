@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import {
-  AlertTriangle,
   CheckCircle2,
-  Clock3,
+  Search,
   RotateCcw,
   Save,
   Send,
@@ -21,6 +21,7 @@ import { formatDateTime } from '@/lib/format'
 import {
   checkVod,
   getPostStream,
+  previewTemplate,
   publishNow,
   resetSettings,
   restoreOriginal,
@@ -28,7 +29,11 @@ import {
   undoEdit,
   updateSettings,
 } from './api'
-import type { PostEditRun, PostEditSettings, VodCheckResult } from './types'
+import type {
+  AnnouncementBinding,
+  PostEditSettings,
+  PostEditPreview,
+} from './types'
 
 interface Draft {
   enabled: boolean
@@ -41,6 +46,8 @@ interface Draft {
 }
 
 const STATUS_LABELS: Record<string, string> = {
+  observed: 'Наблюдается',
+  skipped: 'Пропущен',
   pending_selection: 'Нужен пост',
   waiting: 'Ждёт VOD',
   resolved: 'VOD найден',
@@ -54,6 +61,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const STATUS_TONE: Record<string, string> = {
+  observed: 'text-[var(--text-muted)] bg-white/5',
+  skipped: 'text-[var(--text-muted)] bg-white/5',
   pending_selection: 'text-amber-300 bg-amber-400/10',
   waiting: 'text-sky-300 bg-sky-400/10',
   resolved: 'text-sky-300 bg-sky-400/10',
@@ -95,6 +104,13 @@ function StatusBadge({ status }: { status: string }) {
   )
 }
 
+function formatRecordingDuration(minutes: number | null): string {
+  if (minutes == null) return 'длительность неизвестна'
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return hours ? `${hours} ч ${rest} мин` : `${rest} мин`
+}
+
 function Field({
   label,
   hint,
@@ -120,53 +136,233 @@ function Field({
 const inputClass =
   'w-full rounded-md border border-white/10 bg-black/20 px-2.5 py-1.5 text-sm text-[var(--text)] outline-none transition-colors focus:border-[var(--accent)]'
 
-function RunRow({
-  run,
-  active,
-  onSelect,
+type TemplateSegment =
+  | { id: string; kind: 'text'; value: string }
+  | { id: string; kind: 'vod' }
+
+function initialTemplateSegments(draft: Draft): TemplateSegment[] {
+  return [
+    { id: 'text-before', kind: 'text', value: draft.header },
+    { id: 'vod', kind: 'vod' },
+    { id: 'text-after', kind: 'text', value: draft.footer },
+  ]
+}
+
+function draftFromSegments(segments: TemplateSegment[], draft: Draft): Draft {
+  const blockIndex = segments.findIndex((segment) => segment.kind === 'vod')
+  return {
+    ...draft,
+    header: segments
+      .slice(0, blockIndex)
+      .filter((segment): segment is Extract<TemplateSegment, { kind: 'text' }> => segment.kind === 'text')
+      .map((segment) => segment.value)
+      .join(''),
+    footer: segments
+      .slice(blockIndex + 1)
+      .filter((segment): segment is Extract<TemplateSegment, { kind: 'text' }> => segment.kind === 'text')
+      .map((segment) => segment.value)
+      .join(''),
+  }
+}
+
+function TemplateComposer({
+  draft,
+  setDraft,
 }: {
-  run: PostEditRun
-  active: boolean
-  onSelect: () => void
+  draft: Draft
+  setDraft: (next: Draft) => void
+}) {
+  const [segments, setSegments] = useState<TemplateSegment[]>(() => initialTemplateSegments(draft))
+  const [dragOver, setDragOver] = useState<number | null>(null)
+  const [selectedBlock, setSelectedBlock] = useState<'vod'>('vod')
+
+  const updateSegments = (next: TemplateSegment[]) => {
+    setSegments(next)
+    setDraft(draftFromSegments(next, draft))
+  }
+
+  const moveBlock = (targetIndex: number) => {
+    const blockIndex = segments.findIndex((segment) => segment.kind === 'vod')
+    if (blockIndex < 0) return
+    const next = [...segments]
+    const [block] = next.splice(blockIndex, 1)
+    next.splice(Math.min(targetIndex, next.length), 0, block)
+    updateSegments(next)
+    setDragOver(null)
+  }
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="mb-1 flex items-baseline justify-between gap-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">
+          <span>Конструктор текста поста</span>
+          <span className="normal-case tracking-normal opacity-70">перетащите блок</span>
+        </div>
+        <div
+          className="min-h-36 rounded-md border border-[var(--accent)]/35 bg-[#17212b] p-3 text-[15px] leading-relaxed text-white"
+          onDragLeave={() => setDragOver(null)}
+        >
+          {Array.from({ length: segments.length + 1 }).map((_, index) => (
+            <div key={`drop-${index}`}>
+              <div
+                className={cn(
+                  'h-2 rounded transition-colors',
+                  dragOver === index ? 'bg-[var(--accent)]/60' : 'bg-transparent',
+                )}
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setDragOver(index)
+                }}
+                onDrop={(event) => {
+                  event.preventDefault()
+                  moveBlock(index)
+                }}
+              />
+              {segments[index] ? (
+                segments[index].kind === 'text' ? (
+                  <textarea
+                    value={segments[index].value}
+                    onChange={(event) => {
+                      const next = [...segments]
+                      next[index] = { id: segments[index].id, kind: 'text', value: event.target.value }
+                      updateSegments(next)
+                    }}
+                    rows={Math.max(2, Math.min(7, segments[index].value.split('\n').length + 1))}
+                    aria-label="Постоянный текст шаблона"
+                    className="block w-full resize-y border-0 bg-transparent p-0 font-mono text-sm leading-relaxed text-white outline-none placeholder:text-white/35"
+                    placeholder="Постоянный текст поста"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = 'move'
+                      event.dataTransfer.setData('text/plain', 'vod')
+                    }}
+                    onClick={() => setSelectedBlock('vod')}
+                    className={cn(
+                      'my-1 inline-flex cursor-grab items-center rounded border px-2 py-1 text-sm font-medium active:cursor-grabbing',
+                      selectedBlock === 'vod'
+                        ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-white'
+                        : 'border-white/20 bg-white/10 text-white/80',
+                    )}
+                    title="Перетащить блок ссылок на VOD"
+                  >
+                    🔗 Ссылки на VOD
+                  </button>
+                )
+              ) : null}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 text-[11px] text-[var(--text-muted)]">
+          Синие зоны показывают, куда можно переместить переменный блок. Текст внутри поля остаётся постоянным.
+        </div>
+      </div>
+
+      <div className="rounded-md border border-white/10 bg-black/10 p-3">
+        <div className="mb-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">Блоки</div>
+        <button
+          type="button"
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer.effectAllowed = 'move'
+            event.dataTransfer.setData('text/plain', 'vod')
+          }}
+          onClick={() => setSelectedBlock('vod')}
+          className="rounded border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2.5 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--accent)]/20"
+        >
+          🔗 Ссылки на VOD
+        </button>
+        {selectedBlock === 'vod' ? (
+          <div className="mt-3 space-y-3 border-t border-white/10 pt-3 text-xs text-[var(--text-muted)]">
+            <div>
+              <div className="font-medium text-[var(--text)]">Ссылки на VOD</div>
+              <div className="mt-1 leading-relaxed">
+                Этот блок повторяется для каждой найденной записи. Внутри можно использовать токен <code className="rounded bg-white/10 px-1">{'{{link}}'}</code> — он станет кликабельной ссылкой.
+              </div>
+              <div className="mt-1 text-[11px] opacity-80">Пример: 🎥{'{{link}}'}~</div>
+            </div>
+            <Field label="Содержимое блока" hint="{{link}} обязателен">
+              <textarea
+                rows={3}
+                value={draft.item}
+                onChange={(event) => setDraft({ ...draft, item: event.target.value })}
+                className={cn(inputClass, 'resize-y font-mono')}
+              />
+            </Field>
+            <Field label="Разделитель" hint="между VOD">
+              <textarea
+                rows={2}
+                value={draft.separator}
+                onChange={(event) => setDraft({ ...draft, separator: event.target.value })}
+                className={cn(inputClass, 'resize-y font-mono')}
+              />
+            </Field>
+            <Field label="Текст ссылки" hint="виден в Telegram">
+              <input
+                value={draft.link_label}
+                onChange={(event) => setDraft({ ...draft, link_label: event.target.value })}
+                className={inputClass}
+              />
+            </Field>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
+function TelegramMessageMock({
+  label,
+  status,
+  imageUrl,
+  html,
+  fallback,
+}: {
+  label: string
+  status: string
+  imageUrl: string | null
+  html: string
+  fallback: string
 }) {
   return (
-    <button
-      type="button"
-      onClick={onSelect}
-      className={cn(
-        'w-full border-b border-white/5 px-4 py-3 text-left transition-colors',
-        active ? 'bg-[var(--accent)]/10' : 'hover:bg-white/5',
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm text-[var(--text)]">
-          {run.stream_title || `Стрим ${run.stream_id}`}
-        </span>
-        <StatusBadge status={run.status} />
+    <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-white/10 bg-[#17212b] shadow-lg shadow-black/20">
+      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-xs">
+        <span className="font-medium text-white">{label}</span>
+        <span className="text-white/55">{status}</span>
       </div>
-      <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-muted)]">
-        <Clock3 className="h-3.5 w-3.5" />
-        {formatDateTime(run.stream_ended_at || run.stream_started_at)}
+      {imageUrl ? <img src={imageUrl} alt="" className="block h-auto w-full object-contain" /> : null}
+      <div className="min-h-20 whitespace-pre-wrap break-words px-3 py-3 text-[15px] leading-relaxed text-white [&_a]:text-[#6ab3f3] [&_a]:underline">
+        {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : fallback}
       </div>
-    </button>
+    </div>
   )
 }
 
 export function TelegramPostStreamPanel() {
   const queryClient = useQueryClient()
   const [runId, setRunId] = useState<number | null>(null)
+  const [announcementOffset, setAnnouncementOffset] = useState(0)
+  const [announcementSearch, setAnnouncementSearch] = useState('')
   const [draftState, setDraftState] = useState<{ key: string; draft: Draft } | null>(null)
-  const [checkState, setCheckState] = useState<{
-    runId: number | null
-    result: VodCheckResult
-  } | null>(null)
   const [confirmAction, setConfirmAction] = useState<
     'reset' | 'publish' | 'undo' | 'restore' | null
   >(null)
 
   const query = useQuery({
-    queryKey: ['telegram-post-edit', runId],
-    queryFn: () => getPostStream(runId),
+    queryKey: [
+      'telegram-post-edit',
+      runId,
+      announcementOffset,
+      announcementSearch,
+    ],
+    queryFn: () =>
+      getPostStream(runId, {
+        announcements_offset: announcementOffset,
+        announcement_search: announcementSearch || undefined,
+      }),
     refetchInterval: (current) => {
       const status = current.state.data?.target?.status
       return status === 'applying' || status === 'waiting' ? 5000 : false
@@ -183,8 +379,58 @@ export function TelegramPostStreamPanel() {
         ? toDraft(settings)
         : null
   const setDraft = (next: Draft) => setDraftState({ key: settingsKey, draft: next })
-  const checkResult =
-    checkState && target && checkState.runId === target.id ? checkState.result : null
+
+  const previewMutation = useMutation({
+    mutationFn: previewTemplate,
+  })
+  const requestPreview = previewMutation.mutate
+  const previewRunId = target?.id
+  const previewHeader = draft?.header
+  const previewItem = draft?.item
+  const previewSeparator = draft?.separator
+  const previewFooter = draft?.footer
+  const previewLinkLabel = draft?.link_label
+
+  useEffect(() => {
+    if (
+      previewRunId == null ||
+      previewHeader == null ||
+      previewItem == null ||
+      previewSeparator == null ||
+      previewFooter == null ||
+      previewLinkLabel == null
+    ) return
+    const timer = window.setTimeout(() => {
+      requestPreview({
+        run_id: previewRunId,
+        header: previewHeader,
+        item: previewItem,
+        separator: previewSeparator,
+        footer: previewFooter,
+        link_label: previewLinkLabel,
+      })
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [
+    requestPreview,
+    previewRunId,
+    previewHeader,
+    previewItem,
+    previewSeparator,
+    previewFooter,
+    previewLinkLabel,
+  ])
+
+  const displayedPreview: PostEditPreview = previewMutation.data ?? query.data?.preview ?? {
+    text: '',
+    html: '',
+    media_kind: null,
+    image_url: null,
+    character_count: 0,
+    character_limit: 0,
+    is_sample: false,
+    vod_urls: [],
+  }
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['telegram-post-edit'] })
@@ -227,12 +473,12 @@ export function TelegramPostStreamPanel() {
   })
 
   const targetMutation = useMutation({
-    mutationFn: (announcementId: number) => {
-      if (!query.data?.target) throw new Error('Стрим не выбран.')
-      return selectTarget(query.data.target.id, announcementId)
+    mutationFn: ({ runId, announcementId }: { runId: number; announcementId: number }) => {
+      return selectTarget(runId, announcementId)
     },
     onSuccess: (result) => {
       toast.success(result.message)
+      if (result.run_id) setRunId(result.run_id)
       void refresh()
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -245,7 +491,9 @@ export function TelegramPostStreamPanel() {
       return { runId: id, result: await checkVod(id) }
     },
     onSuccess: ({ runId: checkedRunId, result }) => {
-      setCheckState({ runId: checkedRunId, result })
+      if (result.run_id && result.run_id !== checkedRunId) {
+        setRunId(result.run_id)
+      }
       if (result.available) {
         toast.success('VOD доступен.')
       } else {
@@ -320,6 +568,10 @@ export function TelegramPostStreamPanel() {
   const data = query.data
   if (!data) return null
 
+  const selectedPost = target?.announcement_id
+    ? data.announcements.find((post) => post.id === target.announcement_id)
+    : null
+
   const busy =
     saveMutation.isPending ||
     resetMutation.isPending ||
@@ -329,14 +581,14 @@ export function TelegramPostStreamPanel() {
     restoreMutation.isPending
   const canPublish =
     Boolean(target?.announcement_id) &&
-    target?.status !== 'applying' &&
-    target?.status !== 'edited'
+    Boolean(target?.recordings.length) &&
+    (target?.status === 'resolved' || target?.status === 'ready')
   const canUndo = target?.status === 'edited'
   const canRestore = target?.status === 'edited'
 
   return (
-    <div className="grid min-h-0 flex-1 gap-4 p-4 xl:grid-cols-3">
-      <section className="flex min-h-0 flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
+    <div className="grid h-full min-h-0 flex-1 gap-4 p-4 xl:grid-cols-3">
+      <section className="flex h-full min-h-0 min-w-0 w-full flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
         <header className="border-b border-white/10 px-4 py-3">
           <h2 className="font-social text-sm uppercase tracking-wide">
             Настройки правки
@@ -385,53 +637,13 @@ export function TelegramPostStreamPanel() {
                 />
               </Field>
 
-              <Field label="Заголовок" hint="один раз">
-                <textarea
-                  rows={2}
-                  value={draft.header}
-                  onChange={(event) => setDraft({ ...draft, header: event.target.value })}
-                  className={cn(inputClass, 'resize-y font-mono')}
-                />
-              </Field>
+              <TemplateComposer key={settingsKey} draft={draft} setDraft={setDraft} />
 
-              <Field label="Запись" hint="{{link}} обязателен">
-                <textarea
-                  rows={3}
-                  value={draft.item}
-                  onChange={(event) => setDraft({ ...draft, item: event.target.value })}
-                  className={cn(inputClass, 'resize-y font-mono')}
-                />
-              </Field>
-
-              <Field label="Разделитель" hint="между записями">
-                <textarea
-                  rows={2}
-                  value={draft.separator}
-                  onChange={(event) =>
-                    setDraft({ ...draft, separator: event.target.value })
-                  }
-                  className={cn(inputClass, 'resize-y font-mono')}
-                />
-              </Field>
-
-              <Field label="Подвал" hint="после всех записей">
-                <textarea
-                  rows={2}
-                  value={draft.footer}
-                  onChange={(event) => setDraft({ ...draft, footer: event.target.value })}
-                  className={cn(inputClass, 'resize-y font-mono')}
-                />
-              </Field>
-
-              <Field label="Текст ссылки" hint="виден в Telegram">
-                <input
-                  value={draft.link_label}
-                  onChange={(event) =>
-                    setDraft({ ...draft, link_label: event.target.value })
-                  }
-                  className={inputClass}
-                />
-              </Field>
+              <div className="rounded-md border border-white/10 bg-black/10 px-3 py-2 text-xs text-[var(--text-muted)]">
+                {previewMutation.isPending
+                  ? 'Предпросмотр обновляется…'
+                  : `В предпросмотре: ${displayedPreview.character_count}/${displayedPreview.character_limit} символов`}
+              </div>
             </div>
 
             <div className="flex items-center gap-2 border-t border-white/10 px-4 py-3">
@@ -454,39 +666,70 @@ export function TelegramPostStreamPanel() {
         ) : null}
       </section>
 
-      <section className="flex min-h-0 flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
-        <header className="border-b border-white/10 px-4 py-3">
-          <h2 className="font-social text-sm uppercase tracking-wide">Стрим и пост</h2>
+      <section className="flex h-full min-h-0 flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
+        <header className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
+          <div>
+            <h2 className="font-sans text-sm font-semibold uppercase tracking-wide">Анонсы Telegram</h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">{data.announcements_total} постов</p>
+          </div>
+          <div className="flex min-w-0 items-center gap-2">
+            <div className="relative w-48 max-w-[45vw]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                value={announcementSearch}
+                onChange={(event) => {
+                  setAnnouncementSearch(event.target.value)
+                  setAnnouncementOffset(0)
+                }}
+                placeholder="Поиск постов"
+                className={cn(inputClass, 'pl-8')}
+              />
+            </div>
+            <span className="flex items-center gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={announcementOffset === 0}
+                onClick={() => setAnnouncementOffset((value) => Math.max(0, value - data.announcements_limit))}
+              >
+                ‹
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={announcementOffset + data.announcements_limit >= data.announcements_total}
+                onClick={() => setAnnouncementOffset((value) => value + data.announcements_limit)}
+              >
+                ›
+              </Button>
+            </span>
+          </div>
         </header>
 
-        <div className="max-h-64 shrink-0 overflow-y-auto border-b border-white/10">
-          {data.runs.length ? (
-            data.runs.map((run) => (
-              <RunRow
-                key={run.id}
-                run={run}
-                active={run.id === target?.id}
-                onSelect={() => setRunId(run.id)}
-              />
-            ))
-          ) : (
-            <EmptyState title="Завершённых стримов нет" />
-          )}
-        </div>
-
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="border-b border-white/10 px-4 py-2.5 text-xs uppercase tracking-wide text-[var(--text-muted)]">
-            Посты-кандидаты
+        <div className="flex min-h-0 w-full flex-1 flex-col">
+          <div className="flex items-center justify-end border-b border-white/10 px-4 py-2 text-xs text-[var(--text-muted)]">
+            <div className="flex items-center justify-between gap-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">
+              <span>
+                {data.announcements_total
+                  ? `${data.announcements_offset + 1}–${Math.min(data.announcements_offset + data.announcements.length, data.announcements_total)}`
+                  : '0'}
+              </span>
+            </div>
           </div>
-          <div className="min-h-0 max-h-[55vh] flex-1 overflow-y-auto">
+          <div className="min-h-0 w-full flex-1 overflow-y-auto">
             {data.announcements.length ? (
               data.announcements.map((post) => {
                 const selected = target?.announcement_id === post.id
+                const selectionRunId = post.bindings[0]?.job_id ?? target?.id ?? null
+                const recordingCount = post.bindings.reduce(
+                  (total, binding) => total + binding.recordings.length,
+                  0,
+                )
                 return (
                   <div
                     key={post.id}
                     className={cn(
-                      'border-b border-white/5 px-4 py-3',
+                      'w-full min-w-0 border-b border-white/5 px-4 py-3',
                       selected ? 'bg-[var(--accent)]/10' : '',
                     )}
                   >
@@ -494,24 +737,65 @@ export function TelegramPostStreamPanel() {
                       <span>
                         #{post.message_id} · {formatDateTime(post.posted_at)}
                       </span>
-                      <span>{post.media_kind ? 'медиа' : 'текст'}</span>
+                      <span className="flex items-center gap-1.5">
+                        {post.media_kind ? 'медиа' : 'текст'}
+                        <StatusBadge status={post.status} />
+                      </span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-sm text-[var(--text)]">
                       {post.preview || 'Без текста'}
                     </p>
-                    <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="text-xs text-[var(--text-muted)]">
-                        {post.link_urls.length
-                          ? `Ссылок: ${post.link_urls.length}`
-                          : 'Без ссылок'}
-                      </span>
+                    <div className="mt-2 text-xs text-[var(--text-muted)]">
+                      {post.bindings.length ? (
+                        <details>
+                          <summary className="cursor-pointer select-none">
+                            Стримов: {post.bindings.length} Записей: {recordingCount}
+                          </summary>
+                          <div className="mt-2 space-y-2 border-l border-white/10 pl-3">
+                            {post.bindings.map((binding: AnnouncementBinding) => (
+                              <div key={binding.job_id} className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  {binding.stream_db_id ? (
+                                    <Link
+                                      to={`/streams?stream_id=${binding.stream_db_id}`}
+                                      className="min-w-0 truncate text-[var(--text)] hover:text-[var(--accent)] hover:underline"
+                                    >
+                                      {binding.stream_title || `Стрим ${binding.stream_id}`}
+                                    </Link>
+                                  ) : (
+                                    <span className="min-w-0 truncate text-[var(--text)]">
+                                      {binding.stream_title || `Стрим ${binding.stream_id}`}
+                                    </span>
+                                  )}
+                                </div>
+                                {binding.recordings.length ? (
+                                  binding.recordings.map((recording) => (
+                                    <Link
+                                      key={recording.id}
+                                      to={`/media/recordings?filters=recording%3A${recording.id}`}
+                                      className="block truncate pl-2 text-[11px] text-[var(--accent)] hover:underline"
+                                    >
+                                      ↳ VOD #{recording.twitch_video_id || recording.id} · {formatRecordingDuration(recording.duration_minutes)}
+                                    </Link>
+                                  ))
+                                ) : (
+                                  <div className="text-[11px]">VOD не найден</div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      ) : (
+                        'Стрим не связан'
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center justify-end gap-2">
                       <Button
                         size="sm"
                         variant={selected ? 'subtle' : 'ghost'}
-                        disabled={
-                          !target || selected || busy || target.status === 'applying'
-                        }
-                        onClick={() => targetMutation.mutate(post.id)}
+                        disabled={!selectionRunId || selected || busy || target?.status === 'applying'}
+                        onClick={() => selectionRunId && targetMutation.mutate({ runId: selectionRunId, announcementId: post.id })}
+                        title={selectionRunId ? 'Показать подробности анонса справа' : 'У анонса нет связанной задачи'}
                       >
                         {selected ? 'Выбран' : 'Выбрать'}
                       </Button>
@@ -529,62 +813,50 @@ export function TelegramPostStreamPanel() {
         </div>
       </section>
 
-      <section className="flex min-h-0 flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
+      <section className="flex h-full min-h-0 flex-col overflow-hidden border border-white/10 bg-[var(--card-bg)]">
         <header className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-3">
-          <h2 className="font-social text-sm uppercase tracking-wide">Предпросмотр</h2>
-          {target ? <StatusBadge status={target.status} /> : null}
+          <div>
+            <h2 className="font-social text-sm uppercase tracking-wide">Результат</h2>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Проверка не меняет Telegram. Публикация запускается отдельной кнопкой.
+            </p>
+          </div>
         </header>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="min-h-0 space-y-4 overflow-y-auto px-4 py-4">
           {target ? (
             <>
-              <div className="text-sm">
-                <div className="font-medium text-[var(--text)]">
-                  {target.stream_title || `Стрим ${target.stream_id}`}
-                </div>
-                <div className="mt-1 text-xs text-[var(--text-muted)]">
-                  {formatDateTime(target.stream_ended_at || target.stream_started_at)}
-                  {target.announcement_id
-                    ? ` · пост #${target.announcement_id}`
-                    : ' · пост не выбран'}
-                </div>
-              </div>
-
-              <div className="rounded-lg border border-white/10 bg-[#17212b] p-4 text-[15px] leading-relaxed text-white">
-                {data.preview.text ? (
-                  <div
-                    className="whitespace-pre-wrap break-words [&_a]:text-[#6ab3f3] [&_a]:underline"
-                    dangerouslySetInnerHTML={{ __html: data.preview.html }}
+              {selectedPost ? (
+                <div className="space-y-3">
+                  <TelegramMessageMock
+                    label="Сейчас в Telegram"
+                    status={selectedPost.status === 'edited' ? 'отредактирован ботом' : 'оригинал анонса'}
+                    imageUrl={selectedPost.image_url}
+                    html={selectedPost.current_html || ''}
+                    fallback={selectedPost.current_text || selectedPost.original_text || 'Нет сохранённого текста'}
                   />
-                ) : (
-                  <span className="text-white/50">Пустой текст</span>
-                )}
+                  <TelegramMessageMock
+                    label="Заготовка"
+                    status={displayedPreview.is_sample ? 'пример без найденного VOD' : 'будущий текст по шаблону'}
+                    imageUrl={selectedPost.image_url || displayedPreview.image_url}
+                    html={displayedPreview.html}
+                    fallback={displayedPreview.text || 'Пустой текст'}
+                  />
+                </div>
+              ) : null}
+              {!selectedPost ? (
+                <TelegramMessageMock
+                  label="Заготовка"
+                  status={displayedPreview.is_sample ? 'пример без выбранного поста' : 'будущий текст по шаблону'}
+                  imageUrl={displayedPreview.image_url}
+                  html={displayedPreview.html}
+                  fallback={displayedPreview.text || 'Пустой текст'}
+                />
+              ) : null}
+              <div className="text-right text-xs text-[var(--text-muted)]">
+                Заготовка: {displayedPreview.character_count}/{displayedPreview.character_limit} символов
               </div>
 
-              {target.last_error ? (
-                <div className="flex items-start gap-2 rounded-md border border-red-400/20 bg-red-400/5 px-3 py-2 text-sm text-red-300">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{target.last_error}</span>
-                </div>
-              ) : null}
-
-              {checkResult ? (
-                <div
-                  className={cn(
-                    'flex items-start gap-2 rounded-md border px-3 py-2 text-sm',
-                    checkResult.available
-                      ? 'border-emerald-400/20 bg-emerald-400/5 text-emerald-300'
-                      : 'border-amber-400/20 bg-amber-400/5 text-amber-300',
-                  )}
-                >
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>
-                    {checkResult.available
-                      ? `VOD доступен${checkResult.duration_minutes ? `, ${checkResult.duration_minutes} мин` : ''}.`
-                      : checkResult.error || 'VOD не найден.'}
-                  </span>
-                </div>
-              ) : null}
             </>
           ) : (
             <EmptyState title="Выберите стрим" />
@@ -596,13 +868,15 @@ export function TelegramPostStreamPanel() {
             variant="ghost"
             onClick={() => checkMutation.mutate()}
             disabled={!target || checkMutation.isPending}
+            title="Проверить VOD и обновить только данные в БД"
           >
-            Проверить VOD
+            <CheckCircle2 className="h-4 w-4" /> Проверить VOD
           </Button>
           <Button
             variant="primary"
             onClick={() => setConfirmAction('publish')}
             disabled={!canPublish || busy}
+            title={canPublish ? 'Изменить выбранный пост в Telegram' : 'Сначала выберите пост и найдите VOD'}
           >
             <Send className="h-4 w-4" /> Опубликовать сейчас
           </Button>
@@ -621,6 +895,11 @@ export function TelegramPostStreamPanel() {
             <RotateCcw className="h-4 w-4" /> Вернуть оригинал
           </Button>
         </div>
+        {!canPublish && target ? (
+          <div className="border-t border-white/10 px-4 py-2 text-xs text-[var(--text-muted)]">
+            Публикация станет доступна после выбора поста и успешной проверки хотя бы одного VOD.
+          </div>
+        ) : null}
       </section>
 
       <ConfirmDialog

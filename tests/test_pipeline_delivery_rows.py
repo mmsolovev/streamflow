@@ -239,7 +239,7 @@ async def test_stream_row_builder_maps_games_participants_genres_vod_and_duratio
     session = FakeSession(
         [
             FakeResult(rows=[("Alice",), (None,), ("Bob",)]),
-            FakeResult(rows=[("RPG", "Role-playing"), ("RPG", "Role-playing")]),
+            FakeResult(rows=[("RPG", "Role-playing"), ("Кооп", "Кооп"), ("IRL", "IRL")]),
             FakeResult(scalar="https://twitch.tv/videos/7"),
         ]
     )

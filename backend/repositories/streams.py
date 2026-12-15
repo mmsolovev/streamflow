@@ -5,11 +5,12 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database.models import (
-    Genre,
+    Tag,
     Stream,
     StreamGame,
     StreamRecording,
@@ -17,7 +18,7 @@ from database.models import (
     StreamRuntimeSession,
     User,
     UserProfile,
-    game_genres,
+    stream_tags,
     streamers_on_stream,
 )
 from backend.repositories.filters import stream_participant_condition, stream_tag_condition
@@ -62,27 +63,14 @@ async def list_streams_filter_options(session: AsyncSession) -> dict:
     )
     streams = (await session.execute(q)).scalars().unique().all()
     stream_ids = [stream.id for stream in streams]
-    genres_by_game = await _genres_by_game_map(session, stream_ids)
+    tags_by_stream = await _stream_tags_map(session, stream_ids)
     participants = await _participants_map(session, stream_ids)
 
     values: set[str] = set()
     participants_by_login: dict[str, dict[str, str]] = {}
     for stream in streams:
-        games = [sg.game for sg in stream.stream_games if sg.game]
-        game_names = {game.name for game in games}
-        genre_names: list[str] = []
-        seen: set[str] = set()
-        for sg in stream.stream_games:
-            for genre in genres_by_game.get(sg.game_id, []):
-                if genre and genre not in seen:
-                    seen.add(genre)
-                    genre_names.append(genre)
-        values.update(genre_names)
+        values.update(tags_by_stream.get(stream.id, []))
         stream_participants = participants.get(stream.id, [])
-        if _is_irl_stream(stream.title, game_names):
-            values.add("IRL")
-        if stream_participants:
-            values.add("Кооп")
         for participant in stream_participants:
             login = (participant.get("login") or "").strip().lower()
             if not login:
@@ -214,25 +202,14 @@ async def list_streams(
     stream_ids = [stream.id for stream in streams]
 
     participants = await _participants_map(session, stream_ids)
-    genres_by_game = await _genres_by_game_map(session, stream_ids)
+    tags_by_stream = await _stream_tags_map(session, stream_ids)
     vod_by_stream = await _vods_map(session, stream_ids)
 
     items = []
     for stream in streams:
         games = [sg.game for sg in stream.stream_games if sg.game]
-        game_ids = [game.id for game in games]
-        game_names = {game.name for game in games}
-
-        genre_names = []
-        seen = set()
-        for game_id in game_ids:
-            for genre in genres_by_game.get(game_id, []):
-                if genre and genre not in seen:
-                    seen.add(genre)
-                    genre_names.append(genre)
-
         user_names = participants.get(stream.id, [])
-        tags = _stream_tags(stream.title, game_names, genre_names, user_names)
+        tags = tags_by_stream.get(stream.id, [])
 
         vod_urls = vod_by_stream.get(stream.id, [])
         items.append({
@@ -374,23 +351,12 @@ async def get_stream(session: AsyncSession, stream_id: int) -> dict | None:
         return None
 
     participants = await _participants_map(session, [stream_id])
-    genres_by_game = await _genres_by_game_map(session, [stream_id])
+    tags_by_stream = await _stream_tags_map(session, [stream_id])
     vod_by_stream = await _vods_map(session, [stream_id])
 
     games = [sg.game for sg in stream.stream_games if sg.game]
-    game_ids = [game.id for game in games]
-    game_names = {game.name for game in games}
-
-    genre_names = []
-    seen = set()
-    for game_id in game_ids:
-        for genre in genres_by_game.get(game_id, []):
-            if genre and genre not in seen:
-                seen.add(genre)
-                genre_names.append(genre)
-
     user_names = participants.get(stream.id, [])
-    tags = _stream_tags(stream.title, game_names, genre_names, user_names)
+    tags = tags_by_stream.get(stream.id, [])
 
     vod_urls = vod_by_stream.get(stream.id, [])
     return {
@@ -409,24 +375,56 @@ async def get_stream(session: AsyncSession, stream_id: int) -> dict | None:
     }
 
 
-def _is_irl_stream(title: str | None, game_names: set[str]) -> bool:
-    return "irl" in (title or "").casefold() or any(
-        name.casefold() == "irl" for name in game_names
+async def get_stream_tags(session: AsyncSession, stream_id: int) -> dict | None:
+    stream = await session.get(Stream, stream_id)
+    if stream is None:
+        return None
+    result = await session.execute(
+        select(Tag.name)
+        .join(stream_tags, stream_tags.c.tag_id == Tag.id)
+        .where(
+            stream_tags.c.stream_id == stream_id,
+            Tag.tag_type.in_(["genre", "stream"]),
+        )
+        .order_by(func.lower(Tag.name))
     )
+    return {
+        "stream_id": stream.id,
+        "stream_title": stream.title or "",
+        "tags": list(result.scalars().all()),
+    }
 
 
-def _stream_tags(
-    title: str | None,
-    game_names: set[str],
-    genre_names: list[str],
-    participants: list[dict],
-) -> list[str]:
-    tags = [", ".join(genre_names)] if genre_names else []
-    if participants:
-        tags.append("Кооп")
-    if _is_irl_stream(title, game_names):
-        tags.append("IRL")
-    return tags
+async def update_stream_tags(
+    session: AsyncSession,
+    stream_id: int,
+    tags: list[str],
+) -> dict | None:
+    stream = await session.get(Stream, stream_id)
+    if stream is None:
+        return None
+    await session.execute(stream_tags.delete().where(stream_tags.c.stream_id == stream_id))
+    resolved: list[int] = []
+    for name in tags:
+        item = (
+            await session.execute(
+                select(Tag)
+                .where(func.lower(Tag.name) == name.casefold())
+                .where(Tag.tag_type.in_(["genre", "stream"]))
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            item = Tag(name=name, tag_type="stream", created_at=datetime.utcnow())
+            session.add(item)
+            await session.flush()
+        resolved.append(int(item.id))
+    if resolved:
+        await session.execute(
+            stream_tags.insert(),
+            [{"stream_id": stream_id, "tag_id": tag_id} for tag_id in resolved],
+        )
+    return await get_stream_tags(session, stream_id)
 
 
 async def _participants_map(session: AsyncSession, stream_ids: list[int]) -> dict[int, list[dict]]:
@@ -461,25 +459,24 @@ async def _participants_map(session: AsyncSession, stream_ids: list[int]) -> dic
     return mapping
 
 
-async def _genres_by_game_map(session: AsyncSession, stream_ids: list[int]) -> dict[int, list[str]]:
+async def _stream_tags_map(session: AsyncSession, stream_ids: list[int]) -> dict[int, list[str]]:
     if not stream_ids:
         return {}
-    subq = (
-        select(StreamGame.game_id)
-        .where(StreamGame.stream_id.in_(stream_ids))
-        .subquery()
-    )
     result = await session.execute(
-        select(subq.c.game_id, Genre.abbreviation, Genre.name)
-        .join(game_genres, game_genres.c.game_id == subq.c.game_id)
-        .join(Genre, Genre.id == game_genres.c.genre_id)
+        select(stream_tags.c.stream_id, Tag.abbreviation, Tag.name)
+        .join(Tag, Tag.id == stream_tags.c.tag_id)
+        .where(
+            stream_tags.c.stream_id.in_(stream_ids),
+            Tag.tag_type.in_(["genre", "stream"]),
+        )
+        .order_by(stream_tags.c.stream_id, func.lower(Tag.name))
     )
     mapping: dict[int, list[str]] = {}
-    for game_id, abbreviation, name in result.all():
+    for stream_id, abbreviation, name in result.all():
         genre = abbreviation or name
         if not genre:
             continue
-        mapping.setdefault(game_id, []).append(genre)
+        mapping.setdefault(stream_id, []).append(genre)
     return mapping
 
 
@@ -547,7 +544,17 @@ async def add_stream_participant(
                 created_at=datetime.utcnow(),
             )
         )
-        await session.commit()
+    coop_id = (
+        await session.execute(
+            select(Tag.id).where(Tag.name == "Кооп", Tag.tag_type == "stream").limit(1)
+        )
+    ).scalar_one_or_none()
+    if coop_id is not None:
+        await session.execute(
+            insert(stream_tags).values(stream_id=stream_id, tag_id=coop_id)
+            .on_conflict_do_nothing()
+        )
+    await session.commit()
 
     return {
         "user_id": user_id,
@@ -567,5 +574,26 @@ async def remove_stream_participant(
             streamers_on_stream.c.streamer_id == user_id,
         )
     )
+    if result.rowcount:
+        remaining = (
+            await session.execute(
+                select(streamers_on_stream.c.stream_id)
+                .where(streamers_on_stream.c.stream_id == stream_id)
+                .limit(1)
+            )
+        ).first()
+        if remaining is None:
+            coop_id = (
+                await session.execute(
+                    select(Tag.id).where(Tag.name == "Кооп", Tag.tag_type == "stream").limit(1)
+                )
+            ).scalar_one_or_none()
+            if coop_id is not None:
+                await session.execute(
+                    stream_tags.delete().where(
+                        stream_tags.c.stream_id == stream_id,
+                        stream_tags.c.tag_id == coop_id,
+                    )
+                )
     await session.commit()
     return bool(result.rowcount)

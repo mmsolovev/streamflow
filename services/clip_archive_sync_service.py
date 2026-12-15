@@ -14,15 +14,18 @@ from database.models import (
     Stream,
     StreamRuntimeSession,
 )
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from utils.logger import get_logger
 
 logger = get_logger("clips.archive_sync")
 RECENT_STATE_KEY = "recent_ingest"
+BACKFILL_STATE_KEY = "historical_backfill"
 METRICS_STATE_KEY = "metrics_refresh"
 LIVE_METRICS_STATE_KEY = "live_metrics_refresh"
 CLIP_CREATED_AT_OVERLAP = timedelta(minutes=15)
 MAX_CLIP_QUERY_AGE = timedelta(days=6)
+BACKFILL_WINDOW = MAX_CLIP_QUERY_AGE
+BACKFILL_LAG = timedelta(hours=1)
 EVENT_RECOVERY_AGE = timedelta(days=3)
 
 
@@ -44,7 +47,14 @@ def _as_naive_utc(value: datetime | str | None) -> datetime | None:
 
 
 class ClipArchiveSyncWorker:
-    """Keeps new, popular, and older clips fresh without rescanning history."""
+    """Keep recent clips and stored metrics fresh without rescanning history.
+
+    Historical discovery is deliberately not part of the bot worker.  It is a
+    potentially unbounded operation and belongs to the explicit
+    ``pipeline.orchestrator.sync_clips`` command.  The worker only polls a
+    bounded recent interval and refreshes metadata for clips already stored in
+    the database.
+    """
 
     def __init__(self, *, poll_seconds: int = 60):
         self.poll_seconds = max(30, int(poll_seconds))
@@ -52,6 +62,7 @@ class ClipArchiveSyncWorker:
         self._stopping = False
         self._last_recovery_at: datetime | None = None
         self._recent_retry_at: datetime | None = None
+        self._backfill_retry_at: datetime | None = None
         self._metrics_retry_at: datetime | None = None
         self._live_metrics_retry_at: datetime | None = None
 
@@ -201,10 +212,18 @@ class ClipArchiveSyncWorker:
             )
             state = result.scalar_one_or_none()
             cursor_at = state.cursor_at if state else None
-            if cursor_at is None:
-                cursor_at = now - timedelta(days=1)
-            started_at = cursor_at - CLIP_CREATED_AT_OVERLAP
-            window_end = min(now, started_at + MAX_CLIP_QUERY_AGE)
+            # A stale cursor must never turn the regular bot poll into a
+            # historical backfill.  Gaps caused by downtime are handled by
+            # the standalone backfill command; the live worker intentionally
+            # keeps its API request bounded to the recent archive.
+            recent_floor = now - EVENT_RECOVERY_AGE
+            if cursor_at is None or cursor_at < recent_floor:
+                cursor_at = recent_floor
+            started_at = max(
+                recent_floor,
+                cursor_at - CLIP_CREATED_AT_OVERLAP,
+            )
+            window_end = now
 
         # This import is intentionally delayed: CLI sync remains usable without
         # starting the bot worker, and transient errors do not advance cursor_at.
@@ -242,6 +261,123 @@ class ClipArchiveSyncWorker:
             started_at,
             window_end,
         )
+
+    async def _sync_historical_backfill(self) -> None:
+        """Walk forward through the old archive one small window at a time.
+
+        The initial cursor is the first known stream. Sparse periods are
+        traversed in six-day windows; dense windows are split by the Twitch
+        client before the API result cap can hide clips.
+        """
+        now = _now()
+        if self._backfill_retry_at is not None and now < self._backfill_retry_at:
+            return
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                select(ClipSyncState).where(
+                    ClipSyncState.state_key == BACKFILL_STATE_KEY
+                )
+            )
+            state = result.scalar_one_or_none()
+            if state is None:
+                first_stream = await session.execute(
+                    select(Stream.started_at)
+                    .where(Stream.started_at.is_not(None))
+                    .order_by(Stream.started_at)
+                    .limit(1)
+                )
+                cursor_at = first_stream.scalar_one_or_none()
+                if cursor_at is None:
+                    latest = await session.execute(
+                        select(Clip.created_at)
+                        .order_by(Clip.created_at.desc())
+                        .limit(1)
+                    )
+                    latest_clip_at = latest.scalar_one_or_none()
+                    if latest_clip_at is not None:
+                        cursor_at = latest_clip_at - CLIP_CREATED_AT_OVERLAP
+                if cursor_at is None:
+                    return
+            else:
+                cursor_at = state.cursor_at
+            # Recent clips are handled by RECENT_STATE_KEY. Keep the
+            # historical cursor behind a fixed moving boundary so a full
+            # backfill cannot turn into a tight loop of second-long windows.
+            target_until = now - BACKFILL_LAG
+            if cursor_at is None or cursor_at >= target_until:
+                return
+            window_end = min(target_until, cursor_at + BACKFILL_WINDOW)
+
+        from database.sync_clips import sync_clips_window
+
+        try:
+            inserted = await sync_clips_window(cursor_at, window_end)
+        except Exception:
+            self._backfill_retry_at = _now() + timedelta(minutes=15)
+            raise
+
+        completed_at = _now()
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                select(ClipSyncState).where(
+                    ClipSyncState.state_key == BACKFILL_STATE_KEY
+                )
+            )
+            state = result.scalar_one_or_none()
+            if state is None:
+                session.add(ClipSyncState(
+                    state_key=BACKFILL_STATE_KEY,
+                    cursor_at=window_end,
+                    last_completed_at=completed_at,
+                    updated_at=completed_at,
+                ))
+            else:
+                state.cursor_at = window_end
+                state.last_completed_at = completed_at
+                state.updated_at = completed_at
+            await session.commit()
+        self._backfill_retry_at = None
+        logger.info(
+            "Historical clip backfill completed: inserted=%d, range=%s..%s",
+            inserted,
+            cursor_at,
+            window_end,
+        )
+
+    async def _drain_historical_backfill(self) -> None:
+        """Process consecutive historical windows during one quiet period."""
+        started_at = _now()
+        windows = 0
+        while (
+            _now() - started_at
+        ).total_seconds() < settings.TWITCH_CLIP_BACKFILL_MAX_RUN_SECONDS:
+            if await self._current_live_stream_id() is not None:
+                logger.info(
+                    "Historical clip backfill paused because a stream started "
+                    "(windows=%d)",
+                    windows,
+                )
+                return
+            before = await self._backfill_cursor()
+            await self._sync_historical_backfill()
+            after = await self._backfill_cursor()
+            if after == before:
+                return
+            windows += 1
+        logger.info(
+            "Historical clip backfill time budget reached: windows=%d, duration=%ss",
+            windows,
+            int((_now() - started_at).total_seconds()),
+        )
+
+    async def _backfill_cursor(self) -> datetime | None:
+        async with AsyncSessionLocal() as session:
+            result = await session.execute(
+                select(ClipSyncState.cursor_at).where(
+                    ClipSyncState.state_key == BACKFILL_STATE_KEY
+                )
+            )
+            return result.scalar_one_or_none()
 
     async def _process_due_stream_jobs(self) -> None:
         now = _now()
@@ -323,32 +459,63 @@ class ClipArchiveSyncWorker:
                 return
 
             batch_size = settings.TWITCH_CLIP_METRICS_BATCH_SIZE
-            popular_result = await session.execute(
-                select(Clip.external_id)
-                .where(Clip.external_id.is_not(None))
-                .order_by(Clip.views_count.desc().nullslast(), Clip.created_at.desc())
-                .limit(batch_size // 2)
-            )
-            recent_result = await session.execute(
-                select(Clip.external_id)
-                .where(Clip.external_id.is_not(None))
-                .order_by(Clip.created_at.desc())
-                .limit(batch_size // 4)
-            )
-            stale_result = await session.execute(
-                select(Clip.external_id)
-                .where(Clip.external_id.is_not(None))
-                .order_by(Clip.synced_at.asc().nullsfirst(), Clip.created_at.desc())
-                .limit(batch_size // 4)
-            )
-            ids = list(
-                dict.fromkeys(
-                    str(row[0])
-                    for result in (popular_result, recent_result, stale_result)
-                    for row in result.all()
-                    if row[0]
+
+            def due_condition(
+                *,
+                minimum_age: timedelta | None,
+                maximum_age: timedelta | None,
+                interval_seconds: int,
+            ):
+                created_condition = Clip.created_at <= now
+                if maximum_age is not None:
+                    created_condition = and_(
+                        created_condition,
+                        Clip.created_at >= now - maximum_age,
+                    )
+                if minimum_age is not None:
+                    created_condition = and_(
+                        created_condition,
+                        Clip.created_at < now - minimum_age,
+                    )
+                return and_(
+                    Clip.deleted_at.is_(None),
+                    created_condition,
+                    or_(
+                        Clip.last_checked_at.is_(None),
+                        Clip.last_checked_at
+                        <= now - timedelta(seconds=interval_seconds),
+                    ),
                 )
-            )[:batch_size]
+
+            due = or_(
+                due_condition(
+                    minimum_age=None,
+                    maximum_age=timedelta(days=7),
+                    interval_seconds=settings.TWITCH_CLIP_METRICS_1_7_DAYS_INTERVAL_SECONDS,
+                ),
+                due_condition(
+                    minimum_age=timedelta(days=7),
+                    maximum_age=timedelta(days=30),
+                    interval_seconds=settings.TWITCH_CLIP_METRICS_7_30_DAYS_INTERVAL_SECONDS,
+                ),
+                due_condition(
+                    minimum_age=timedelta(days=30),
+                    maximum_age=timedelta(days=180),
+                    interval_seconds=settings.TWITCH_CLIP_METRICS_30_180_DAYS_INTERVAL_SECONDS,
+                ),
+                due_condition(
+                    minimum_age=timedelta(days=180),
+                    maximum_age=None,
+                    interval_seconds=settings.TWITCH_CLIP_METRICS_180_PLUS_DAYS_INTERVAL_SECONDS,
+                ),
+            )
+            result = await session.execute(
+                select(Clip.external_id)
+                .where(Clip.external_id.is_not(None), due)
+                .order_by(Clip.last_checked_at.asc().nullsfirst(), Clip.created_at.desc())
+                .limit(batch_size)
+            )
+            ids = [str(row[0]) for row in result.all() if row[0]]
 
         try:
             if ids:
@@ -357,6 +524,9 @@ class ClipArchiveSyncWorker:
                 updated = await refresh_clip_metrics(ids)
             else:
                 updated = 0
+            from database.sync_clips import purge_deleted_clips
+
+            purged = await purge_deleted_clips(older_than_days=0)
         except Exception:
             self._metrics_retry_at = _now() + timedelta(minutes=15)
             raise
@@ -380,7 +550,11 @@ class ClipArchiveSyncWorker:
                 state.updated_at = now
             await session.commit()
         self._metrics_retry_at = None
-        logger.info("Clip metrics refresh completed: updated=%d", updated)
+        logger.info(
+            "Clip metrics refresh completed: updated=%d, purged=%d",
+            updated,
+            purged,
+        )
 
     async def _refresh_live_metrics(self) -> None:
         now = _now()
@@ -402,29 +576,25 @@ class ClipArchiveSyncWorker:
                 return
 
             batch_size = settings.TWITCH_CLIP_METRICS_BATCH_SIZE
-            top_result = await session.execute(
-                select(Clip.external_id)
-                .where(Clip.external_id.is_not(None))
-                .order_by(Clip.views_count.desc().nullslast(), Clip.created_at.desc())
-                .limit(batch_size // 2)
-            )
-            recent_result = await session.execute(
+            result = await session.execute(
                 select(Clip.external_id)
                 .where(
                     Clip.external_id.is_not(None),
+                    Clip.deleted_at.is_(None),
                     Clip.created_at >= now - timedelta(days=1),
+                    or_(
+                        Clip.last_checked_at.is_(None),
+                        Clip.last_checked_at
+                        <= now
+                        - timedelta(
+                            seconds=settings.TWITCH_CLIP_LIVE_METRICS_INTERVAL_SECONDS
+                        ),
+                    ),
                 )
-                .order_by(Clip.created_at.desc())
-                .limit(batch_size // 2)
+                .order_by(Clip.last_checked_at.asc().nullsfirst(), Clip.created_at.desc())
+                .limit(batch_size)
             )
-            ids = list(
-                dict.fromkeys(
-                    str(row[0])
-                    for result in (top_result, recent_result)
-                    for row in result.all()
-                    if row[0]
-                )
-            )[:batch_size]
+            ids = [str(row[0]) for row in result.all() if row[0]]
 
         try:
             if ids:
@@ -433,6 +603,9 @@ class ClipArchiveSyncWorker:
                 updated = await refresh_clip_metrics(ids)
             else:
                 updated = 0
+            from database.sync_clips import purge_deleted_clips
+
+            purged = await purge_deleted_clips(older_than_days=0)
         except Exception:
             self._live_metrics_retry_at = _now() + timedelta(minutes=15)
             raise
@@ -457,7 +630,11 @@ class ClipArchiveSyncWorker:
                 state.updated_at = completed_at
             await session.commit()
         self._live_metrics_retry_at = None
-        logger.info("Live popular/recent clip metrics refreshed: updated=%d", updated)
+        logger.info(
+            "Live fresh clip metrics refreshed: updated=%d, purged=%d",
+            updated,
+            purged,
+        )
 
     async def _run(self) -> None:
         while not self._stopping:
@@ -498,6 +675,10 @@ class ClipArchiveSyncWorker:
                         >= settings.TWITCH_CLIP_OFFLINE_SYNC_INTERVAL_SECONDS
                     ):
                         await self._sync_recent_clips()
+                    # Do not run the historical cursor from the bot process.
+                    # It can keep splitting the final interval while `now`
+                    # moves forward.  Use the standalone orchestrator for a
+                    # deliberate archive backfill instead.
                     await self._refresh_important_metrics()
             except asyncio.CancelledError:
                 raise

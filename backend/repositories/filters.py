@@ -10,15 +10,11 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.sql.elements import ColumnElement
 
 from database.models import (
-    Game,
-    Genre,
-    Platform,
-    Stream,
-    StreamGame,
+    Tag,
     User,
     UserProfile,
-    game_genres,
-    game_platforms,
+    game_tags as game_tag_links,
+    stream_tags,
     game_recommendations,
     streamers_on_stream,
 )
@@ -31,23 +27,25 @@ def _tag_match(game_id_column, value: str) -> ColumnElement:
     """Совпадение тега (жанра или платформы) со значением из фильтра."""
     like = value.strip().lower()
     genre_match = (
-        select(game_genres.c.game_id)
-        .join(Genre, Genre.id == game_genres.c.genre_id)
+        select(game_tag_links.c.game_id)
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
         .where(
-            game_genres.c.game_id == game_id_column,
-            func.lower(func.coalesce(Genre.abbreviation, Genre.name)) == like,
+            game_tag_links.c.game_id == game_id_column,
+            Tag.tag_type == "genre",
+            func.lower(func.coalesce(Tag.abbreviation, Tag.name)) == like,
         )
         .exists()
     )
     platform_match = (
-        select(game_platforms.c.game_id)
-        .join(Platform, Platform.id == game_platforms.c.platform_id)
+        select(game_tag_links.c.game_id)
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
         .where(
-            game_platforms.c.game_id == game_id_column,
-            func.lower(func.coalesce(Platform.abbreviation, Platform.name)) == like,
+            game_tag_links.c.game_id == game_id_column,
+            Tag.tag_type == "platform",
+            func.lower(func.coalesce(Tag.abbreviation, Tag.name)) == like,
             or_(
-                Platform.name.in_(_LIGHT_PLATFORM_NAMES),
-                Platform.abbreviation.in_(_LIGHT_PLATFORM_ABBR),
+                Tag.name.in_(_LIGHT_PLATFORM_NAMES),
+                Tag.abbreviation.in_(_LIGHT_PLATFORM_ABBR),
             ),
         )
         .exists()
@@ -115,48 +113,24 @@ def stream_tag_condition(stream_id_column, values: list[str]) -> ColumnElement |
         like = value.strip().lower()
         if not like:
             continue
-        if like == "irl":
-            parts.append(_stream_irl_condition(stream_id_column))
-        elif like == "кооп":
-            parts.append(_stream_coop_condition(stream_id_column))
-        else:
-            parts.append(_stream_genre_condition(stream_id_column, like))
+        parts.append(_stream_genre_condition(stream_id_column, like))
     if not parts:
         return None
     return and_(*parts) if len(parts) == 1 else or_(*parts)
 
 
 def _stream_genre_condition(stream_id_column, like: str) -> ColumnElement:
-    """В стриме есть игра с жанром, совпадающим со значением фильтра."""
+    """В стриме есть независимая связь с тегом."""
     return (
-        select(StreamGame.stream_id)
-        .join(game_genres, game_genres.c.game_id == StreamGame.game_id)
-        .join(Genre, Genre.id == game_genres.c.genre_id)
+        select(stream_tags.c.stream_id)
+        .join(Tag, Tag.id == stream_tags.c.tag_id)
         .where(
-            StreamGame.stream_id == stream_id_column,
-            func.lower(func.coalesce(Genre.abbreviation, Genre.name)) == like,
+            stream_tags.c.stream_id == stream_id_column,
+            Tag.tag_type.in_(["genre", "stream"]),
+            func.lower(func.coalesce(Tag.abbreviation, Tag.name)) == like,
         )
         .exists()
     )
-
-
-def _stream_irl_condition(stream_id_column) -> ColumnElement:
-    return or_(
-        func.lower(func.coalesce(Stream.title, "")).like("%irl%"),
-        select(StreamGame.stream_id)
-        .join(Game, Game.id == StreamGame.game_id)
-        .where(
-            StreamGame.stream_id == stream_id_column,
-            func.lower(Game.name) == "irl",
-        )
-        .exists(),
-    )
-
-
-def _stream_coop_condition(stream_id_column) -> ColumnElement:
-    return select(streamers_on_stream.c.stream_id).where(
-        streamers_on_stream.c.stream_id == stream_id_column,
-    ).exists()
 
 
 def _recommender_label(login: str, display_name: str | None) -> str:
@@ -183,18 +157,19 @@ async def filter_options_for_games(
 
     genres = (
         await session.execute(
-            select(func.coalesce(Genre.abbreviation, Genre.name))
-            .join(game_genres, game_genres.c.genre_id == Genre.id)
-            .join(game_ids, game_ids.c.id == game_genres.c.game_id)
+            select(func.coalesce(Tag.abbreviation, Tag.name))
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .join(game_ids, game_ids.c.id == game_tag_links.c.game_id)
+            .where(Tag.tag_type == "genre")
             .distinct()
         )
     ).scalars().all()
     platforms = (
         await session.execute(
-            select(func.coalesce(Platform.abbreviation, Platform.name))
-            .join(game_platforms, game_platforms.c.platform_id == Platform.id)
-            .join(game_ids, game_ids.c.id == game_platforms.c.game_id)
-            .where(Platform.name.in_(_LIGHT_PLATFORM_NAMES))
+            select(func.coalesce(Tag.abbreviation, Tag.name))
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .join(game_ids, game_ids.c.id == game_tag_links.c.game_id)
+            .where(Tag.tag_type == "platform", Tag.name.in_(_LIGHT_PLATFORM_NAMES))
             .distinct()
         )
     ).scalars().all()

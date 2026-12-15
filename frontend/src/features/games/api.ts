@@ -168,6 +168,23 @@ export interface GameTagsUpdate {
   platforms: string[]
 }
 
+export interface GameDescription {
+  game_id: number
+  game_name: string
+  description_ru: string | null
+  description_short: string | null
+}
+
+export async function getGameDescription(gameId: number): Promise<GameDescription> {
+  const { data } = await api.get<GameDescription>(`/games/${gameId}/description`)
+  return data
+}
+
+export async function updateGameDescription(gameId: number, values: Pick<GameDescription, 'description_ru' | 'description_short'>): Promise<GameDescription> {
+  const { data } = await api.patch<GameDescription>(`/games/${gameId}/description`, values)
+  return data
+}
+
 export interface TaxonomyOption {
   id: number
   name: string

@@ -12,8 +12,7 @@ from database.models import (
     GameMetadataIGDB,
     GameStats,
     GameTwitchCategory,
-    Genre,
-    Platform,
+    Tag,
     Stream,
     StreamGame,
     StreamRecording,
@@ -22,12 +21,11 @@ from database.models import (
     StreamStatsJob,
     User,
     UserProfile,
-    game_genres,
-    game_platforms,
+    game_tags as game_tag_links,
     game_recommendations,
     streamer_games,
 )
-from backend.repositories._shared import JUST_CHATTING_NAMES, game_recommenders, release_delta_days
+from backend.repositories._shared import game_recommenders, release_delta_days
 from backend.repositories.filters import tag_condition
 from backend.repositories.list_query import ListQuery
 from backend.repositories.media_assets import game_cover_url_expression
@@ -464,9 +462,9 @@ async def _tags_map(session: AsyncSession, game_ids: list[int]) -> dict[int, str
     ids = list(game_ids)
 
     genres_result = await session.execute(
-        select(game_genres.c.game_id, func.coalesce(Genre.abbreviation, Genre.name))
-        .join(Genre, Genre.id == game_genres.c.genre_id)
-        .where(game_genres.c.game_id.in_(ids))
+        select(game_tag_links.c.game_id, func.coalesce(Tag.abbreviation, Tag.name))
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
+        .where(game_tag_links.c.game_id.in_(ids), Tag.tag_type == "genre")
     )
     genres_by_game: dict[int, list[str]] = {gid: [] for gid in ids}
     for game_id, value in genres_result.all():
@@ -474,13 +472,14 @@ async def _tags_map(session: AsyncSession, game_ids: list[int]) -> dict[int, str
             genres_by_game.setdefault(game_id, []).append(value)
 
     platforms_result = await session.execute(
-        select(game_platforms.c.game_id, func.coalesce(Platform.abbreviation, Platform.name))
-        .join(Platform, Platform.id == game_platforms.c.platform_id)
+        select(game_tag_links.c.game_id, func.coalesce(Tag.abbreviation, Tag.name))
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
         .where(
-            game_platforms.c.game_id.in_(ids),
-            Platform.name.in_(_LIGHT_PLATFORMS),
+            game_tag_links.c.game_id.in_(ids),
+            Tag.tag_type == "platform",
+            Tag.name.in_(_LIGHT_PLATFORMS),
         )
-        .order_by(Platform.name)
+        .order_by(Tag.name)
     )
     platforms_by_game: dict[int, list[str]] = {gid: [] for gid in ids}
     for game_id, value in platforms_result.all():
@@ -755,16 +754,17 @@ async def list_games_filter_options(session: AsyncSession) -> dict[str, list[str
     """Доступные значения тегов (жанры/платформы) — для меню фильтров."""
     genres = (
         await session.execute(
-            select(func.coalesce(Genre.abbreviation, Genre.name))
-            .join(game_genres, game_genres.c.genre_id == Genre.id)
+            select(func.coalesce(Tag.abbreviation, Tag.name))
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .where(Tag.tag_type == "genre")
             .distinct()
         )
     ).scalars().all()
     platforms = (
         await session.execute(
-            select(func.coalesce(Platform.abbreviation, Platform.name))
-            .join(game_platforms, game_platforms.c.platform_id == Platform.id)
-            .where(Platform.name.in_(_LIGHT_PLATFORMS))
+            select(func.coalesce(Tag.abbreviation, Tag.name))
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .where(Tag.tag_type == "platform", Tag.name.in_(_LIGHT_PLATFORMS))
             .distinct()
         )
     ).scalars().all()
@@ -780,18 +780,18 @@ async def get_game_tags(session: AsyncSession, game_id: int) -> dict | None:
         return None
     genres = (
         await session.execute(
-            select(Genre.name)
-            .join(game_genres, game_genres.c.genre_id == Genre.id)
-            .where(game_genres.c.game_id == game_id)
-            .order_by(func.lower(Genre.name))
+            select(Tag.name)
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .where(game_tag_links.c.game_id == game_id, Tag.tag_type == "genre")
+            .order_by(func.lower(Tag.name))
         )
     ).scalars().all()
     platforms = (
         await session.execute(
-            select(Platform.name)
-            .join(game_platforms, game_platforms.c.platform_id == Platform.id)
-            .where(game_platforms.c.game_id == game_id)
-            .order_by(func.lower(Platform.name))
+            select(Tag.name)
+            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+            .where(game_tag_links.c.game_id == game_id, Tag.tag_type == "platform")
+            .order_by(func.lower(Tag.name))
         )
     ).scalars().all()
     return {
@@ -813,37 +813,71 @@ async def update_game_tags(
     if game is None:
         return None
 
-    await session.execute(game_genres.delete().where(game_genres.c.game_id == game_id))
-    await session.execute(game_platforms.delete().where(game_platforms.c.game_id == game_id))
+    await session.execute(game_tag_links.delete().where(game_tag_links.c.game_id == game_id))
 
-    async def resolve_ids(values: list[str], model):
+    async def resolve_ids(values: list[str], tag_type: str):
         resolved: list[int] = []
         for name in values:
             item = (
                 await session.execute(
-                    select(model).where(func.lower(model.name) == name.casefold()).limit(1)
+                    select(Tag).where(
+                        func.lower(Tag.name) == name.casefold(),
+                        Tag.tag_type == tag_type,
+                    ).limit(1)
                 )
             ).scalar_one_or_none()
             if item is None:
-                item = model(name=name, created_at=datetime.utcnow())
+                item = Tag(name=name, tag_type=tag_type, created_at=datetime.utcnow())
                 session.add(item)
                 await session.flush()
             resolved.append(int(item.id))
         return resolved
 
-    genre_ids = await resolve_ids(genres, Genre)
-    platform_ids = await resolve_ids(platforms, Platform)
+    genre_ids = await resolve_ids(genres, "genre")
+    platform_ids = await resolve_ids(platforms, "platform")
     if genre_ids:
         await session.execute(
-            game_genres.insert(),
-            [{"game_id": game_id, "genre_id": genre_id} for genre_id in genre_ids],
+            game_tag_links.insert(),
+            [{"game_id": game_id, "tag_id": tag_id} for tag_id in genre_ids],
         )
     if platform_ids:
         await session.execute(
-            game_platforms.insert(),
-            [{"game_id": game_id, "platform_id": platform_id} for platform_id in platform_ids],
+            game_tag_links.insert(),
+            [{"game_id": game_id, "tag_id": tag_id} for tag_id in platform_ids],
         )
     return await get_game_tags(session, game_id)
+
+
+async def get_game_description(session: AsyncSession, game_id: int) -> dict | None:
+    game = await session.get(Game, game_id)
+    if game is None:
+        return None
+    meta = await session.get(GameMetadataIGDB, game_id)
+    return {
+        "game_id": game.id,
+        "game_name": game.name,
+        "description_ru": meta.description_ru if meta else None,
+        "description_short": meta.description_short if meta else None,
+    }
+
+
+async def update_game_description(
+    session: AsyncSession,
+    game_id: int,
+    *,
+    description_ru: str | None,
+    description_short: str | None,
+) -> dict | None:
+    game = await session.get(Game, game_id)
+    if game is None:
+        return None
+    meta = await session.get(GameMetadataIGDB, game_id)
+    if meta is None:
+        meta = GameMetadataIGDB(game_id=game_id, igdb_id=f"manual-{game_id}")
+        session.add(meta)
+    meta.description_ru = description_ru
+    meta.description_short = description_short
+    return await get_game_description(session, game_id)
 
 
 async def list_game_streams(
@@ -888,9 +922,9 @@ async def get_game(
         r[0]
         for r in (
             await session.execute(
-                select(func.coalesce(Genre.abbreviation, Genre.name))
-                .join(game_genres, game_genres.c.genre_id == Genre.id)
-                .where(game_genres.c.game_id == game.id)
+                select(func.coalesce(Tag.abbreviation, Tag.name))
+                .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+                .where(game_tag_links.c.game_id == game.id, Tag.tag_type == "genre")
             )
         ).all()
         if r[0]
@@ -899,9 +933,9 @@ async def get_game(
         r[0]
         for r in (
             await session.execute(
-                select(func.coalesce(Platform.abbreviation, Platform.name))
-                .join(game_platforms, game_platforms.c.platform_id == Platform.id)
-                .where(game_platforms.c.game_id == game.id)
+                select(func.coalesce(Tag.abbreviation, Tag.name))
+                .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+                .where(game_tag_links.c.game_id == game.id, Tag.tag_type == "platform")
             )
         ).all()
         if r[0]
@@ -960,6 +994,7 @@ async def get_game(
         "release_date": release_date,
         "release_delta_days": release_delta_days(release_date),
         "description_ru": igdb.description_ru if igdb else None,
+        "description_short": igdb.description_short if igdb else None,
         "description_en": igdb.description_en if igdb else None,
         "recommenders_list": recommenders,
         "recommenders_count": len(recommenders),

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CheckCircle2, Search, User, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -13,6 +13,7 @@ import { useAuth } from '@/features/auth/context'
 import { goToLogin } from '@/features/auth/api'
 import type { GameCandidate, UserSuggestion, UsersPage } from '@/api/types'
 import { api } from '@/api/client'
+import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/cn'
 
 interface RecommendGameModalProps {
@@ -75,15 +76,6 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
   })
 
   const mutation = useAddRecommendation()
-
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
 
   // Логин, который уйдёт на сервер: выбранный из подсказок, введённый вручную
   // или собственный логин администратора.
@@ -149,10 +141,17 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex h-[560px] max-h-[calc(100dvh-3rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40">
+    <Modal
+      onClose={() => {
+        setLoginAgreed(false)
+        onClose()
+      }}
+      busy={mutation.isPending}
+      labelledBy="recommend-game-title"
+      className="flex h-[560px] max-h-[calc(100dvh-3rem)] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40"
+    >
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-3">
-          <h2 className="font-social text-sm uppercase tracking-wide text-[var(--text)]">
+          <h2 id="recommend-game-title" className="font-social text-sm uppercase tracking-wide text-[var(--text)]">
             Предложить игру
           </h2>
           <button
@@ -388,7 +387,6 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
             )}
           </form>
         )}
-      </div>
-    </div>
+    </Modal>
   )
 }

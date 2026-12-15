@@ -101,6 +101,7 @@ async def list_recommendations(
             GameMetadataIGDB.igdb_score.label("igdb_score"),
             game_cover_url_expression(Game.id).label("cover_url"),
             GameMetadataIGDB.description_ru.label("description_ru"),
+            GameMetadataIGDB.description_short.label("description_short"),
             GameMetadataIGDB.description_en.label("description_en"),
             votes_count.label("votes_count"),
         )
@@ -164,17 +165,12 @@ async def list_recommendations(
 
     items = []
     for row in rows:
-        (
-            game_id,
-            name,
-            release_date,
-            steam_url,
-            igdb_score,
-            cover_url,
-            desc_ru,
-            desc_en,
-            votes,
-        ) = row
+        values = tuple(row)
+        if len(values) == 9:
+            game_id, name, release_date, steam_url, igdb_score, cover_url, desc_ru, desc_en, votes = values
+            desc_short = None
+        else:
+            game_id, name, release_date, steam_url, igdb_score, cover_url, desc_ru, desc_short, desc_en, votes = values
         # В списке советов Twitch не показываем — он отмечает ожидаемые новинки.
         recommender_data = [
             entry
@@ -195,6 +191,7 @@ async def list_recommendations(
                 "igdb_score": igdb_score,
                 "cover_url": cover_url,
                 "description_ru": desc_ru,
+                "description_short": desc_short,
                 "description_en": desc_en,
                 "votes_count": int(votes or 0),
                 "recommenders": build_recommenders_text(recommender_data),

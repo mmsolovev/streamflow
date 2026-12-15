@@ -16,12 +16,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
 
 import aiohttp
 from sqlalchemy import select
+
+# Keep a direct VOD-sync invocation separate from the long-running bot on
+# Windows; both processes otherwise try to rotate the same open file.
+os.environ.setdefault("BOT_LOG_FILE", "sync_vods.log")
 
 _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
@@ -88,7 +93,6 @@ async def _fetch_vods(http: aiohttp.ClientSession) -> list[dict] | None:
         user_id=user_id,
         strict_status=True,
     )
-    _log.info("Fetched %d VOD(s)", len(vods))
     return vods
 
 
@@ -147,13 +151,6 @@ async def run() -> bool:
                 vod_id = _vod_key(vod)
                 if vod_id:
                     used_vod_ids.add(vod_id)
-                _log.info(
-                    "  = VOD for stream %s (%s): %s",
-                    stream.id,
-                    broadcast,
-                    recording.url,
-                )
-        _log.info("Exact broadcast matches: %d", exact)
 
         # --- 2. Fallback по времени для legacy-стримов ---------------------
         rec_result = await session.execute(
@@ -196,15 +193,7 @@ async def run() -> bool:
                 if vod_id:
                     used_vod_ids.add(vod_id)
                 added += 1
-                _log.info(
-                    "  + Legacy VOD for stream %s (%s): %s",
-                    stream.id,
-                    stream.started_at.date(),
-                    recording.url,
-                )
                 break
-
-        _log.info("Legacy time-based additions: %d", added)
 
         # --- 3. Синхронизировать исчезнувшие из архива записи -------------
         changed = await recording_service.mark_missing_unavailable(
@@ -220,13 +209,14 @@ async def run() -> bool:
                 if str(vod.get("id") or "").strip()
             },
         )
+        await session.commit()
         _log.info(
-            "Synchronized stale/unavailable recording(s): %d",
+            "VOD sync completed: fetched=%d, exact=%d, legacy_added=%d, unavailable=%d",
+            len(vods),
+            exact,
+            added,
             changed,
         )
-
-        await session.commit()
-        _log.info("Done. Committed.")
     return True
 
 

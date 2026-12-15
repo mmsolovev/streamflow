@@ -23,10 +23,10 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 import aiohttp
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from database.db import AsyncSessionLocal
-from database.models import Clip, Game, Stream, User
+from database.models import Clip, Game, Stream, User, clip_tags
 from pipeline.load.load_games import get_or_create_game
 from services.user_service import get_or_create_user_by_twitch_id
 
@@ -36,6 +36,9 @@ log = logging.getLogger(__name__)
 TWITCH_API = "https://api.twitch.tv/helix"
 BROADCASTER_LOGIN = "tabula"
 CLIPS_PAGE_SIZE = 100
+# Twitch can cap a date-range traversal at roughly 1,000 results. Split a
+# dense range before reaching that boundary so pagination cannot hide clips.
+CLIP_RANGE_SPLIT_THRESHOLD = 900
 GAMES_PAGE_SIZE = 100
 RATE_DELAY = 0.7
 _broadcaster_id_cache: dict[str, str] = {}
@@ -222,6 +225,30 @@ async def _fetch_clips_for_window(
         if not cursor or not batch:
             break
 
+    if (
+        len(clips) >= CLIP_RANGE_SPLIT_THRESHOLD
+        and ended_at - started_at > timedelta(hours=1)
+    ):
+        midpoint = started_at + (ended_at - started_at) / 2
+        left = await _fetch_clips_for_window(
+            http,
+            headers,
+            broadcaster_id,
+            started_at,
+            midpoint,
+            client_id=client_id,
+        )
+        right = await _fetch_clips_for_window(
+            http,
+            headers,
+            broadcaster_id,
+            midpoint,
+            ended_at,
+            client_id=client_id,
+        )
+        by_id = {str(clip.get("id")): clip for clip in (*left, *right)}
+        return list(by_id.values())
+
     return clips
 
 
@@ -318,25 +345,12 @@ async def _find_stream_for_clip(
         if stream_id is not None:
             return int(stream_id)
 
+    # A clip belongs to the last stream that had already started. This also
+    # covers clips created between two broadcasts and clips whose VOD is gone.
     result = await session.execute(
         select(Stream.id)
         .where(Stream.started_at <= clip_dt)
-        .where(
-            (Stream.ended_at >= clip_dt) | (Stream.ended_at.is_(None))
-        )
         .order_by(Stream.started_at.desc())
-        .limit(1)
-    )
-    row = result.first()
-    if row:
-        return row[0]
-
-    # Clips created shortly after a broadcast can still belong to that stream.
-    result = await session.execute(
-        select(Stream.id)
-        .where(Stream.ended_at <= clip_dt)
-        .where(Stream.ended_at >= clip_dt - timedelta(days=1))
-        .order_by(Stream.ended_at.desc())
         .limit(1)
     )
     row = result.first()
@@ -485,6 +499,9 @@ async def _persist_clip_batch(
                 "duration_seconds": int(float(clip.get("duration") or 0)),
                 "views_count": int(clip.get("view_count") or 0),
                 "synced_at": now,
+                "last_checked_at": now,
+                "missing_checks": 0,
+                "deleted_at": None,
             }
             if clip_record is None:
                 clip_record = Clip(
@@ -568,13 +585,15 @@ async def sync_clips_window(started_at: datetime, ended_at: datetime) -> int:
         return inserted
 
 
-async def refresh_clip_metrics(external_ids: list[str]) -> int:
+async def refresh_clip_metrics(
+    external_ids: list[str], *, return_missing: bool = False
+) -> int | tuple[int, set[str]]:
     """Refresh metadata for a bounded list of existing Twitch clips."""
     from config import settings as app_settings
 
     ids = list(dict.fromkeys(str(value).strip() for value in external_ids if value))
     if not ids:
-        return 0
+        return (0, set()) if return_missing else 0
     if not app_settings.CLIENT_ID or not app_settings.TWITCH_ACCESS_TOKEN:
         raise TwitchClipAPIError("CLIENT_ID or TWITCH_ACCESS_TOKEN is not configured")
 
@@ -582,6 +601,7 @@ async def refresh_clip_metrics(external_ids: list[str]) -> int:
     headers = _build_headers(app_settings.CLIENT_ID, access_token)
     timeout = aiohttp.ClientTimeout(total=45)
     updated = 0
+    missing_seen: set[str] = set()
     checked_at = _utcnow()
     async with aiohttp.ClientSession(timeout=timeout) as http:
         for offset in range(0, len(ids), CLIPS_PAGE_SIZE):
@@ -604,16 +624,68 @@ async def refresh_clip_metrics(external_ids: list[str]) -> int:
                     resolve_games=False,
                 )
                 updated += len(clips)
-        # A successful Twitch response may omit a removed/private clip. Record
-        # that it was checked so the same stale IDs do not occupy every batch.
-        async with AsyncSessionLocal() as session:
-            await session.execute(
-                update(Clip)
-                .where(Clip.external_id.in_(ids))
-                .values(synced_at=checked_at)
+            # A successful exact-ID response may omit a removed/private clip.
+            # Process every batch, not only the last one, and require three
+            # successful misses before marking a clip deleted.
+            async with AsyncSessionLocal() as session:
+                returned_ids = {
+                    str(clip.get("id")) for clip in clips if clip.get("id")
+                }
+                missing_ids = [
+                    external_id
+                    for external_id in batch
+                    if external_id not in returned_ids
+                ]
+                missing_seen.update(missing_ids)
+                if returned_ids:
+                    await session.execute(
+                        update(Clip)
+                        .where(Clip.external_id.in_(returned_ids))
+                        .values(
+                            last_checked_at=checked_at,
+                            missing_checks=0,
+                            deleted_at=None,
+                        )
+                    )
+                if missing_ids:
+                    await session.execute(
+                        update(Clip)
+                        .where(Clip.external_id.in_(missing_ids))
+                        .values(
+                            last_checked_at=checked_at,
+                            missing_checks=Clip.missing_checks + 1,
+                        )
+                    )
+                    await session.execute(
+                        update(Clip)
+                        .where(
+                            Clip.external_id.in_(missing_ids),
+                            (Clip.missing_checks + 1) >= 3,
+                            Clip.deleted_at.is_(None),
+                        )
+                        .values(deleted_at=checked_at)
+                    )
+                await session.commit()
+    return (updated, missing_seen) if return_missing else updated
+
+
+async def purge_deleted_clips(*, older_than_days: int = 30) -> int:
+    """Permanently remove clips confirmed absent from Twitch."""
+    cutoff = _utcnow() - timedelta(days=older_than_days)
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(
+            select(Clip.id).where(
+                Clip.deleted_at.is_not(None),
+                Clip.deleted_at <= cutoff,
             )
-            await session.commit()
-    return updated
+        )
+        ids = [int(row[0]) for row in result.all()]
+        if not ids:
+            return 0
+        await session.execute(delete(clip_tags).where(clip_tags.c.clip_id.in_(ids)))
+        await session.execute(delete(Clip).where(Clip.id.in_(ids)))
+        await session.commit()
+        return len(ids)
 
 
 async def sync_clips():
@@ -706,6 +778,8 @@ async def sync_clips():
                 stream_id = await _find_stream_for_clip(
                     session, clip_dt, str(clip.get("video_id") or "").strip() or None
                 )
+                if stream_id is not None:
+                    clip_record.stream_id = stream_id
                 if stream_id is None:
                     skipped_no_stream += 1
                     continue

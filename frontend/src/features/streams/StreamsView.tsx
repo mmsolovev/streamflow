@@ -9,7 +9,7 @@ import { EntityList } from '@/components/entity/EntityList'
 import { GameCoverStrip } from '@/components/entity/GameCoverStrip'
 import { ParticipantsCell } from '@/components/entity/ParticipantsCell'
 import { TagsCell } from '@/components/entity/TagsCell'
-import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
+import { StreamTagsEditButton, StreamTagsEditModal } from '@/features/streams/StreamTagsEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -17,6 +17,7 @@ import { DatePickerMenu } from '@/components/ui/DatePickerMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
@@ -36,6 +37,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useFocusGameRow } from '@/hooks/useFocusGameRow'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import { formatDateNumeric, formatHoursMinutes, formatNumber } from '@/lib/format'
 import { normalizeGameName } from '@/lib/games'
 import { buildTagFilterEntries, streamTagGroups } from '@/lib/tags'
@@ -87,7 +89,7 @@ function makeColumns(
   onParticipantClick: (login: string) => void,
   gamesByName: Map<string, import('@/lib/games').GameRef>,
   participantActions: ParticipantActions,
-  tagActions: { editMode: boolean; onEdit: (gameId: number, gameName: string) => void },
+  tagActions: { editMode: boolean; onEdit: (streamId: number, streamTitle: string) => void },
 ): EntityColumn<StreamTableItem>[] {
   return [
     {
@@ -221,10 +223,7 @@ function makeColumns(
       render: (stream) => (
         <span className="flex min-w-0 flex-wrap items-center gap-1">
           <TagsCell groups={streamTagGroups(stream.tags)} activeTags={activeTags} onTagClick={onTagClick} />
-          {tagActions.editMode ? stream.games.map((gameName) => {
-            const game = gamesByName.get(normalizeGameName(gameName))
-            return game ? <GameTagsEditButton key={game.id} onClick={() => tagActions.onEdit(game.id, gameName)} gameName={gameName} /> : null
-          }) : null}
+          {tagActions.editMode ? <StreamTagsEditButton onClick={() => tagActions.onEdit(stream.id, stream.title)} gameName={stream.title} /> : null}
         </span>
       ),
     },
@@ -239,15 +238,28 @@ export function StreamsView() {
   const previousCurrentStreamId = useRef<number | null | undefined>(undefined)
   const deleteMutation = useDeleteStreamParticipant()
   const [offset, setOffset] = useOffset()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const [search, setSearch] = useState('')
+  const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [date, setDate] = useState(() => searchParams.get('date') ?? '')
+  const [date, setDateState] = useState(() => searchParams.get('date') ?? '')
   const streamIdParam = Number(searchParams.get('stream_id'))
   const streamId =
     Number.isInteger(streamIdParam) && streamIdParam > 0 ? streamIdParam : undefined
-  const [activeFilters, setActiveFilters] = useState<string[]>([])
+
+  const setDate = useCallback((value: string) => {
+    setDateState(value)
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set('date', value)
+      else next.delete('date')
+      next.delete('offset')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+  useEffect(() => {
+    setDateState(searchParams.get('date') ?? '')
+  }, [searchParams])
   const [editMode, setEditMode] = useState(false)
   const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
@@ -255,14 +267,6 @@ export function StreamsView() {
     participant: StreamParticipant
   } | null>(null)
   const [addTarget, setAddTarget] = useState<StreamView | null>(null)
-
-  const toggleFilter = useCallback((key: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-    )
-  }, [])
-
-  const clearFilters = useCallback(() => setActiveFilters([]), [])
 
   const activeTags = useMemo(
     () =>
@@ -327,12 +331,10 @@ export function StreamsView() {
     (key: string) => {
       onSort(key)
       if (key === 'participants' && !activeFilters.includes('participants')) {
-        setActiveFilters((prev) =>
-          prev.includes('participants') ? prev : [...prev, 'participants'],
-        )
+        toggleFilter('participants')
       }
     },
-    [activeFilters, onSort],
+    [activeFilters, onSort, toggleFilter],
   )
 
   // Сортировка, поиск, фильтры и пагинация — на сервере.
@@ -473,6 +475,7 @@ export function StreamsView() {
             ) : null}
           </>
         }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         <SearchInput
           value={search}
@@ -489,7 +492,7 @@ export function StreamsView() {
         />
       </SectionHeader>
 
-      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
+      {tagsTarget ? <StreamTagsEditModal streamId={tagsTarget.id} streamTitle={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       <ConfirmDialog
         open={confirmTarget !== null}

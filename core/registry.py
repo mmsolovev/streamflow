@@ -12,6 +12,8 @@ def load_commands(bot):
     from commands.help import setup as help_setup
     from commands.info import setup as info_setup
     from commands.movies import setup as movies_setup
+    from commands.seen import setup as seen_setup
+    from commands.build import setup as build_setup
 
     games_setup(bot)
     streams_setup(bot)
@@ -26,3 +28,5 @@ def load_commands(bot):
     help_setup(bot)
     info_setup(bot)
     movies_setup(bot)
+    seen_setup(bot)
+    build_setup(bot)

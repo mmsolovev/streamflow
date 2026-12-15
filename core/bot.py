@@ -10,6 +10,9 @@ from core.registry import load_commands
 from database.db import AsyncSessionLocal
 from runtime.aggregation_jobs import StatsAggregationWorker
 from services.chat_log_service import ChatLogService
+from services.chatter_presence_service import ChatterPresenceSyncWorker
+from services.vip_steal_service import VipStealWorker
+from services.seventv_service import SevenTvWorker
 from services.command_usage_service import ensure_bot_commands
 from services.deferred_service import RecommendationSheetsSyncScheduler
 from services.eventsub_service import EventSubService
@@ -36,6 +39,9 @@ class Bot(commands.Bot):
         self.clip_archive_sync_worker = ClipArchiveSyncWorker()
         self.recording_archive_sync_worker = RecordingArchiveSyncWorker()
         self.chat_log_service = ChatLogService()
+        self.chatter_presence_sync_worker = ChatterPresenceSyncWorker()
+        self.vip_steal_worker = VipStealWorker()
+        self.seventv_worker = SevenTvWorker()
 
         # Правка анонсов вешается на финализацию runtime-сессии, а не на
         # stream.offline: так покрываются ещё и superseded/recovered-сценарии
@@ -106,9 +112,45 @@ class Bot(commands.Bot):
         except Exception as exc:
             print(f"[ChatLog] start failed: {exc}")
 
+        try:
+            await self.chatter_presence_sync_worker.start()
+        except Exception as exc:
+            print(f"[Chatters] start failed: {exc}")
+
+        try:
+            await self.vip_steal_worker.start()
+        except Exception as exc:
+            print(f"[VIP] start failed: {exc}")
+
+        try:
+            await self.seventv_worker.start()
+        except Exception as exc:
+            print(f"[7TV] start failed: {exc}")
+
         print(f"Bot connected as {self.bot_id} to {settings.TWITCH_CHANNELS or [settings.TWITCH_PRIMARY_CHANNEL]}")
         print(f"Commands loaded: {list(self.commands.keys())}")
         print(f"[EventSub] subscriptions: {self.eventsub_service.subscriptions}")
+
+    async def close(self, **options):
+        """Stop application workers before closing TwitchIO's HTTP clients."""
+        workers = (
+            self.eventsub_service.collector,
+            self.recommendation_sheets_sync_scheduler,
+            self.stats_aggregation_worker,
+            self.recording_archive_sync_worker,
+            self.clip_archive_sync_worker,
+            self.chat_log_service,
+            self.chatter_presence_sync_worker,
+            self.vip_steal_worker,
+            self.seventv_worker,
+            self.telegram_service,
+        )
+        for worker in workers:
+            try:
+                await worker.stop()
+            except Exception as exc:
+                print(f"[Shutdown] {type(worker).__name__}.stop failed: {exc}")
+        await super().close(**options)
 
     def get_context(self, payload, *, cls=None):
         return super().get_context(payload, cls=cls or SafeContext)

@@ -1,8 +1,8 @@
-import { useEffect } from 'react'
 import { Clock3, ExternalLink, Eye, X } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import type { ClipView } from '@/api/types'
+import { Modal } from '@/components/ui/Modal'
 import { formatDateTime, formatHoursMinutes, formatNumber } from '@/lib/format'
 import type { MediaItem } from './MediaCard'
 
@@ -22,16 +22,20 @@ function getEmbedUrl(item: MediaItem): string | null {
     return `https://clips.twitch.tv/embed?${params.toString()}`
   }
 
-  const videoId =
-    item.twitch_video_id ?? item.url.match(/\/videos\/(\d+)/)?.[1] ?? null
-  if (!videoId) return null
-  const params = new URLSearchParams({
-    video: `v${videoId}`,
-    parent,
-    autoplay: 'true',
-    muted: 'true',
-  })
-  return `https://player.twitch.tv/?${params.toString()}`
+  const twitchVideoId =
+    item.twitch_video_id ?? item.url.match(/twitch\.tv\/(?:videos\/)?(\d+)/i)?.[1] ?? null
+  if (twitchVideoId) {
+    const params = new URLSearchParams({
+      video: `v${twitchVideoId}`,
+      parent,
+      autoplay: 'true',
+      muted: 'true',
+    })
+    return `https://player.twitch.tv/?${params.toString()}`
+  }
+  const youtubeId = item.url.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?v=|embed\/|shorts\/))([^?&#/]+)/i)?.[1]
+  if (youtubeId) return `https://www.youtube.com/embed/${youtubeId}?autoplay=1`
+  return null
 }
 
 function durationLabel(item: MediaItem): string {
@@ -63,33 +67,18 @@ export function MediaPlayerModal({
       : []
     : item.game_refs
 
-  useEffect(() => {
-    const previousOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.body.style.overflow = previousOverflow
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [onClose])
-
-  if (!embedUrl) return null
+  if (!embedUrl) {
+    return (
+      <Modal onClose={onClose} className="w-full max-w-xl rounded-xl border border-white/10 bg-[var(--card-bg)] p-5 shadow-2xl">
+          <h2 className="text-base font-semibold text-[var(--text)]">Предпросмотр недоступен</h2>
+          <p className="mt-2 text-sm text-[var(--text-muted)]">Этот сервис не предоставляет встраиваемый плеер. Откройте запись по ссылке.</p>
+          <a href={item.url} target="_blank" rel="noreferrer" className="mt-4 inline-flex items-center rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black">Открыть запись</a>
+      </Modal>
+    )
+  }
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-2 backdrop-blur-sm sm:p-5"
-      onClick={onClose}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="media-player-title"
-        className="max-h-[94vh] w-full max-w-7xl overflow-y-auto rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl shadow-black/60"
-        onClick={(event) => event.stopPropagation()}
-      >
+    <Modal onClose={onClose} labelledBy="media-player-title" className="max-h-[94vh] w-full max-w-7xl overflow-y-auto rounded-xl border border-white/10 bg-[var(--card-bg)] shadow-2xl shadow-black/60">
         <header className="flex items-start justify-between gap-4 p-3 sm:p-4">
           <div className="min-w-0">
             <h2
@@ -159,11 +148,10 @@ export function MediaPlayerModal({
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 text-sm text-[var(--accent)] transition-opacity hover:opacity-80"
           >
-            Открыть на Twitch
+            Открыть запись
             <ExternalLink className="h-4 w-4" />
           </a>
         </footer>
-      </section>
-    </div>
+    </Modal>
   )
 }

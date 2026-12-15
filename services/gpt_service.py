@@ -113,3 +113,36 @@ async def generate_short_description(text: str, game_title: str | None = None) -
         logger.warning("OpenRouter description generation failed, trying g4f: %s", exc)
 
     return await _generate_description_with_g4f(text, game_title)
+
+
+async def translate_description_to_russian(text: str) -> str | None:
+    """Translate the full English IGDB summary without the short-description limit."""
+    if not isinstance(text, str) or len(text.strip()) < 2:
+        return None
+    from services.gemini_service import translate_description_to_russian as gemini_translate
+    answer = await gemini_translate(text)
+    if answer:
+        return answer
+    try:
+        from services.openrouter_service import translate_description_to_russian as openrouter_translate
+        answer = await openrouter_translate(text)
+        if answer:
+            return answer
+    except Exception as exc:
+        logger.warning("OpenRouter translation failed, trying g4f: %s", exc)
+
+    def request() -> str:
+        return ChatCompletion.create(
+            model="",
+            messages=[
+                {"role": "system", "content": "Переведи текст с английского на русский. Сохрани смысл и факты. Верни только перевод."},
+                {"role": "user", "content": text.strip()},
+            ],
+        )
+    try:
+        answer = await asyncio.wait_for(asyncio.to_thread(request), timeout=GPT_TIMEOUT)
+    except Exception as exc:
+        logger.warning("g4f translation request failed: %s", exc)
+        return None
+    normalized = " ".join(answer.split()) if answer else ""
+    return normalized if normalized and _is_likely_russian(normalized) else None

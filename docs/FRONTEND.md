@@ -18,6 +18,11 @@ npm run test:e2e   # playwright
 npm run gen:api    # OpenAPI -> src/api/schema.d.ts
 ```
 
+Для production не запускайте `npm run dev`: это Vite dev-сервер с HMR и
+локальным proxy. Production-сборка выполняется командой `npm run build` и
+отдаётся Caddy из `frontend/Dockerfile`; полный запуск выполняется из корня
+проекта командой `docker compose up -d --build`.
+
 Vite проксирует `/api` на `http://127.0.0.1:8001`; путь API по умолчанию —
 `/api/v1` (`VITE_API_BASE_URL`). Запросы идут с `withCredentials: true`.
 
@@ -58,6 +63,7 @@ e2e/            Playwright
 | `/streams` | `StatsPage section="streams"` | готово |
 | `/releases` | `StatsPage section="releases"` | готово |
 | `/recommendations` | `StatsPage section="recommendations"` | готово |
+| `/movies` | `StatsPage section="movies"` | готово |
 | `/hltb` | `StatsPage section="hltb"` | готово |
 | `/media/recordings` | `MediaPage section="recordings"` | готово |
 | `/media/clips` | `MediaPage section="clips"` | готово |
@@ -79,7 +85,7 @@ e2e/            Playwright
 ряду. Клипы по умолчанию показываются за неделю и сортируются по просмотрам;
 фильтры доступны по игре и автору. Twitch-плеер запускается кликом по обложке.
 Игра ведёт на её страницу, дата — к соответствующему стриму. Разделы статистики:
-`games`, `streams`, `releases`, `recommendations`, `hltb`. Раздел бота:
+`games`, `streams`, `releases`, `recommendations`, `movies`, `hltb`. Раздел бота:
 `commands` (реестр `bot_commands`; список и подробная страница фильтруются по
 минимальному уровню доступа команды). Админ-разделы:
 `management`, `connections`, `telegram`, `links`; Telegram-подразделы — `start`,
@@ -139,8 +145,9 @@ e2e/            Playwright
 |---|---|---|---|
 | `games` | `#55c366` | `#1a1f1d` | `#222927` |
 | `streams` | `#9152f8` | `#1f1f23` | `#26262c` |
-| `releases` | `#eb9f35` | `#1f1a17` | `#2a231f` |
+| `releases` | `#c8b84a` | `#201f17` | `#2a291f` |
 | `recommendations` | `#5bbdf4` | `#171c22` | `#1f262e` |
+| `movies` | `#ff5500` | `#211a16` | `#2d211b` |
 | `admin` | `#7f8ea3` | `#1a1c21` | `#23262d` |
 | `hltb` | `#bf1313` | `#1c1b1b` | `#292525` |
 | `recordings` | `#b69cff` | `#1d1a27` | `#282433` |

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config.settings import RECOMMENDATIONS_STREAMER_LOGIN
-from database.models import Genre, Platform, StreamRuntimeSession, User, UserProfile
+from database.models import StreamRuntimeSession, Tag, User, UserProfile
 from backend.deps import SessionDep
 from backend.schemas.user import ChannelInfo
 
@@ -53,7 +53,7 @@ async def get_channel(session: SessionDep) -> ChannelInfo:
 
 @router.get("/genres")
 async def list_genres(session: SessionDep) -> dict:
-    result = await session.execute(select(Genre).order_by(Genre.name.asc()))
+    result = await session.execute(select(Tag).where(Tag.tag_type == "genre").order_by(Tag.name.asc()))
     return {
         "items": [
             {"id": g.id, "name": g.name, "slug": g.slug, "abbreviation": g.abbreviation}
@@ -64,10 +64,23 @@ async def list_genres(session: SessionDep) -> dict:
 
 @router.get("/platforms")
 async def list_platforms(session: SessionDep) -> dict:
-    result = await session.execute(select(Platform).order_by(Platform.name.asc()))
+    result = await session.execute(select(Tag).where(Tag.tag_type == "platform").order_by(Tag.name.asc()))
     return {
         "items": [
             {"id": p.id, "name": p.name, "slug": p.slug, "abbreviation": p.abbreviation}
             for p in result.scalars().all()
+        ]
+    }
+
+
+@router.get("/stream-tags")
+async def list_stream_tags(session: SessionDep) -> dict:
+    result = await session.execute(
+        select(Tag).where(Tag.tag_type.in_(["genre", "stream"])).order_by(Tag.name.asc())
+    )
+    return {
+        "items": [
+            {"id": tag.id, "name": tag.name, "slug": tag.slug, "abbreviation": tag.abbreviation}
+            for tag in result.scalars().all()
         ]
     }

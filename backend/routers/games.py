@@ -28,6 +28,8 @@ from backend.schemas.game import (
     GameReviewsUpdateOut,
     GameTagsUpdateIn,
     GameTagsView,
+    GameDescriptionUpdateIn,
+    GameDescriptionView,
     GameStateUpdateIn,
     GameStateUpdateOut,
     GameStream,
@@ -389,6 +391,33 @@ async def update_game_tags(
     return GameTagsView(**item)
 
 
+@router.get("/{game_id}/description", response_model=GameDescriptionView)
+async def get_game_description(game_id: int, session: SessionDep) -> GameDescriptionView:
+    item = await repo.get_game_description(session, game_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    return GameDescriptionView(**item)
+
+
+@router.patch("/{game_id}/description", response_model=GameDescriptionView)
+async def update_game_description(
+    game_id: int,
+    body: GameDescriptionUpdateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> GameDescriptionView:
+    item = await repo.update_game_description(
+        session,
+        game_id,
+        description_ru=body.description_ru,
+        description_short=body.description_short,
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    await session.commit()
+    return GameDescriptionView(**item)
+
+
 @router.get("/filters", response_model=dict)
 async def games_filter_options(session: SessionDep) -> dict:
     """Доступные значения тегов — для меню фильтров раздела «Игры»."""
@@ -451,6 +480,7 @@ async def get_game(
         release_date=item.get("release_date"),
         release_delta_days=item.get("release_delta_days"),
         description_ru=item.get("description_ru"),
+        description_short=item.get("description_short"),
         description_en=item.get("description_en"),
         recommenders_list=item.get("recommenders_list", []),
         recommenders_count=item.get("recommenders_count", 0),

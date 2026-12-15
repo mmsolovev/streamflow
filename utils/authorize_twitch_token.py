@@ -29,6 +29,7 @@ SCOPES = [
     "moderator:read:followers",
     "moderator:read:shoutouts",
     "moderator:manage:shoutouts",
+    "moderator:read:chatters",
     "user:bot",
     "channel:bot",
 ]

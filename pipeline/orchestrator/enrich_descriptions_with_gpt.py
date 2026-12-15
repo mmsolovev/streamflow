@@ -11,10 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database.db import AsyncSessionLocal
 from database.models import Game, GameMetadataIGDB
 from pipeline.load.load_recommendations import (
-    iter_games_missing_short_description,
+    iter_games_missing_descriptions,
     set_game_short_description,
+    set_game_translated_description,
 )
-from services.gpt_service import generate_short_description
+from services.gpt_service import generate_short_description, translate_description_to_russian
 from utils.logger import get_logger
 
 CONCURRENT_GPT_REQUESTS = 1
@@ -53,23 +54,25 @@ async def _process_game(session: AsyncSession, game: Game, semaphore: asyncio.Se
 
         logger.info(f"Generating description for: {game.name}")
         try:
-            short_description = await generate_short_description(summary, game.name)
+            translated = None if (meta.description_ru or '').strip() else await translate_description_to_russian(summary)
+            short_description = None if (meta.description_short or '').strip() else await generate_short_description(summary, game.name)
         except Exception as e:
             logger.error(f"GPT request failed for '{game.name}': {e}")
             await asyncio.sleep(GAME_DELAY)
             return False
 
-        if not short_description:
-            logger.warning("GPT returned no description for: %s", game.name)
+        changed = False
+        if translated:
+            changed = await set_game_translated_description(session, game, translated) or changed
+        if short_description:
+            changed = await set_game_short_description(session, game, short_description) or changed
+        if not changed:
+            logger.warning("GPT returned no missing descriptions for: %s", game.name)
             await asyncio.sleep(GAME_DELAY)
             return False
-
-        if await set_game_short_description(session, game, short_description):
-            logger.info(f"Successfully generated and set description for: {game.name}")
-            await asyncio.sleep(GAME_DELAY)
-            return True
-
-        logger.warning("set_game_short_description returned False for: %s", game.name)
+        logger.info(f"Successfully updated descriptions for: {game.name}")
+        await asyncio.sleep(GAME_DELAY)
+        return True
 
     await asyncio.sleep(GAME_DELAY)
     return False
@@ -79,7 +82,7 @@ async def _run(process_limit: int = 10):
     logger = get_logger("orchestrator.enrich_descriptions")
 
     async with AsyncSessionLocal() as session:
-        games_to_process = list(await iter_games_missing_short_description(session, limit=process_limit))
+        games_to_process = list(await iter_games_missing_descriptions(session, limit=process_limit))
         if not games_to_process:
             logger.info("No games found missing a short description.")
             return

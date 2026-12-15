@@ -10,12 +10,10 @@ from database.db import AsyncSessionLocal
 from database.models import (
     Game,
     GameMetadataIGDB,
-    Genre,
-    Platform,
+    Tag,
     User,
     UserProfile,
-    game_genres,
-    game_platforms,
+    game_tags,
     game_recommendations,
 )
 from config.settings import RECOMMENDATIONS_SHEET_NAME
@@ -101,24 +99,25 @@ def _format_recommendations_sheet(sheet, row_count):
 
 async def _get_game_tags(session, game_id: int) -> tuple[str, str]:
     genres_result = await session.execute(
-        select(func.coalesce(Genre.abbreviation, Genre.name))
-        .join(game_genres, game_genres.c.genre_id == Genre.id)
-        .where(game_genres.c.game_id == game_id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tags, game_tags.c.tag_id == Tag.id)
+        .where(game_tags.c.game_id == game_id, Tag.tag_type == "genre")
     )
     genres_text = ", ".join(row[0] for row in genres_result.all())
 
     from sqlalchemy import or_
     platforms_result = await session.execute(
-        select(func.coalesce(Platform.abbreviation, Platform.name))
-        .join(game_platforms, game_platforms.c.platform_id == Platform.id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tags, game_tags.c.tag_id == Tag.id)
         .where(
-            game_platforms.c.game_id == game_id,
+            game_tags.c.game_id == game_id,
+            Tag.tag_type == "platform",
             or_(
-                Platform.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
-                Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
+                Tag.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
+                Tag.abbreviation.in_({"PC", "PS4", "PS5"}),
             ),
         )
-        .order_by(Platform.name)
+        .order_by(Tag.name)
     )
     platforms_text = ", ".join(row[0] for row in platforms_result.all())
 

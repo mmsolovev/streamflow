@@ -14,6 +14,7 @@ import { SectionHeader } from '@/components/layout/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { FlagToggle } from '@/components/ui/FlagToggle'
 import { Pagination } from '@/components/ui/Pagination'
@@ -34,6 +35,7 @@ import { AddRecommendation } from '@/features/recommendations/AddRecommendation'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import {
   formatDateNumeric,
   formatHoursMinutes,
@@ -405,7 +407,7 @@ function makeColumns(
       className: 'text-sm',
       render: (game) => game.currentStandalone ? null : (
         <span className="flex min-w-0 items-center gap-1">
-          <TagsCell groups={parseTagGroups(game.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          <TagsCell groups={parseTagGroups(game.tags)} activeTags={activeTags} onTagClick={onTagClick} groupsInline />
           {tags.editMode && game.id > 0 ? <GameTagsEditButton onClick={() => tags.onEdit(game)} gameName={game.name} /> : null}
         </span>
       ),
@@ -481,19 +483,10 @@ export function GamesView() {
   const saveReviews = reviewsMutation.mutateAsync
   const [offset, setOffset] = useOffset()
 
-  const [search, setSearch] = useState('')
+  const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
   const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
-
-  const toggleFilter = useCallback((key: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-    )
-  }, [])
-
-  const clearFilters = useCallback(() => setActiveFilters([]), [])
 
   const activeTags = useMemo(
     () =>
@@ -688,6 +681,7 @@ export function GamesView() {
             ) : null}
           </>
         }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         <SearchInput
           value={search}

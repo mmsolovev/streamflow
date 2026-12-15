@@ -273,6 +273,30 @@ async def test_capture_runtime_sample_skips_mismatched_stream_without_data(monke
     collector_module.AsyncSessionLocal.assert_not_called()
 
 
+@pytest.mark.asyncio
+async def test_capture_runtime_sample_does_not_extend_session_when_live_snapshot_is_missing(
+    monkeypatch,
+):
+    collector = RuntimeStreamCollector(object())
+    collector.active_session = _active_session()
+    collector.broadcaster_id = 7
+    monkeypatch.setattr(
+        collector_module.sampler,
+        "fetch_followers_count",
+        AsyncMock(return_value=123),
+    )
+    monkeypatch.setattr(collector_module, "AsyncSessionLocal", Mock())
+
+    await collector.capture_runtime_sample(
+        stream_snapshot=None,
+        reason="sampling.loop",
+        fetch_live=False,
+    )
+
+    collector_module.AsyncSessionLocal.assert_not_called()
+    assert collector.active_session["last_sample_at"] is None
+
+
 def test_handle_follow_is_noop_without_active_session():
     collector = RuntimeStreamCollector(object())
     collector.active_session = None

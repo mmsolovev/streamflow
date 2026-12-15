@@ -9,14 +9,22 @@ from backend.deps import EditorDep, SessionDep
 from backend.repositories import media as repo
 from backend.schemas.common import Page
 from backend.schemas.media import (
+    ClipTagsUpdateIn,
+    ClipTagsView,
     ClipView,
+    MediaFilterOption,
     MediaFilterOptions,
     MediaUrlIn,
+    RecordingCreateIn,
+    RecordingCreateOut,
+    RecordingUpdateIn,
     RecordingPreviewOut,
+    RecordingStreamOption,
     RecordingView,
     SocialLinkView,
 )
-from database.models import MediaAsset, StreamRecording, StreamRecordingMedia
+from database.models import MediaAsset, Stream, StreamRecording, StreamRecordingMedia
+from services import recording_service
 from services.media_asset_service import (
     MAX_IMAGE_BYTES,
     asset_file_path,
@@ -167,6 +175,102 @@ async def delete_recording_preview(
         await session.commit()
 
 
+@router.get("/recordings/streams", response_model=list[RecordingStreamOption])
+async def list_recording_streams(session: SessionDep) -> list[RecordingStreamOption]:
+    return [
+        RecordingStreamOption(**item)
+        for item in await repo.list_recording_stream_options(session)
+    ]
+
+
+@router.post("/recordings", response_model=RecordingCreateOut, status_code=status.HTTP_201_CREATED)
+async def create_manual_recording(
+    body: RecordingCreateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> RecordingCreateOut:
+    stream = await session.get(Stream, body.stream_id)
+    if stream is None:
+        raise HTTPException(status_code=404, detail="Стрим не найден.")
+    url = body.url.strip()
+    parsed_source = repo.detect_recording_source(url)
+    if parsed_source not in {"manual_twitch", "youtube", "boosty"}:
+        raise HTTPException(
+            status_code=422,
+            detail="Разрешены только ссылки Twitch, YouTube или Boosty.",
+        )
+    if not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(status_code=422, detail="Ссылка должна начинаться с http:// или https://.")
+    recording = await recording_service.upsert_recording(
+        session,
+        stream_id=int(stream.id),
+        source="manual",
+        url=url,
+        title=stream.title or "Ручная запись",
+        recorded_at=stream.started_at,
+        is_available=True,
+    )
+    if recording is None:
+        raise HTTPException(status_code=422, detail="Не удалось создать запись.")
+    await session.commit()
+    return RecordingCreateOut(
+        id=int(recording.id),
+        source=str(recording.source),
+        url=recording.url,
+        stream_id=int(recording.stream_id),
+    )
+
+
+@router.patch("/recordings/{recording_id}", response_model=RecordingCreateOut)
+async def update_manual_recording(
+    recording_id: int,
+    body: RecordingUpdateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> RecordingCreateOut:
+    recording = await session.get(StreamRecording, recording_id)
+    if recording is None:
+        raise HTTPException(status_code=404, detail="Запись не найдена.")
+    if recording.source != "manual":
+        raise HTTPException(status_code=409, detail="Автоматическую Twitch-запись нельзя редактировать здесь.")
+    stream = await session.get(Stream, body.stream_id)
+    if stream is None:
+        raise HTTPException(status_code=404, detail="Стрим не найден.")
+    url = body.url.strip()
+    if repo.detect_recording_source(url) not in {"manual_twitch", "youtube", "boosty"}:
+        raise HTTPException(status_code=422, detail="Разрешены только ссылки Twitch, YouTube или Boosty.")
+    if not url.lower().startswith(("http://", "https://")):
+        raise HTTPException(status_code=422, detail="Ссылка должна начинаться с http:// или https://.")
+    recording.stream_id = int(stream.id)
+    recording.url = url
+    recording.twitch_video_id = recording_service.parse_video_id(url)
+    recording.title = stream.title or "Ручная запись"
+    recording.recorded_at = stream.started_at
+    recording.updated_at = recording_service.utcnow()
+    await session.commit()
+    return RecordingCreateOut(
+        id=int(recording.id),
+        source=str(recording.source),
+        url=recording.url,
+        stream_id=int(recording.stream_id),
+    )
+
+
+@router.delete("/recordings/{recording_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_manual_recording(
+    recording_id: int,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> None:
+    recording = await session.get(StreamRecording, recording_id)
+    if recording is None:
+        raise HTTPException(status_code=404, detail="Запись не найдена.")
+    if recording.source != "manual":
+        raise HTTPException(status_code=409, detail="Автоматическую Twitch-запись нельзя удалить здесь.")
+    await session.delete(recording)
+    await session.commit()
+
+
 @router.get("/recordings", response_model=Page[RecordingView])
 async def list_recordings(
     session: SessionDep,
@@ -223,3 +327,33 @@ async def list_clips(
         limit=limit,
         offset=offset,
     )
+
+
+@router.get("/clips/tags/options", response_model=list[MediaFilterOption])
+async def list_clip_tag_options(session: SessionDep) -> list[MediaFilterOption]:
+    return [
+        MediaFilterOption(**item)
+        for item in await repo.list_clip_tag_options(session)
+    ]
+
+
+@router.get("/clips/{clip_id}/tags", response_model=ClipTagsView)
+async def get_clip_tags(clip_id: int, session: SessionDep) -> ClipTagsView:
+    item = await repo.get_clip_tags(session, clip_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Клип не найден.")
+    return ClipTagsView(**item)
+
+
+@router.patch("/clips/{clip_id}/tags", response_model=ClipTagsView)
+async def update_clip_tags(
+    clip_id: int,
+    body: ClipTagsUpdateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> ClipTagsView:
+    item = await repo.update_clip_tags(session, clip_id, body.tags)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Клип не найден.")
+    await session.commit()
+    return ClipTagsView(**item)

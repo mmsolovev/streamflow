@@ -271,6 +271,7 @@ game_stats                       │ alias        │
 | Chat | `chat_messages`, `stream_chat_participants`, `vip_history` |
 | Auth | `twitch_authorizations`, `twitch_streamer_authorizations`, `web_sessions`, `user_restrictions`, `moderation_audit` |
 | Rewards | `twitch_rewards`, `twitch_reward_redemptions` |
+| VIP theft | `services/vip_steal_service.py`, `vip_steal_settings`, `vip_steal_pool_entries`, `vip_steal_attempts` |
 | Analytics | `stream_runtime_sessions`, `stream_runtime_samples`, `stream_runtime_buckets`, `stream_stats_jobs` |
 | History | `stats_change_batches`, `stats_change_log` |
 | Telegram | `telegram_announcements`, `telegram_announcement_vods`, `telegram_post_edit_settings`, `telegram_post_edit_operations` |

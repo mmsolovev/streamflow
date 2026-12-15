@@ -1,5 +1,5 @@
 ﻿import { useCallback, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import { Check, Pencil, Plus, X } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,6 +9,7 @@ import { type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
 import { TableSkeleton } from '@/components/ui/Skeleton'
@@ -21,6 +22,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useFocusGameRow } from '@/hooks/useFocusGameRow'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import { formatHltbTime, formatNumber } from '@/lib/format'
 
 const PAGE_SIZE = 24
@@ -69,13 +71,12 @@ function parseDraft(draft: Draft): HltbManualTimes {
 export function HltbTable() {
   const { canEdit } = useAuth()
   const [offset, setOffset] = useOffset()
-  const [searchParams] = useSearchParams()
   const [addOpen, setAddOpen] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const updateManual = useUpdateHltbManual({ notify: false })
 
-  const [search, setSearch] = useState(() => searchParams.get('search') ?? '')
+  const { search, setSearch } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
 
   const timeInput = useCallback((item: HltbView, key: keyof HltbManualTimes) => {
@@ -209,8 +210,6 @@ export function HltbTable() {
     setOffset,
   })
 
-  const handleSearch = useCallback((value: string) => setSearch(value), [])
-
   const startEditing = () => {
     setDrafts(Object.fromEntries(pageItems.map((item) => [item.id, draftFor(item)])))
     setEditMode(true)
@@ -289,10 +288,16 @@ export function HltbTable() {
             прохождения с сайта HowLongToBeat
           </>
         }
+        activeFilters={<ActiveFilters
+          options={search ? [{ key: 'search', label: `Поиск: ${search}` }] : []}
+          active={search ? ['search'] : []}
+          onRemove={() => setSearch('')}
+          onClear={() => setSearch('')}
+        />}
       >
         <SearchInput
           value={search}
-          onChange={handleSearch}
+          onChange={setSearch}
           placeholder="Поиск игры..."
           className="w-full sm:w-80"
         />

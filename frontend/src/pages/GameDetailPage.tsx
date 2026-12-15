@@ -12,6 +12,7 @@ import { useAuth } from '@/features/auth/context'
 import { GameIGDBRefreshModal } from '@/features/games/GameIGDBRefreshModal'
 import { GameMediaEditModal } from '@/features/games/GameMediaEditModal'
 import { HltbEditModal } from '@/features/hltb/HltbEditModal'
+import { GameDescriptionEditButton, GameDescriptionEditModal } from '@/features/games/GameDescriptionEditModal'
 import type { IGDBRefreshSource } from '@/features/games/GameIGDBRefreshModal'
 import {
   useGame,
@@ -127,6 +128,7 @@ export function GameDetailPage() {
   const [igdbRefreshOpen, setIgdbRefreshOpen] = useState(false)
   const [mediaEditOpen, setMediaEditOpen] = useState(false)
   const [hltbEditOpen, setHltbEditOpen] = useState(false)
+  const [descriptionEditOpen, setDescriptionEditOpen] = useState(false)
 
   // Стримы по игре грузим порциями: сначала 50, дальше по кнопке.
   const [streamsLimit, setStreamsLimit] = useState(STREAMS_PAGE)
@@ -251,15 +253,14 @@ export function GameDetailPage() {
                       event.currentTarget.src = GAME_COVER_PLACEHOLDER
                     }}
                   />
-                  <h1 className="font-sans text-2xl leading-tight text-[var(--text)]">
+                  <h1 className="flex-1 font-sans text-2xl leading-tight text-[var(--text)]">
                     {game.name}
                   </h1>
+                  {canEdit ? <span className="ml-auto"><GameDescriptionEditButton onClick={() => setDescriptionEditOpen(true)} gameName={game.name} /></span> : null}
                 </div>
 
-                {description ? (
-                  <p className="mb-3 text-sm leading-relaxed text-[var(--text)]">
-                    {description}
-                  </p>
+                {description || canEdit ? (
+                  <p className="mb-3 text-sm leading-relaxed text-[var(--text)]">{description}</p>
                 ) : null}
 
                 {game.steam_url || game.hltb_id || canEdit ? (
@@ -569,6 +570,7 @@ export function GameDetailPage() {
               onClose={() => setHltbEditOpen(false)}
             />
           ) : null}
+          {descriptionEditOpen && game ? <GameDescriptionEditModal gameId={game.id} gameName={game.name} onClose={() => setDescriptionEditOpen(false)} /> : null}
         </div>
       </div>
     </div>

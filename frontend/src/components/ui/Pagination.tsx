@@ -24,7 +24,7 @@ export function Pagination({
   }
 
   const buttonClass =
-    'flex items-center gap-1 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text)] transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40'
+    'flex items-center gap-1 rounded-md border border-white/15 px-2 py-1.5 text-xs text-[var(--text)] transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-40 sm:px-3 sm:text-sm'
 
   const pageBtn =
     'flex h-8 min-w-8 items-center justify-center rounded-md border border-white/10 px-2 text-sm transition-colors hover:bg-white/5'

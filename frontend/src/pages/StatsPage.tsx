@@ -6,6 +6,7 @@ import { HltbTable } from '@/features/hltb/HltbTable'
 import { RecommendationsView } from '@/features/recommendations/RecommendationsView'
 import { ReleasesView } from '@/features/releases/ReleasesView'
 import { StreamsView } from '@/features/streams/StreamsView'
+import { MoviesView } from '@/features/movies/MoviesView'
 import type { ReactNode } from 'react'
 
 const VIEWS: Record<StatsSection, () => ReactNode> = {
@@ -13,6 +14,7 @@ const VIEWS: Record<StatsSection, () => ReactNode> = {
   streams: StreamsView,
   releases: ReleasesView,
   recommendations: RecommendationsView,
+  movies: MoviesView,
   hltb: HltbTable,
 }
 

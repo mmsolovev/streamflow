@@ -6,7 +6,7 @@ Google Sheets delivery: Streams worksheet sync.
 
 from database.db import AsyncSessionLocal
 from database.models import (
-    Stream, StreamGame, User, UserProfile, StreamRecording, Genre, game_genres, streamers_on_stream,
+    Stream, StreamGame, User, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
 )
 from config.settings import SPREADSHEET_NAME, STREAMS_SHEET_NAME
 from pipeline.delivery.sheets_utils import build_hyperlink_formula, get_client
@@ -40,30 +40,14 @@ async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
     participant_names = [row[0] for row in result.all() if row[0]]
     participants = " ".join(participant_names)
 
-    game_ids = [game.id for game in stream_games]
-    genre_names = []
-    if game_ids:
-        genres_result = await session.execute(
-            select(Genre.abbreviation, Genre.name)
-            .join(game_genres, game_genres.c.genre_id == Genre.id)
-            .where(game_genres.c.game_id.in_(game_ids))
-        )
-        seen_genres = set()
-        for abbreviation, name in genres_result.all():
-            genre = abbreviation or name
-            if genre and genre not in seen_genres:
-                seen_genres.add(genre)
-                genre_names.append(genre)
-
-    stream_tags = []
-    if genre_names:
-        stream_tags.append(", ".join(genre_names))
-    if participant_names:
-        stream_tags.append("Кооп")
-    if "irl" in (stream.title or "").casefold() or any(
-        (game.name or "").casefold() == "irl" for game in stream_games
-    ):
-        stream_tags.append("IRL")
+    tags_result = await session.execute(
+        select(Tag.abbreviation, Tag.name)
+        .join(stream_tags, stream_tags.c.tag_id == Tag.id)
+        .where(stream_tags.c.stream_id == stream.id, Tag.tag_type.in_(["genre", "stream"]))
+        .order_by(Tag.name)
+    )
+    tag_names = [abbreviation or name for abbreviation, name in tags_result.all() if abbreviation or name]
+    stream_tag_values = [", ".join(tag_names)] if tag_names else []
 
     vod_result = await session.execute(
         select(StreamRecording.url)
@@ -92,7 +76,7 @@ async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
         "",
         "",
         "",
-        ", ".join(stream_tags),
+        ", ".join(stream_tag_values),
         participants,
     ]
 
