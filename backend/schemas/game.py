@@ -82,6 +82,54 @@ class GameReviewsUpdateOut(BaseModel):
     links: list[GameReviewLink]
 
 
+class GameTagsUpdateIn(BaseModel):
+    genres: list[str] = Field(default_factory=list, max_length=100)
+    platforms: list[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("genres", "platforms")
+    @classmethod
+    def normalize_names(cls, values: list[str]) -> list[str]:
+        result: list[str] = []
+        seen: set[str] = set()
+        for value in values:
+            normalized = value.strip()
+            key = normalized.casefold()
+            if not normalized or key in seen:
+                continue
+            if len(normalized) > 100:
+                raise ValueError("Название тега не должно быть длиннее 100 символов.")
+            seen.add(key)
+            result.append(normalized)
+        return result
+
+
+class GameTagsView(BaseModel):
+    game_id: int
+    game_name: str
+    genres: list[str] = Field(default_factory=list)
+    platforms: list[str] = Field(default_factory=list)
+
+
+class GameDescriptionUpdateIn(BaseModel):
+    description_ru: str | None = Field(default=None, max_length=10000)
+    description_short: str | None = Field(default=None, max_length=200)
+
+    @field_validator("description_ru", "description_short")
+    @classmethod
+    def normalize_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
+class GameDescriptionView(BaseModel):
+    game_id: int
+    game_name: str
+    description_ru: str | None = None
+    description_short: str | None = None
+
+
 class GameIGDBRefreshIn(BaseModel):
     igdb_id: str | None = Field(default=None, max_length=32)
     igdb_url: str | None = Field(default=None, max_length=2048)
@@ -115,6 +163,13 @@ class GameIGDBRefreshOut(BaseModel):
     message: str
 
 
+class GameHLTBRefreshOut(BaseModel):
+    game_id: int
+    hltb_id: str
+    hltb_name: str | None = None
+    message: str
+
+
 class CurrentStreamGame(BaseModel):
     """Игра из активного стрима либо ожидающей агрегации завершённой сессии."""
 
@@ -142,6 +197,7 @@ class GameDetail(GameView):
     release_date: Optional[datetime] = None
     release_delta_days: Optional[int] = None
     description_ru: Optional[str] = None
+    description_short: Optional[str] = None
     description_en: Optional[str] = None
     recommenders_list: list[RecommenderEntry] = []
     recommenders_count: int = 0

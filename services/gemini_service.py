@@ -33,6 +33,11 @@ DESCRIPTION_SYSTEM_PROMPT = (
     "канцеляризмов, заголовка, кавычек и пояснений. Не добавляй фактов, которых нет в исходном тексте."
 )
 
+TRANSLATION_SYSTEM_PROMPT = (
+    "Переведи описание видеоигры с английского на естественный русский язык. "
+    "Сохрани все факты, имена собственные и смысл исходного текста. Верни только перевод без пояснений и Markdown."
+)
+
 
 class GeminiServiceError(RuntimeError):
     """Gemini could not return a usable response."""
@@ -101,5 +106,18 @@ async def generate_short_description(english_summary: str, game_title: str | Non
 
     if not _is_valid_description(result):
         logger.warning("Gemini returned an invalid description for %r", title)
+        return None
+    return result
+
+
+async def translate_description_to_russian(english_summary: str) -> str | None:
+    if not isinstance(english_summary, str) or len(english_summary.strip()) < 2:
+        return None
+    try:
+        result = " ".join((await _generate(english_summary.strip(), TRANSLATION_SYSTEM_PROMPT, 1200)).split())
+    except GeminiServiceError as exc:
+        logger.warning("Gemini translation failed: %s", exc)
+        return None
+    if not result or not _RE_CYRILLIC.search(result):
         return None
     return result

@@ -99,6 +99,7 @@ async def list_releases(
             GameMetadataIGDB.release_date.label("release_date"),
             GameMetadataIGDB.steam_url.label("steam_url"),
             GameMetadataIGDB.description_ru.label("description_ru"),
+            GameMetadataIGDB.description_short.label("description_short"),
             GameMetadataIGDB.description_en.label("description_en"),
             game_cover_url_expression(Game.id).label("cover_url"),
             recommenders_count.label("recommenders_count"),
@@ -119,7 +120,7 @@ async def list_releases(
 
     q = select(sq)
     condition = query.text_condition(
-        (sq.c.name, sq.c.description_ru, sq.c.description_en)
+        (sq.c.name, sq.c.description_ru, sq.c.description_short, sq.c.description_en)
     )
     if condition is not None:
         q = q.where(condition)
@@ -154,17 +155,12 @@ async def list_releases(
     rows = (await session.execute(q)).all()
     items = []
     for row in rows:
-        (
-            game_id,
-            name,
-            release_date,
-            steam_url,
-            desc_ru,
-            desc_en,
-            cover_url,
-            rec_count,
-            interested,
-        ) = row
+        values = tuple(row)
+        if len(values) == 9:
+            game_id, name, release_date, steam_url, desc_ru, desc_en, cover_url, rec_count, interested = values
+            desc_short = None
+        else:
+            game_id, name, release_date, steam_url, desc_ru, desc_short, desc_en, cover_url, rec_count, interested = values
         platforms_text, genres_text = await game_tags(session, game_id)
         recommenders = await game_recommenders(session, game_id)
 
@@ -176,6 +172,7 @@ async def list_releases(
                 "release_delta_days": release_delta_days(release_date),
                 "steam_url": steam_url,
                 "description_ru": desc_ru,
+                "description_short": desc_short,
                 "description_en": desc_en,
                 "cover_url": cover_url,
                 "interested": bool(interested or False),

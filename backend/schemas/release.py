@@ -24,6 +24,7 @@ class ReleaseView(BaseModel):
     release_delta_days: Optional[int]
     steam_url: Optional[str]
     description_ru: Optional[str]
+    description_short: Optional[str] = None
     description_en: Optional[str]
     cover_url: Optional[str]
     interested: bool

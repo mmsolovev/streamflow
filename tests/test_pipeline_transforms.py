@@ -67,10 +67,10 @@ def test_is_blank_only_treats_none_and_empty_strings_as_blank():
 @pytest.mark.parametrize(
     ("title", "participants", "games", "genre_texts", "expected"),
     [
-        ("IRL кукинг", False, ["Just Chatting"], ["Talk"], "Общение, Кукинг, IRL, Talk"),
-        ("Игрокон с @EviKey", True, ["Game"], ["RPG, Action", "action"], "Кооп, IRL, Action, RPG"),
+        ("IRL кукинг", False, ["Just Chatting"], ["Talk"], "IRL, Talk"),
+        ("Игрокон с @EviKey", True, ["Game"], ["RPG, Action", "action"], "Action, RPG, Кооп"),
         ("Ordinary stream", False, ["Game"], [None], None),
-        ("киРЛ", False, [], [], "IRL"),
+        ("киРЛ", False, [], [], None),
     ],
 )
 def test_compute_stream_genres_applies_rules_and_stable_order(

@@ -10,6 +10,53 @@ TWITCH_REFRESH_TOKEN = os.getenv("TWITCH_REFRESH_TOKEN")
 TWITCH_NICK = os.getenv("TWITCH_NICK")
 TWITCH_CHANNEL = os.getenv("TWITCH_CHANNEL")
 
+# Периодический список пользователей, подключённых к чату Tabula.
+# Для Helix используется основной токен бота (аккаунт mishgan_sol), который
+# должен быть авторизован со scope moderator:read:chatters.
+TWITCH_CHATTERS_CHANNEL = os.getenv("TWITCH_CHATTERS_CHANNEL", "tabula").strip()
+TWITCH_CHATTERS_MODERATOR_LOGIN = os.getenv(
+    "TWITCH_CHATTERS_MODERATOR_LOGIN", "mishgan_sol"
+).strip()
+TWITCH_CHATTERS_SYNC_INTERVAL_SECONDS = max(
+    60, int(os.getenv("TWITCH_CHATTERS_SYNC_INTERVAL_SECONDS", "600"))
+)
+
+# «Воровство випок»: настройки начального пула и наград. Их можно менять в
+# .env до появления полноценной формы редактирования на странице VIP.
+VIP_STEAL_SYNC_INTERVAL_SECONDS = max(
+    5, int(os.getenv("VIP_STEAL_SYNC_INTERVAL_SECONDS", "15"))
+)
+VIP_STEAL_POOL_SIZE = max(1, int(os.getenv("VIP_STEAL_POOL_SIZE", "10")))
+VIP_STEAL_BASE_REWARD_COST = max(
+    1, int(os.getenv("VIP_STEAL_BASE_REWARD_COST", "10000"))
+)
+VIP_STEAL_20_COST = max(1, int(os.getenv("VIP_STEAL_20_COST", "1000")))
+VIP_STEAL_40_COST = max(1, int(os.getenv("VIP_STEAL_40_COST", "2000")))
+VIP_STEAL_60_COST = max(1, int(os.getenv("VIP_STEAL_60_COST", "3000")))
+VIP_STEAL_80_COST = max(1, int(os.getenv("VIP_STEAL_80_COST", "4000")))
+VIP_STEAL_20_TIMEOUT_SECONDS = max(
+    1, int(os.getenv("VIP_STEAL_20_TIMEOUT_SECONDS", "60"))
+)
+VIP_STEAL_40_TIMEOUT_SECONDS = max(
+    1, int(os.getenv("VIP_STEAL_40_TIMEOUT_SECONDS", "120"))
+)
+VIP_STEAL_60_TIMEOUT_SECONDS = max(
+    1, int(os.getenv("VIP_STEAL_60_TIMEOUT_SECONDS", "180"))
+)
+VIP_STEAL_80_TIMEOUT_SECONDS = max(
+    1, int(os.getenv("VIP_STEAL_80_TIMEOUT_SECONDS", "240"))
+)
+
+# 7TV: это JWT именно 7TV-аккаунта mishgan_sol, а не Twitch OAuth-токен.
+# Функция добавления смайликов выключена в БД по умолчанию и не использует
+# эту переменную, пока администратор не включит её на странице «7TV».
+SEVENTV_TOKEN = os.getenv("SEVENTV_TOKEN")
+SEVENTV_SYNC_INTERVAL_SECONDS = max(
+    5, int(os.getenv("SEVENTV_SYNC_INTERVAL_SECONDS", "15"))
+)
+SEVENTV_POOL_SIZE = max(1, int(os.getenv("SEVENTV_POOL_SIZE", "20")))
+SEVENTV_REWARD_COST = max(1, int(os.getenv("SEVENTV_REWARD_COST", "5000")))
+
 
 def _parse_channels(value: str | None) -> list[str]:
     if not value:
@@ -58,23 +105,50 @@ BOT_ID = os.getenv("BOT_ID")
 RAWG_API_KEY = os.getenv("RAWG_API_KEY")
 GAMES_SHEET_URL = os.getenv("GAMES_SHEET_URL")
 STREAM_RUNTIME_SAMPLE_SECONDS = int(os.getenv("STREAM_RUNTIME_SAMPLE_SECONDS", "60"))
+STREAM_RUNTIME_OFFLINE_GRACE_SECONDS = max(
+    STREAM_RUNTIME_SAMPLE_SECONDS * 2,
+    int(os.getenv("STREAM_RUNTIME_OFFLINE_GRACE_SECONDS", "180")),
+)
 MEDIA_STORAGE_DIR = os.getenv("MEDIA_STORAGE_DIR", "storage/media_assets")
 # Полная сверка архива в процессе бота (6 часов); ручной запуск —
 # `python -m pipeline.orchestrator.sync_vods`.
 TWITCH_VOD_ARCHIVE_SYNC_INTERVAL_SECONDS = int(
     os.getenv("TWITCH_VOD_ARCHIVE_SYNC_INTERVAL_SECONDS", "21600")
 )
+TWITCH_VOD_LIVE_SYNC_INTERVAL_SECONDS = max(
+    900, int(os.getenv("TWITCH_VOD_LIVE_SYNC_INTERVAL_SECONDS", "900"))
+)
 TWITCH_CLIP_SYNC_INTERVAL_SECONDS = max(
-    600, int(os.getenv("TWITCH_CLIP_SYNC_INTERVAL_SECONDS", "720"))
+    900, int(os.getenv("TWITCH_CLIP_SYNC_INTERVAL_SECONDS", "900"))
 )
 TWITCH_CLIP_OFFLINE_SYNC_INTERVAL_SECONDS = max(
     3600, int(os.getenv("TWITCH_CLIP_OFFLINE_SYNC_INTERVAL_SECONDS", "21600"))
 )
+TWITCH_CLIP_BACKFILL_INTERVAL_SECONDS = max(
+    3600, int(os.getenv("TWITCH_CLIP_BACKFILL_INTERVAL_SECONDS", "86400"))
+)
+TWITCH_CLIP_BACKFILL_MAX_RUN_SECONDS = max(
+    300, int(os.getenv("TWITCH_CLIP_BACKFILL_MAX_RUN_SECONDS", "3600"))
+)
 TWITCH_CLIP_METRICS_INTERVAL_SECONDS = max(
-    3600, int(os.getenv("TWITCH_CLIP_METRICS_INTERVAL_SECONDS", "43200"))
+    3600, int(os.getenv("TWITCH_CLIP_METRICS_INTERVAL_SECONDS", "3600"))
 )
 TWITCH_CLIP_LIVE_METRICS_INTERVAL_SECONDS = max(
     3600, int(os.getenv("TWITCH_CLIP_LIVE_METRICS_INTERVAL_SECONDS", "3600"))
+)
+TWITCH_CLIP_METRICS_1_7_DAYS_INTERVAL_SECONDS = max(
+    3600, int(os.getenv("TWITCH_CLIP_METRICS_1_7_DAYS_INTERVAL_SECONDS", "21600"))
+)
+TWITCH_CLIP_METRICS_7_30_DAYS_INTERVAL_SECONDS = max(
+    3600, int(os.getenv("TWITCH_CLIP_METRICS_7_30_DAYS_INTERVAL_SECONDS", "86400"))
+)
+TWITCH_CLIP_METRICS_30_180_DAYS_INTERVAL_SECONDS = max(
+    3600,
+    int(os.getenv("TWITCH_CLIP_METRICS_30_180_DAYS_INTERVAL_SECONDS", "604800")),
+)
+TWITCH_CLIP_METRICS_180_PLUS_DAYS_INTERVAL_SECONDS = max(
+    3600,
+    int(os.getenv("TWITCH_CLIP_METRICS_180_PLUS_DAYS_INTERVAL_SECONDS", "2592000")),
 )
 TWITCH_CLIP_FINAL_REFRESH_DELAY_SECONDS = max(
     720, int(os.getenv("TWITCH_CLIP_FINAL_REFRESH_DELAY_SECONDS", "720"))

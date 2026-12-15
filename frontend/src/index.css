@@ -32,6 +32,7 @@
   --accent-games: #55c366;
   --accent-streams: #9152f8;
   --accent-releases: #eb9f35;
+  --accent-movies: #ff5500;
   --accent-recommendations: #5bbdf4;
   --accent-hltb: #bf1313;
   --accent-recordings: #b69cff;
@@ -70,9 +71,15 @@
 }
 
 [data-section='releases'] {
-  --section-bg: #1f1a17;
-  --card-bg: #2a231f;
-  --accent: #eb9f35;
+  --section-bg: #201f17;
+  --card-bg: #2a291f;
+  --accent: #c8b84a;
+}
+
+[data-section='movies'] {
+  --section-bg: #211a16;
+  --card-bg: #2d211b;
+  --accent: #ff5500;
 }
 
 /* Горячее окно релиза: янтарно-красное свечение и искры внутри карточки. */
@@ -123,6 +130,11 @@
 .hot-island > * {
   position: relative;
   z-index: 2;
+}
+
+/* Закреплённая первая ячейка не должна перекрывать пламя строки своим фоном. */
+.hot-island > .entity-table-sticky-cell {
+  background-color: transparent !important;
 }
 
 @keyframes release-flame-drift {

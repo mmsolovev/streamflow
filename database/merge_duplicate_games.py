@@ -37,7 +37,7 @@ _GAME_STATS_COLS = [
 ]
 _IGDB_COLS = [
     "igdb_id", "is_primary", "release_date", "igdb_name", "steam_url",
-    "igdb_score", "steam_score", "description_en", "description_ru",
+    "igdb_score", "steam_score", "description_en", "description_ru", "description_short",
     "raw_payload", "synced_at",
 ]
 _HLTB_COLS = [
@@ -53,8 +53,7 @@ _REF_TABLES = [
     ("clips", "game_id"),
     ("streamer_games", "game_id"),
     ("game_recommendations", "game_id"),
-    ("game_genres", "game_id"),
-    ("game_platforms", "game_id"),
+    ("game_tags", "game_id"),
     ("game_metadata_igdb", "game_id"),
     ("game_media_assets", "game_id"),
     ("game_metadata_hltb", "game_id"),
@@ -162,8 +161,7 @@ def _merge_game_pair(conn, keeper: int, dup: int, canonical_name: str | None) ->
     for table, partner_col in (
         ("streamer_games", "streamer_id"),
         ("game_recommendations", "user_id"),
-        ("game_genres", "genre_id"),
-        ("game_platforms", "platform_id"),
+        ("game_tags", "tag_id"),
     ):
         conn.execute(
             sa.text(

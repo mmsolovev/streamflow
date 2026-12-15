@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 
 import type { EntityColumn, SortDir } from '@/components/entity/types'
 
@@ -17,7 +18,22 @@ export function useTableSort<T>(
   columns: EntityColumn<T>[],
   initial: SortState,
 ) {
-  const [state, setState] = useState<SortState>(initial)
+  const [params, setParams] = useSearchParams()
+  const [state, setState] = useState<SortState>(() => {
+    const key = params.get('sort')
+    const column = columns.find((item) => item.key === key)
+    const direction = params.get('direction')
+    return column?.sortValue
+      ? { key: column.key, dir: direction === 'asc' ? 'asc' : 'desc' }
+      : initial
+  })
+
+  useEffect(() => {
+    const key = params.get('sort')
+    const column = columns.find((item) => item.key === key)
+    if (!column?.sortValue) return
+    setState({ key: column.key, dir: params.get('direction') === 'asc' ? 'asc' : 'desc' })
+  }, [columns, params])
 
   const sorted = useMemo(() => {
     const column = columns.find((item) => item.key === state.key)
@@ -44,13 +60,21 @@ export function useTableSort<T>(
     (key: string) => {
       const column = columns.find((item) => item.key === key)
       if (!column?.sortValue) return
-      setState((prev) =>
-        prev.key === key
-          ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
-          : { key, dir: column.defaultDir ?? 'desc' },
-      )
+      setState((prev) => {
+        const next = prev.key === key
+          ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' as SortDir }
+          : { key, dir: column.defaultDir ?? 'desc' }
+        setParams((previous) => {
+          const updated = new URLSearchParams(previous)
+          updated.set('sort', next.key)
+          updated.set('direction', next.dir)
+          updated.delete('offset')
+          return updated
+        }, { replace: true })
+        return next
+      })
     },
-    [columns],
+    [columns, setParams],
   )
 
   return { rows: sorted, sortKey: state.key, sortDir: state.dir, onSort }

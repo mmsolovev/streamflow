@@ -141,7 +141,7 @@ async def test_filter_options_for_games_normalizes_and_sorts_values():
     result = await filters.filter_options_for_games(session, games.select(games.Game.id), exclude_twitch=True)
 
     assert result == {
-        "tags": ["Action", "RPG"],
+        "tags": ["Action", "RPG", "Общение"],
         "platforms": ["pc", "ps5"],
         "recommenders": [
             {"login": "tabula", "label": "Tabula"},
@@ -276,7 +276,7 @@ async def test_streams_list_maps_tags_vods_and_aggregate_counts(monkeypatch):
         ]
     )
     monkeypatch.setattr(streams, "_participants_map", AsyncMock(return_value={7: [{"login": "guest"}]}))
-    monkeypatch.setattr(streams, "_genres_by_game_map", AsyncMock(return_value={9: ["Action"]}))
+    monkeypatch.setattr(streams, "_stream_tags_map", AsyncMock(return_value={7: ["Action", "Кооп", "IRL"]}))
     monkeypatch.setattr(streams, "_vods_map", AsyncMock(return_value={7: ["vod1", "vod2"]}))
 
     items, total, total_all, aggregates = await streams.list_streams(
@@ -300,7 +300,7 @@ async def test_streams_list_maps_tags_vods_and_aggregate_counts(monkeypatch):
         {"total": 10, "with_vod": 4, "total_minutes": 600},
     )
     assert items[0]["games"] == ["Just Chatting"]
-    assert items[0]["tags"] == ["Общение", "Action", "Участники", "IRL"]
+    assert items[0]["tags"] == ["Action", "Кооп", "IRL"]
     assert items[0]["vod_url"] == "vod1"
     assert items[0]["vod_urls"] == ["vod1", "vod2"]
     sql = _sql(session.statements[2])

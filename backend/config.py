@@ -49,10 +49,10 @@ class BackendSettings(BaseSettings):
     #   channel:read:subscriptions, channel:read:polls, channel:manage:polls
     #   channel:read:predictions, channel:manage:predictions
     #   channel:read:goals, channel:read:hype_train, channel:manage:broadcast
-    #   moderator:read:chatters, moderator:manage:banned_users
+    #   channel:manage:vips, moderator:manage:banned_users
     twitch_streamer_scope: str = (
-        "channel:read:redemptions channel:manage:redemptions "
-        "moderator:read:banned_users"
+        "channel:read:redemptions channel:manage:redemptions channel:manage:vips "
+        "moderator:manage:banned_users"
     )
 
     twitch_oauth_state_ttl_seconds: int = 600

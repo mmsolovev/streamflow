@@ -37,9 +37,15 @@ export function ParticipantsCell({
     return null
   }
 
+  const orderedParticipants = [...participants].sort((left, right) => {
+    const leftName = left.display_name || left.login || ''
+    const rightName = right.display_name || right.login || ''
+    return leftName.length - rightName.length || leftName.localeCompare(rightName, 'ru')
+  })
+
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {participants.map((participant) => {
+      {orderedParticipants.map((participant) => {
         const label = participant.display_name || participant.login || '—'
         const login = (participant.login ?? '').toLowerCase()
         const url = twitchUrl(participant)

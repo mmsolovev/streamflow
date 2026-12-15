@@ -9,6 +9,7 @@ import {
   listGamesFilterOptions,
   listGameStreams,
   refreshGameIGDB,
+  refreshGameHLTB,
   updateGameReviews,
   updateGameState,
 } from '@/features/games/api'
@@ -173,6 +174,20 @@ export function useRefreshGameIGDB() {
       gameId: number
       body: GameIGDBRefreshBody
     }): Promise<GameIGDBRefreshResult> => refreshGameIGDB(gameId, body),
+    onSuccess: (result) => {
+      toast.success(result.message)
+      void queryClient.invalidateQueries({ queryKey: ['games'] })
+      void queryClient.invalidateQueries({ queryKey: ['releases'] })
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+    },
+    onError: (error) => toast.error(error.message),
+  })
+}
+
+export function useRefreshGameHLTB() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (gameId: number) => refreshGameHLTB(gameId),
     onSuccess: (result) => {
       toast.success(result.message)
       void queryClient.invalidateQueries({ queryKey: ['games'] })

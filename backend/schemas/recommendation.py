@@ -26,6 +26,7 @@ class RecommendationView(BaseModel):
     igdb_score: Optional[float]
     cover_url: Optional[str]
     description_ru: Optional[str]
+    description_short: Optional[str] = None
     description_en: Optional[str]
     votes_count: int
     recommenders: str

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Search, User, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 
 import type { UserSuggestion, UsersPage } from '@/api/types'
 import { api } from '@/api/client'
+import { Modal } from '@/components/ui/Modal'
 import { useAddStreamParticipant } from '@/features/streams/useStreams'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { cn } from '@/lib/cn'
@@ -50,14 +51,6 @@ export function AddParticipantModal({
     (candidate) => !existing.has((candidate.login ?? '').toLowerCase()),
   )
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [onClose])
-
   const submit = () => {
     const login = selected?.login
     if (!login || mutation.isPending) return
@@ -74,8 +67,7 @@ export function AddParticipantModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="flex max-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40">
+    <Modal onClose={onClose} busy={mutation.isPending} className="flex max-h-[calc(100dvh-3rem)] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-white/10 bg-[var(--card-bg)] shadow-xl shadow-black/40">
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 py-3">
           <h2 className="font-social text-sm uppercase tracking-wide text-[var(--text)]">
             Добавить участника
@@ -160,7 +152,6 @@ export function AddParticipantModal({
             {mutation.isPending ? 'Добавление…' : 'Добавить'}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

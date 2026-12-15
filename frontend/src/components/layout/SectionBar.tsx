@@ -2,6 +2,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 
 import { BOT_TABS, MEDIA_TABS, STATS_TABS } from '@/config/nav'
 import { cn } from '@/lib/cn'
+import { useAuth } from '@/features/auth/context'
 
 /**
  * Переключатель разделов для узких экранов — горизонтальная лента вместо
@@ -11,7 +12,10 @@ export function SectionBar() {
   const location = useLocation()
   const isBot = location.pathname.startsWith('/bot')
   const isMedia = location.pathname.startsWith('/media')
-  const tabs = isBot ? BOT_TABS : isMedia ? MEDIA_TABS : STATS_TABS
+  const { isAdmin } = useAuth()
+  const tabs = (isBot ? BOT_TABS : isMedia ? MEDIA_TABS : STATS_TABS).filter(
+    (tab) => !['vip', 'seventv'].includes(tab.key) || isAdmin,
+  )
 
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-white/10 px-3 py-2 md:hidden">

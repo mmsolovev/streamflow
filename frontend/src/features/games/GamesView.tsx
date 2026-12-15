@@ -14,6 +14,7 @@ import { SectionHeader } from '@/components/layout/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { FlagToggle } from '@/components/ui/FlagToggle'
 import { Pagination } from '@/components/ui/Pagination'
@@ -22,6 +23,7 @@ import { TableSkeleton } from '@/components/ui/Skeleton'
 import { StatChip } from '@/components/ui/StatChip'
 import { useAuth } from '@/features/auth/context'
 import { GameReviewCell } from '@/features/games/GameReviewCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
 import {
   useCurrentStreamGames,
   useGamesFilterOptions,
@@ -33,6 +35,7 @@ import { AddRecommendation } from '@/features/recommendations/AddRecommendation'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import {
   formatDateNumeric,
   formatHoursMinutes,
@@ -126,6 +129,7 @@ function makeColumns(
   onTagClick: (value: string) => void,
   flags: GameFlagActions,
   reviews: GameReviewActions,
+  tags: { editMode: boolean; onEdit: (game: GameTableRow) => void },
 ): EntityColumn<GameTableRow>[] {
   return [
     {
@@ -378,7 +382,7 @@ function makeColumns(
             to={`/media/clips?period=all&filters=game%3A${game.id}`}
             className="font-social text-[var(--accent)] transition-opacity hover:opacity-80"
           >
-            Клипы
+            Clips
           </Link>
         ),
     },
@@ -402,11 +406,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (game) => game.currentStandalone ? null : (
-        <TagsCell
-          groups={parseTagGroups(game.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 items-center gap-1">
+          <TagsCell groups={parseTagGroups(game.tags)} activeTags={activeTags} onTagClick={onTagClick} groupsInline />
+          {tags.editMode && game.id > 0 ? <GameTagsEditButton onClick={() => tags.onEdit(game)} gameName={game.name} /> : null}
+        </span>
       ),
     },
   ]
@@ -480,18 +483,10 @@ export function GamesView() {
   const saveReviews = reviewsMutation.mutateAsync
   const [offset, setOffset] = useOffset()
 
-  const [search, setSearch] = useState('')
+  const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
-
-  const toggleFilter = useCallback((key: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-    )
-  }, [])
-
-  const clearFilters = useCallback(() => setActiveFilters([]), [])
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
 
   const activeTags = useMemo(
     () =>
@@ -543,6 +538,7 @@ export function GamesView() {
             await saveReviews({ gameId: game.id, links })
           },
         },
+        { editMode, onEdit: (game) => setTagsTarget({ id: game.id, name: game.name }) },
       ),
     [
       activeTags,
@@ -685,6 +681,7 @@ export function GamesView() {
             ) : null}
           </>
         }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         <SearchInput
           value={search}
@@ -699,6 +696,8 @@ export function GamesView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       {query.isLoading && currentRows.length === 0 ? (
         <TableSkeleton columns={12} />

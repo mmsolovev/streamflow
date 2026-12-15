@@ -1,3 +1,10 @@
+import os
+
+# ETL commands can run while the Twitch bot is active.  On Windows a second
+# process cannot rotate the bot's open log file, so keep this process isolated
+# from the bot logger unless the caller explicitly selected a log file.
+os.environ.setdefault("BOT_LOG_FILE", "sync_sheets.log")
+
 from pipeline.delivery.sheets_bot_info import sync_bot_info
 from pipeline.delivery.sheets_games import sync_games_safe
 from pipeline.delivery.sheets_recommendations import sync_recommendations_safe

@@ -178,7 +178,7 @@ export function AdminPage({ section }: { section: AdminSection }) {
     >
       <div className="flex flex-1">
         <AdminPanel />
-        <div className="flex flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col">
           {/* На узких экранах разделы админки — горизонтальной лентой. */}
           <nav className="flex gap-1 overflow-x-auto border-b border-white/10 px-3 py-2 md:hidden">
             {ADMIN_TABS.map((tab) => (

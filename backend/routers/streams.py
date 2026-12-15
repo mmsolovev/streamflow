@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from backend.deps import SessionDep, StreamerOrAdminDep
+from backend.deps import EditorDep, SessionDep, StreamerOrAdminDep
 from backend.repositories import streams as repo
 from backend.repositories.list_query import parse_list_query
 from backend.schemas.common import Page
@@ -14,6 +14,8 @@ from backend.schemas.stream import (
     StreamParticipantActionOut,
     StreamParticipantAddIn,
     StreamParticipantDeleteOut,
+    StreamTagsUpdateIn,
+    StreamTagsView,
     StreamView,
 )
 
@@ -99,6 +101,28 @@ async def get_stream(stream_id: int, session: SessionDep) -> StreamView:
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
     return _view(item)
+
+
+@router.get("/{stream_id}/tags", response_model=StreamTagsView)
+async def get_stream_tags(stream_id: int, session: SessionDep) -> StreamTagsView:
+    item = await repo.get_stream_tags(session, stream_id)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
+    return StreamTagsView(**item)
+
+
+@router.patch("/{stream_id}/tags", response_model=StreamTagsView)
+async def update_stream_tags(
+    stream_id: int,
+    body: StreamTagsUpdateIn,
+    session: SessionDep,
+    _actor: EditorDep,
+) -> StreamTagsView:
+    item = await repo.update_stream_tags(session, stream_id, body.tags)
+    if not item:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
+    await session.commit()
+    return StreamTagsView(**item)
 
 @router.post("/{stream_id}/participants", response_model=StreamParticipantActionOut)
 async def add_stream_participant(

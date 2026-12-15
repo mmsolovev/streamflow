@@ -20,6 +20,7 @@ export function EntityList<T>({
   highlightedRowKey,
   rowClassName,
   rowTo,
+  mobileTitleKey,
   minWidth = '1120px',
 }: {
   columns: EntityColumn<T>[]
@@ -34,6 +35,8 @@ export function EntityList<T>({
   highlightedRowKey?: string | number | null
   rowClassName?: string | ((row: T) => string)
   rowTo?: (row: T) => string
+  /** Ключ колонки, которая должна быть заголовком карточки на мобильном экране. */
+  mobileTitleKey?: string
   /** Минимальная ширина таблицы (горизонтальная прокрутка на узких экранах). */
   minWidth?: string
 }) {
@@ -67,7 +70,8 @@ export function EntityList<T>({
       {/* Узкие экраны — карточки: первая колонка заголовком, остальные — строки. */}
       <ul className="flex flex-col gap-3 lg:hidden">
         {rows.map((row, rowIndex) => {
-          const [titleColumn, ...restColumns] = columns
+          const titleColumn = columns.find((column) => column.key === mobileTitleKey) ?? columns[0]
+          const restColumns = columns.filter((column) => column.key !== titleColumn.key)
           const targetUrl = rowTo?.(row)
           return (
             <li
@@ -96,25 +100,25 @@ export function EntityList<T>({
                   : undefined
               }
               className={cn(
-                'rounded-xl border border-[var(--accent)] bg-[var(--card-bg)] px-3 py-3',
+                'min-w-0 overflow-hidden rounded-xl border border-[var(--accent)] bg-[var(--card-bg)] px-3 py-2.5 sm:px-4 sm:py-3',
                 targetUrl &&
                   'cursor-pointer focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]',
                 typeof rowClassName === 'function' ? rowClassName(row) : rowClassName,
               )}
             >
-              <div className="mb-2 text-base font-medium text-[var(--text)]">
+              <div className="mb-3 min-w-0 overflow-hidden text-sm font-medium leading-5 text-[var(--text)] sm:text-base">
                 {titleColumn.render(row, rowIndex)}
               </div>
-              <dl className="flex flex-col">
+              <dl className="flex min-w-0 flex-col">
                 {restColumns.map((column) => (
                   <div
                     key={column.key}
-                    className="flex items-baseline justify-between gap-3 border-b border-white/5 py-1.5 last:border-b-0"
+                    className="flex min-w-0 flex-col gap-1 border-b border-white/5 py-2 last:border-b-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3 sm:py-1.5"
                   >
-                    <dt className="shrink-0 text-xs uppercase tracking-wide text-[var(--text-muted)]">
+                    <dt className="shrink-0 text-[11px] uppercase tracking-wide text-[var(--text-muted)] sm:text-xs">
                       {column.label}
                     </dt>
-                    <dd className="min-w-0 text-right text-sm text-[var(--text)]">
+                    <dd className="min-w-0 max-w-full break-words text-left text-sm text-[var(--text)] sm:text-right [&_a]:max-w-full [&_button]:max-w-full">
                       {column.render(row, rowIndex)}
                     </dd>
                   </div>

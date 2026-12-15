@@ -2,10 +2,14 @@ import { SectionBar } from '@/components/layout/SectionBar'
 import { SectionPanel } from '@/components/layout/SectionPanel'
 import type { BotSection } from '@/config/nav'
 import { BotCommandsView } from '@/features/bot/BotCommandsView'
+import { VipView } from '@/features/bot/VipView'
+import { SevenTvView } from '@/features/bot/SevenTvView'
 import type { ReactNode } from 'react'
 
 const VIEWS: Record<BotSection, () => ReactNode> = {
   commands: BotCommandsView,
+  vip: VipView,
+  seventv: SevenTvView,
 }
 
 /** Группа «Бот»: панель разделов + представление раздела. */

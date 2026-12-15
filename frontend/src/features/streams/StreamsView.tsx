@@ -9,6 +9,7 @@ import { EntityList } from '@/components/entity/EntityList'
 import { GameCoverStrip } from '@/components/entity/GameCoverStrip'
 import { ParticipantsCell } from '@/components/entity/ParticipantsCell'
 import { TagsCell } from '@/components/entity/TagsCell'
+import { StreamTagsEditButton, StreamTagsEditModal } from '@/features/streams/StreamTagsEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
@@ -16,6 +17,7 @@ import { DatePickerMenu } from '@/components/ui/DatePickerMenu'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
@@ -35,13 +37,15 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useFocusGameRow } from '@/hooks/useFocusGameRow'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import { formatDateNumeric, formatHoursMinutes, formatNumber } from '@/lib/format'
 import { normalizeGameName } from '@/lib/games'
 import { buildTagFilterEntries, streamTagGroups } from '@/lib/tags'
 
 const PAGE_SIZE = 24
 
-const GRID = `120px minmax(200px, 2.5fr) minmax(350px, 2.2fr) 148px 80px 80px minmax(160px, 1.2fr) ${TAGS_COLUMN_WIDTH}`
+// 20% ширины участников отдано названию: 1.2fr → 0.96fr, 2.5fr → 2.74fr.
+const GRID = `120px minmax(200px, 2.74fr) minmax(350px, 2.2fr) 148px 80px 80px minmax(128px, 0.96fr) ${TAGS_COLUMN_WIDTH}`
 
 const tagKey = (value: string) => `tag:${value}`
 const participantKey = (login: string) => `participant:${login.trim().toLowerCase()}`
@@ -57,9 +61,12 @@ type StreamTableItem = StreamView & { live?: CurrentStreamView }
 
 function LiveMentionParticipants({ logins }: { logins: string[] }) {
   if (logins.length === 0) return null
+  const orderedLogins = [...logins].sort(
+    (left, right) => left.length - right.length || left.localeCompare(right, 'ru'),
+  )
   return (
     <span className="flex flex-wrap items-center gap-1">
-      {logins.map((login) => (
+      {orderedLogins.map((login) => (
         <a
           key={login.toLowerCase()}
           href={`https://www.twitch.tv/${login.toLowerCase()}`}
@@ -82,6 +89,7 @@ function makeColumns(
   onParticipantClick: (login: string) => void,
   gamesByName: Map<string, import('@/lib/games').GameRef>,
   participantActions: ParticipantActions,
+  tagActions: { editMode: boolean; onEdit: (streamId: number, streamTitle: string) => void },
 ): EntityColumn<StreamTableItem>[] {
   return [
     {
@@ -135,7 +143,7 @@ function makeColumns(
     },
     {
       key: 'vod',
-      label: 'Ссылка',
+      label: 'Записи',
       align: 'center',
       filterValue: (stream) =>
         Boolean(stream.vod_urls?.length || stream.vod_url),
@@ -183,7 +191,7 @@ function makeColumns(
           to={`/media/clips?period=all&filters=stream%3A${stream.id}`}
           className="font-social text-[var(--brand-twitch)] transition-opacity hover:opacity-80"
         >
-          Клипы
+          Clips
         </Link>
       ),
     },
@@ -191,6 +199,7 @@ function makeColumns(
       key: 'participants',
       label: 'Участники',
       sortValue: (stream) => stream.participants.length,
+      filterValue: (stream) => stream.participants.length > 0,
       defaultDir: 'desc',
       render: (stream) =>
         stream.live ? (
@@ -212,11 +221,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (stream) => (
-        <TagsCell
-          groups={streamTagGroups(stream.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 flex-wrap items-center gap-1">
+          <TagsCell groups={streamTagGroups(stream.tags)} activeTags={activeTags} onTagClick={onTagClick} />
+          {tagActions.editMode ? <StreamTagsEditButton onClick={() => tagActions.onEdit(stream.id, stream.title)} gameName={stream.title} /> : null}
+        </span>
       ),
     },
   ]
@@ -230,29 +238,35 @@ export function StreamsView() {
   const previousCurrentStreamId = useRef<number | null | undefined>(undefined)
   const deleteMutation = useDeleteStreamParticipant()
   const [offset, setOffset] = useOffset()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  const [search, setSearch] = useState('')
+  const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [date, setDate] = useState(() => searchParams.get('date') ?? '')
+  const [date, setDateState] = useState(() => searchParams.get('date') ?? '')
   const streamIdParam = Number(searchParams.get('stream_id'))
   const streamId =
     Number.isInteger(streamIdParam) && streamIdParam > 0 ? streamIdParam : undefined
-  const [activeFilters, setActiveFilters] = useState<string[]>([])
+
+  const setDate = useCallback((value: string) => {
+    setDateState(value)
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set('date', value)
+      else next.delete('date')
+      next.delete('offset')
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+  useEffect(() => {
+    setDateState(searchParams.get('date') ?? '')
+  }, [searchParams])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
     stream: StreamView
     participant: StreamParticipant
   } | null>(null)
   const [addTarget, setAddTarget] = useState<StreamView | null>(null)
-
-  const toggleFilter = useCallback((key: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-    )
-  }, [])
-
-  const clearFilters = useCallback(() => setActiveFilters([]), [])
 
   const activeTags = useMemo(
     () =>
@@ -296,6 +310,7 @@ export function StreamsView() {
             setConfirmTarget({ stream, participant }),
           onAdd: (stream) => setAddTarget(stream),
         },
+        { editMode, onEdit: (id, name) => setTagsTarget({ id, name }) },
       ),
     [
       activeTags,
@@ -311,6 +326,16 @@ export function StreamsView() {
     key: 'date',
     dir: 'desc',
   })
+
+  const onSortWithParticipantFilter = useCallback(
+    (key: string) => {
+      onSort(key)
+      if (key === 'participants' && !activeFilters.includes('participants')) {
+        toggleFilter('participants')
+      }
+    },
+    [activeFilters, onSort, toggleFilter],
+  )
 
   // Сортировка, поиск, фильтры и пагинация — на сервере.
   const query = useStreamsList({
@@ -450,6 +475,7 @@ export function StreamsView() {
             ) : null}
           </>
         }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         <SearchInput
           value={search}
@@ -465,6 +491,8 @@ export function StreamsView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <StreamTagsEditModal streamId={tagsTarget.id} streamTitle={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
 
       <ConfirmDialog
         open={confirmTarget !== null}
@@ -524,7 +552,7 @@ export function StreamsView() {
             }
             sortKey={sortKey}
             sortDir={sortDir}
-            onSort={onSort}
+            onSort={onSortWithParticipantFilter}
             activeFilters={activeFilters}
             onFilterToggle={toggleFilter}
             gridTemplate={GRID}

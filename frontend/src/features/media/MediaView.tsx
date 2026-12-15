@@ -1,7 +1,7 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
-import { ArrowDownWideNarrow, CalendarDays, Eye, Pencil } from 'lucide-react'
+import { ArrowDownWideNarrow, CalendarDays, Pencil, Plus } from 'lucide-react'
 
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
@@ -9,6 +9,7 @@ import { SectionHeader } from '@/components/layout/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { Skeleton } from '@/components/ui/Skeleton'
 import type { MediaSection } from '@/config/nav'
@@ -27,6 +28,9 @@ import {
 import { MediaCard, type MediaItem } from './MediaCard'
 import { MediaPlayerModal } from './MediaPlayerModal'
 import { RecordingPreviewEditModal } from './RecordingPreviewEditModal'
+import { ManualRecordingEditModal } from './ManualRecordingEditModal'
+import { ClipTagsEditModal } from './ClipTagsEditModal'
+import { AddRecordingModal } from './AddRecordingModal'
 
 // The recordings grid has five columns on wide screens; keep one full 5x5
 // page so the last slot is not left empty and the 25th card is not deferred.
@@ -43,7 +47,7 @@ export function MediaView({ section }: { section: MediaSection }) {
   const { canEdit } = useAuth()
   const [offset, setOffset] = useOffset()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [search, setSearch] = useState('')
+  const [search, setSearchState] = useState(() => searchParams.get('search') ?? '')
   const [period, setPeriod] = useState<ClipPeriod>(() => {
     const initial = searchParams.get('period')
     return CLIP_PERIODS.some((item) => item.key === initial)
@@ -53,11 +57,48 @@ export function MediaView({ section }: { section: MediaSection }) {
   const [activeFilters, setActiveFilters] = useState(() =>
     searchParams.getAll('filters'),
   )
-  const [sort, setSort] = useState<MediaSort>(isClips ? 'views' : 'date')
+  const initialSort = searchParams.get('sort') as MediaSort | 'date_asc' | null
+  const [sort, setSortState] = useState<MediaSort | 'date_asc'>(initialSort ?? (isClips ? 'views' : 'date'))
+  const apiSort: MediaSort = sort === 'date_asc' ? 'date' : sort
+  const apiDirection: 'asc' | 'desc' = sort === 'date_asc' ? 'asc' : 'desc'
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null)
   const [editingRecording, setEditingRecording] = useState<RecordingView | null>(null)
+  const [editingManualRecording, setEditingManualRecording] = useState<RecordingView | null>(null)
+  const [editingClip, setEditingClip] = useState<Extract<MediaItem, { external_id: string }> | null>(null)
+  const [addingRecording, setAddingRecording] = useState(false)
   const [editMode, setEditMode] = useState(false)
   const debouncedSearch = useDebouncedValue(search, 250)
+
+  useEffect(() => {
+    setSearchState(searchParams.get('search') ?? '')
+    setActiveFilters(searchParams.getAll('filters'))
+    const nextPeriod = searchParams.get('period')
+    if (CLIP_PERIODS.some((item) => item.key === nextPeriod)) setPeriod(nextPeriod as ClipPeriod)
+    else if (isClips) setPeriod('week')
+    const nextSort = searchParams.get('sort') as MediaSort | 'date_asc' | null
+    setSortState(nextSort ?? (isClips ? 'views' : 'date'))
+  }, [isClips, searchParams])
+
+  const setSearch = (value: string) => {
+    setSearchState(value)
+    setSearchParams((previous) => {
+      const updated = new URLSearchParams(previous)
+      if (value.trim()) updated.set('search', value)
+      else updated.delete('search')
+      updated.delete('offset')
+      return updated
+    }, { replace: true })
+  }
+  const setSort = (value: MediaSort | 'date_asc') => {
+    setSortState(value)
+    setSearchParams((previous) => {
+      const updated = new URLSearchParams(previous)
+      if ((isClips && value === 'views') || (!isClips && value === 'date')) updated.delete('sort')
+      else updated.set('sort', value)
+      updated.delete('offset')
+      return updated
+    }, { replace: true })
+  }
 
   const toggleFilter = useCallback(
     (key: string) => {
@@ -130,13 +171,19 @@ export function MediaView({ section }: { section: MediaSection }) {
               ? `Автор #${id}`
               : kind === 'stream'
                 ? `Стрим #${id}`
-                : key
+                : kind === 'tag'
+                  ? `Tag: ${id}`
+                  : kind === 'source'
+                    ? id === 'youtube' ? 'YouTube' : id === 'boosty' ? 'Boosty' : 'Twitch'
+              : kind === 'recording'
+                ? `Запись #${id}`
+                  : key
         return { key, label }
       }),
   ]
 
   const query = useQuery({
-    queryKey: ['media', section, debouncedSearch, period, sort, offset],
+    queryKey: ['media', section, debouncedSearch, period, sort, offset, activeFilters],
     queryFn: async () => {
       if (isClips) {
         return {
@@ -144,8 +191,8 @@ export function MediaView({ section }: { section: MediaSection }) {
           page: await listClips({
             period,
             search: debouncedSearch || undefined,
-            sort,
-            direction: 'desc',
+            sort: apiSort,
+            direction: apiDirection,
             limit: PAGE_SIZE,
             offset,
             filters: activeFilters,
@@ -156,8 +203,8 @@ export function MediaView({ section }: { section: MediaSection }) {
         kind: 'recordings' as const,
         page: await listRecordings({
             search: debouncedSearch || undefined,
-            sort,
-            direction: 'desc',
+            sort: apiSort,
+            direction: apiDirection,
             limit: PAGE_SIZE,
             offset,
             filters: activeFilters,
@@ -180,13 +227,33 @@ export function MediaView({ section }: { section: MediaSection }) {
             : 'Моменты с Twitch'
         }
         stats={
-          page ? (
-            <div className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-xs text-[var(--text-muted)]">
-              <Eye className="h-3.5 w-3.5 text-[var(--accent)]" />
+          !isClips && canEdit ? (
+            <button type="button" onClick={() => setAddingRecording(true)} className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:brightness-110">
+              <Plus className="h-4 w-4" />
+              Добавить запись
+              {/*
               {isClips ? 'Сначала популярные' : 'Записи стримов'}
-            </div>
+              */}
+            </button>
           ) : undefined
         }
+        action={
+          canEdit ? (
+            <button
+              type="button"
+              onClick={() => setEditMode((current) => !current)}
+              className={
+                editMode
+                  ? 'inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black'
+                  : 'inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] hover:bg-white/5 hover:text-[var(--text)]'
+              }
+            >
+              <Pencil className="h-4 w-4" />
+              {editMode ? 'Готово' : 'Редактирование'}
+            </button>
+          ) : undefined
+        }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         {isClips ? (
           <div className="flex items-center gap-1 rounded-md border border-white/10 bg-[var(--card-bg)] p-1">
@@ -207,20 +274,6 @@ export function MediaView({ section }: { section: MediaSection }) {
             ))}
           </div>
         ) : null}
-        {!isClips && canEdit ? (
-          <button
-            type="button"
-            onClick={() => setEditMode((current) => !current)}
-            className={
-              editMode
-                ? 'inline-flex items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black'
-                : 'inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] hover:bg-white/5 hover:text-[var(--text)]'
-            }
-          >
-            <Pencil className="h-4 w-4" />
-            {editMode ? 'Готово' : 'Редактирование'}
-          </button>
-        ) : null}
         <label className="flex items-center gap-2">
           <ArrowDownWideNarrow className="h-4 w-4 text-[var(--text-muted)]" />
           <select
@@ -231,6 +284,7 @@ export function MediaView({ section }: { section: MediaSection }) {
           >
             {isClips ? <option value="views">По просмотрам</option> : null}
             <option value="date">Сначала новые</option>
+            <option value="date_asc">Сначала старые</option>
             <option value="title">По названию</option>
             <option value="duration">По длительности</option>
           </select>
@@ -271,9 +325,21 @@ export function MediaView({ section }: { section: MediaSection }) {
                 key={item.id}
                 item={item}
                 onPlay={setSelectedItem}
+                onFilter={toggleFilter}
+                activeFilters={activeFilters}
+                onEditTags={
+                  editMode && isClips && 'external_id' in item
+                    ? () => setEditingClip(item)
+                    : undefined
+                }
                 onEditPreview={
                   editMode && 'twitch_video_id' in item
                     ? () => setEditingRecording(item)
+                    : undefined
+                }
+                onEditRecording={
+                  editMode && !('external_id' in item) && 'source' in item && item.source === 'manual'
+                    ? () => setEditingManualRecording(item as RecordingView)
                     : undefined
                 }
               />
@@ -291,6 +357,15 @@ export function MediaView({ section }: { section: MediaSection }) {
               onClose={() => setEditingRecording(null)}
             />
           ) : null}
+          {editingManualRecording ? <ManualRecordingEditModal recording={editingManualRecording} onClose={() => setEditingManualRecording(null)} /> : null}
+          {editingClip ? (
+            <ClipTagsEditModal
+              clipId={editingClip.id}
+              clipTitle={editingClip.title}
+              onClose={() => setEditingClip(null)}
+            />
+          ) : null}
+          {addingRecording ? <AddRecordingModal onClose={() => setAddingRecording(false)} /> : null}
           <Pagination
             total={page.total}
             limit={PAGE_SIZE}

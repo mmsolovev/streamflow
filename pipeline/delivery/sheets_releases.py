@@ -10,12 +10,10 @@ from database.db import AsyncSessionLocal
 from database.models import (
     Game,
     GameMetadataIGDB,
-    Genre,
-    Platform,
+    Tag,
     User,
     UserProfile,
-    game_genres,
-    game_platforms,
+    game_tags,
     game_recommendations,
     streamer_games,
 )
@@ -33,6 +31,13 @@ from pipeline.delivery.sheets_utils import (
 from pipeline.transform.sheets_transform import normalize_row as _normalize_row
 from services.recommendations_service import refresh_recommendation_lifecycle
 from sqlalchemy import select, func
+
+
+def _truncate_description(value: str | None, limit: int = 200) -> str:
+    text = (value or "").strip()
+    if len(text) <= limit:
+        return text
+    return text[: max(limit - 3, 0)].rstrip() + "..."
 
 # F — «Интересует». Управляется только на сайте.
 _RELEASES_FLAG_COLUMNS = (5,)
@@ -203,11 +208,12 @@ def _release_expected_row(data) -> list[str]:
 
 def _build_release_row(data):
     steam = build_hyperlink_formula(data.get("steam_url"))
+    description = _truncate_description(data.get("description_short") or data.get("description_ru") or data.get("description_en"))
     return [
         _format_release_value(data.get("release_date")),
         _format_release_delta(data.get("release_date")),
         data["name"],
-        data.get("description_ru") or "",
+        description,
         steam,
         data.get("streamer_interested", False),
         "",
@@ -221,24 +227,25 @@ def _build_release_row(data):
 
 async def _get_game_tags(session, game_id: int) -> tuple[str, str]:
     genres_result = await session.execute(
-        select(func.coalesce(Genre.abbreviation, Genre.name))
-        .join(game_genres, game_genres.c.genre_id == Genre.id)
-        .where(game_genres.c.game_id == game_id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tags, game_tags.c.tag_id == Tag.id)
+        .where(game_tags.c.game_id == game_id, Tag.tag_type == "genre")
     )
     genres_text = ", ".join(row[0] for row in genres_result.all())
 
     from sqlalchemy import or_
     platforms_result = await session.execute(
-        select(func.coalesce(Platform.abbreviation, Platform.name))
-        .join(game_platforms, game_platforms.c.platform_id == Platform.id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tags, game_tags.c.tag_id == Tag.id)
         .where(
-            game_platforms.c.game_id == game_id,
+            game_tags.c.game_id == game_id,
+            Tag.tag_type == "platform",
             or_(
-                Platform.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
-                Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
+                Tag.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
+                Tag.abbreviation.in_({"PC", "PS4", "PS5"}),
             ),
         )
-        .order_by(Platform.name)
+        .order_by(Tag.name)
     )
     platforms_text = ", ".join(row[0] for row in platforms_result.all())
 
@@ -315,6 +322,8 @@ async def sync_releases_safe() -> None:
                 "release_date": igdb.release_date if igdb else None,
                 "steam_url": igdb.steam_url if igdb else None,
                 "description_ru": igdb.description_ru if igdb else None,
+                "description_short": igdb.description_short if igdb else None,
+                "description_en": igdb.description_en if igdb else None,
                 "streamer_interested": interested,
                 "platforms_text": platforms_text,
                 "genres_text": genres_text,

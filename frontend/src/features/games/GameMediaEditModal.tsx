@@ -4,8 +4,10 @@ import { ImagePlus, Save, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import {
+  deleteGameHLTB,
   deleteGameCover,
   setGameCoverUrl,
+  updateGameHLTB,
   updateGameIGDBId,
   uploadGameCover,
 } from '@/features/games/api'
@@ -16,17 +18,20 @@ export function GameMediaEditModal({
   gameName,
   coverUrl,
   currentIgdbId,
+  currentHltbId,
   onClose,
 }: {
   gameId: number
   gameName: string
   coverUrl: string | null
   currentIgdbId: string | null
+  currentHltbId: string | null
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const [coverLink, setCoverLink] = useState('')
   const [igdbId, setIgdbId] = useState(currentIgdbId ?? '')
+  const [hltbId, setHltbId] = useState(currentHltbId ?? '')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -208,6 +213,47 @@ export function GameMediaEditModal({
             <p className="text-xs text-[var(--text-muted)]">
               Новый ID загружает свежие метаданные. Удаление удаляет только строку
               метаданных IGDB, сама игра и её ручная обложка остаются.
+            </p>
+          </section>
+
+          <section className="space-y-3 border-t border-white/10 pt-5">
+            <h3 className="text-sm font-semibold text-[var(--text)]">Связь с HowLongToBeat</h3>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={hltbId}
+                onChange={(event) => setHltbId(event.target.value)}
+                placeholder="HLTB ID или ссылка"
+                className="min-w-40 flex-1 rounded-md border border-white/15 bg-[var(--section-bg)] px-3 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
+              />
+              <button
+                type="button"
+                disabled={busy || !hltbId.trim()}
+                onClick={() =>
+                  void run(
+                    () => updateGameHLTB(gameId, hltbId.trim()),
+                    'Связь с HowLongToBeat обновлена.',
+                  )
+                }
+                className="rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-black disabled:opacity-40"
+              >
+                Сохранить и обновить
+              </button>
+              <button
+                type="button"
+                disabled={busy || !currentHltbId}
+                onClick={() =>
+                  void run(
+                    () => deleteGameHLTB(gameId),
+                    'Связь с HowLongToBeat удалена.',
+                  )
+                }
+                className="rounded-md border border-red-400/20 px-3 py-2 text-sm text-red-300 hover:bg-red-400/10 disabled:opacity-40"
+              >
+                Удалить HLTB ID
+              </button>
+            </div>
+            <p className="text-xs text-[var(--text-muted)]">
+              Можно указать числовой ID или полную ссылку вида https://howlongtobeat.com/game/84121.
             </p>
           </section>
         </div>

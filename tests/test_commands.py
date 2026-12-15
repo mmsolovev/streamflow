@@ -14,6 +14,7 @@ from tests.conftest import invoke
     ("module_name", "registered_names"),
     [
         ("admin", {"отбой", "старт"}),
+        ("build", {"билд"}),
         ("games", {"игры"}),
         ("gpt", {"gpt"}),
         ("help", {"команды"}),
@@ -37,6 +38,23 @@ def test_setup_registers_commands_with_descriptions(
     assert all(commands[name].callback for name in registered_names)
     assert module.register_command.call_count >= len(registered_names)
     assert all(call.args[1].strip() for call in module.register_command.call_args_list)
+
+
+@pytest.mark.asyncio
+async def test_build_replies_with_current_build_link(command_harness, make_ctx):
+    module, commands = command_harness("build")
+    ctx = make_ctx(reply=AsyncMock())
+
+    assert commands["билд"].aliases == ["build"]
+    assert module.register_command.call_args.kwargs["aliases"] == ["build"]
+
+    await invoke(commands, "билд", ctx)
+
+    ctx.reply.assert_awaited_once_with(
+        "Текущий билд "
+        "https://maxroll.gg/poe2/build-guides/eviscerate-master-at-arms-build-guide"
+    )
+    ctx.send.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -520,6 +538,7 @@ def test_registered_command_names_are_documented(command_harness):
     documentation = Path("docs/CHAT_COMMANDS.md").read_text(encoding="utf-8")
     modules = (
         "admin",
+        "build",
         "games",
         "gpt",
         "help",

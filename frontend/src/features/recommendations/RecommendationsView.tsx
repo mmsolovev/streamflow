@@ -8,12 +8,16 @@ import { DateCell } from '@/components/entity/DateCell'
 import { EntityList } from '@/components/entity/EntityList'
 import { RecommendersCell } from '@/components/entity/RecommendersCell'
 import { TagsCell } from '@/components/entity/TagsCell'
+import { DescriptionCell } from '@/components/entity/DescriptionCell'
+import { GameTagsEditButton, GameTagsEditModal } from '@/features/games/GameTagsEditModal'
+import { GameDescriptionEditButton, GameDescriptionEditModal } from '@/features/games/GameDescriptionEditModal'
 import { TAGS_COLUMN_WIDTH, type EntityColumn } from '@/components/entity/types'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { FilterMenu } from '@/components/ui/FilterMenu'
+import { ActiveFilters } from '@/components/ui/ActiveFilters'
 import type { FilterOption } from '@/components/ui/FilterMenu'
 import { Pagination } from '@/components/ui/Pagination'
 import { SearchInput } from '@/components/ui/SearchInput'
@@ -30,6 +34,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useFocusGameRow } from '@/hooks/useFocusGameRow'
 import { useOffset, useResetOffsetOn } from '@/hooks/useOffset'
 import { useTableSort } from '@/hooks/useTableSort'
+import { useUrlListState } from '@/hooks/useUrlListState'
 import { formatNumber, toSortTime } from '@/lib/format'
 import { GAME_COVER_PLACEHOLDER } from '@/lib/games'
 import { recKey } from '@/lib/recommenders'
@@ -51,6 +56,8 @@ function makeColumns(
     onDeleteRecommender: (item: RecommendationView, login: string) => void
     deletingLogin: string | null
   },
+  tags: { editMode: boolean; onEdit: (item: RecommendationView) => void },
+  descriptions: { editMode: boolean; onEdit: (item: RecommendationView) => void },
 ): EntityColumn<RecommendationView>[] {
   return [
     {
@@ -92,10 +99,11 @@ function makeColumns(
     {
       key: 'description',
       label: 'Описание',
+      className: 'items-start',
       render: (item) => {
-        const text = item.description_ru || item.description_en || ''
+        const text = item.description_short || item.description_ru || item.description_en || ''
         return (
-          <span className="min-w-0 break-words text-sm leading-snug">{text}</span>
+          <span className="flex min-w-0 items-start gap-1"><DescriptionCell text={text} stateKey={`recommendation-description-${item.id}`} />{descriptions.editMode ? <GameDescriptionEditButton onClick={() => descriptions.onEdit(item)} gameName={item.title} /> : null}</span>
         )
       },
     },
@@ -151,11 +159,10 @@ function makeColumns(
       label: 'Теги',
       className: 'text-sm',
       render: (item) => (
-        <TagsCell
-          groups={parseTagGroups(item.tags)}
-          activeTags={activeTags}
-          onTagClick={onTagClick}
-        />
+        <span className="flex min-w-0 items-center gap-1">
+          <TagsCell groups={parseTagGroups(item.tags)} activeTags={activeTags} onTagClick={onTagClick} groupsInline />
+          {tags.editMode ? <GameTagsEditButton onClick={() => tags.onEdit(item)} gameName={item.title} /> : null}
+        </span>
       ),
     },
   ]
@@ -163,32 +170,26 @@ function makeColumns(
 
 export function RecommendationsView() {
   const { user } = useAuth()
+  const canEditTags = Boolean(user?.capabilities?.includes('edit_tables'))
   const deleteMutation = useDeleteRecommendation()
   const [offset, setOffset] = useOffset()
 
-  const [search, setSearch] = useState('')
+  const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [activeFilters, setActiveFilters] = useState<string[]>([])
   const [editMode, setEditMode] = useState(false)
+  const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
+  const [descriptionTarget, setDescriptionTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
     item: RecommendationView
     login: string
     label: string
   } | null>(null)
 
-  const toggleFilter = useCallback((key: string) => {
-    setActiveFilters((prev) =>
-      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
-    )
-  }, [])
-
-  const clearFilters = useCallback(() => setActiveFilters([]), [])
-
   // Сбрасывает поиск и фильтры — чтобы добавленная игра стала видна.
   const resetToAll = useCallback(() => {
     setSearch('')
-    setActiveFilters([])
-  }, [])
+    clearFilters()
+  }, [clearFilters, setSearch])
 
   const activeTags = useMemo(
     () =>
@@ -233,8 +234,10 @@ export function RecommendationsView() {
               null)
             : null,
         },
+        { editMode: editMode && canEditTags, onEdit: (item) => setTagsTarget({ id: item.id, name: item.title }) },
+        { editMode: editMode && canEditTags, onEdit: (item) => setDescriptionTarget({ id: item.id, name: item.title }) },
       ),
-    [activeTags, activeRecLogins, toggleFilter, user, deleteMutation, editMode],
+    [activeTags, activeRecLogins, toggleFilter, user, deleteMutation, editMode, canEditTags],
   )
 
   const { sortKey, sortDir, onSort } = useTableSort([], columns, {
@@ -337,6 +340,7 @@ export function RecommendationsView() {
             ) : null}
           </>
         }
+        activeFilters={<ActiveFilters options={filters} active={activeFilters} onRemove={toggleFilter} onClear={clearFilters} />}
       >
         <SearchInput
           value={search}
@@ -351,6 +355,9 @@ export function RecommendationsView() {
           onClear={clearFilters}
         />
       </SectionHeader>
+
+      {tagsTarget ? <GameTagsEditModal gameId={tagsTarget.id} gameName={tagsTarget.name} onClose={() => setTagsTarget(null)} /> : null}
+      {descriptionTarget ? <GameDescriptionEditModal gameId={descriptionTarget.id} gameName={descriptionTarget.name} onClose={() => setDescriptionTarget(null)} /> : null}
 
       <ConfirmDialog
         open={confirmTarget !== null}

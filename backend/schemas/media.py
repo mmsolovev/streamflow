@@ -14,6 +14,7 @@ class RecordingView(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    source: str = "twitch"
     twitch_video_id: str | None
     title: str
     url: str
@@ -25,6 +26,28 @@ class RecordingView(BaseModel):
     stream_title: str | None
     games: list[str]
     game_refs: list[MediaGameRef]
+
+
+class RecordingStreamOption(BaseModel):
+    id: int
+    title: str
+    started_at: datetime
+
+
+class RecordingCreateIn(BaseModel):
+    stream_id: int = Field(ge=1)
+    url: str = Field(min_length=1, max_length=2000)
+
+
+class RecordingUpdateIn(RecordingCreateIn):
+    pass
+
+
+class RecordingCreateOut(BaseModel):
+    id: int
+    source: str
+    url: str
+    stream_id: int
 
 
 class ClipView(BaseModel):
@@ -45,6 +68,16 @@ class ClipView(BaseModel):
     creator_user_id: int | None
     creator_login: str | None
     creator_display_name: str | None
+    tags: list[str] = []
+
+
+class ClipTagsView(BaseModel):
+    clip_id: int
+    tags: list[str]
+
+
+class ClipTagsUpdateIn(BaseModel):
+    tags: list[str] = Field(default_factory=list, max_length=50)
 
 
 class MediaFilterOption(BaseModel):

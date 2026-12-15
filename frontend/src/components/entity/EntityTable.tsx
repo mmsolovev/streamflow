@@ -54,9 +54,10 @@ export function EntityTable<T>({
     Boolean(target.closest('a,button,input,textarea,select,[role="button"]'))
 
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col" role="table" aria-label="Таблица данных">
       <div
-        className="grid gap-x-3 rounded-lg border-[0.5px] border-white/10 bg-black/20 px-4 py-2.5 text-xs tracking-wide text-[#f3f4f6]"
+        role="row"
+        className="sticky top-0 z-20 grid gap-x-3 rounded-lg border-[0.5px] border-white/10 bg-[var(--section-bg)] px-4 py-2.5 text-xs tracking-wide text-[#f3f4f6] shadow-md shadow-black/20"
         style={{ gridTemplateColumns: gridTemplate }}
       >
         {columns.map((column, index) => {
@@ -68,17 +69,21 @@ export function EntityTable<T>({
           return (
             <div
               key={column.key}
+              role="columnheader"
+              aria-sort={sortable ? (active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none') : undefined}
               className={cn(
                 'flex min-w-0 items-center justify-center gap-1 text-center',
                 index > 0 && `pl-3 ${DIVIDER}`,
+                index === 0 && 'sticky left-0 z-30 bg-[var(--section-bg)]',
               )}
             >
               {sortable ? (
                 <button
                   type="button"
                   onClick={() => onSort(column.key)}
+                  aria-label={`${column.label}: ${active ? (sortDir === 'asc' ? 'по возрастанию' : 'по убыванию') : 'сортировать'}`}
                   className={cn(
-                    'inline-flex items-center gap-1 transition-colors hover:text-[var(--accent)]',
+                    'inline-flex items-center gap-1 rounded-sm transition-colors hover:text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2',
                     active && 'text-[var(--accent)]',
                   )}
                 >
@@ -97,9 +102,10 @@ export function EntityTable<T>({
                 <button
                   type="button"
                   onClick={() => onFilterToggle?.(column.key)}
+                  aria-pressed={filterActive}
                   title="Показать только заполненные"
                   className={cn(
-                    'inline-flex min-w-0 items-center transition-colors hover:text-[var(--accent)]',
+                    'inline-flex min-w-0 items-center rounded-sm transition-colors hover:text-[var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] focus-visible:outline-offset-2',
                     filterActive && 'text-[var(--accent)]',
                   )}
                 >
@@ -117,7 +123,7 @@ export function EntityTable<T>({
         })}
       </div>
 
-      <div className="mt-2 flex flex-col gap-2">
+      <div className="mt-2 flex flex-col gap-2" role="rowgroup">
         {rows.map((row, rowIndex) => {
           const key = rowKey(row)
           const targetUrl = rowTo?.(row)
@@ -132,8 +138,10 @@ export function EntityTable<T>({
             <div
               key={key}
               data-row-key={String(key)}
-              role={clickable ? 'link' : undefined}
+              role="row"
               tabIndex={clickable ? 0 : undefined}
+              aria-label={clickable ? 'Открыть запись' : undefined}
+              aria-keyshortcuts={clickable ? 'Enter Space' : undefined}
               onClick={
                 clickable
                   ? (event) => {
@@ -167,9 +175,11 @@ export function EntityTable<T>({
               {columns.map((column, index) => (
                 <div
                   key={column.key}
+                  role="cell"
                   className={cn(
                     'flex min-w-0 items-center gap-2 text-base text-[#e5e7eb]',
                     index > 0 && `pl-3 ${DIVIDER}`,
+                    index === 0 && 'entity-table-sticky-cell sticky left-0 z-10 bg-inherit',
                     cellAlign(column.align),
                     column.className,
                   )}

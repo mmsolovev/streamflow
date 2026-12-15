@@ -23,6 +23,7 @@ export default function App() {
         <Route path="streams" element={<StatsPage section="streams" />} />
         <Route path="releases" element={<StatsPage section="releases" />} />
         <Route path="recommendations" element={<StatsPage section="recommendations" />} />
+        <Route path="movies" element={<StatsPage section="movies" />} />
         <Route path="hltb" element={<StatsPage section="hltb" />} />
         <Route path="media" element={<Navigate to="/media/recordings" replace />} />
         <Route path="media/recordings" element={<MediaPage section="recordings" />} />
@@ -31,6 +32,22 @@ export default function App() {
         <Route path="bot" element={<Navigate to="/bot/commands" replace />} />
         <Route path="bot/commands/:commandName" element={<BotCommandDetailPage />} />
         <Route path="bot/commands" element={<BotPage section="commands" />} />
+        <Route
+          path="bot/vip"
+          element={
+            <ProtectedRoute requireAdmin>
+              <BotPage section="vip" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="bot/7tv"
+          element={
+            <ProtectedRoute requireAdmin>
+              <BotPage section="seventv" />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="events"
           element={<PlaceholderPage title="Ивенты" note="Раздел в разработке." />}

@@ -11,11 +11,14 @@ import { GameDetailSkeleton } from '@/pages/GameDetailSkeleton'
 import { useAuth } from '@/features/auth/context'
 import { GameIGDBRefreshModal } from '@/features/games/GameIGDBRefreshModal'
 import { GameMediaEditModal } from '@/features/games/GameMediaEditModal'
+import { HltbEditModal } from '@/features/hltb/HltbEditModal'
+import { GameDescriptionEditButton, GameDescriptionEditModal } from '@/features/games/GameDescriptionEditModal'
 import type { IGDBRefreshSource } from '@/features/games/GameIGDBRefreshModal'
 import {
   useGame,
   useGameStreams,
   useRefreshGameIGDB,
+  useRefreshGameHLTB,
   useUpdateGameState,
 } from '@/features/games/useGames'
 import { useSetReleaseInterested } from '@/features/releases/useReleases'
@@ -68,13 +71,24 @@ function Row({
 }
 
 /** Небольшой заголовок блока в цвете раздела. */
-function BlockTitle({ children, accent }: { children: ReactNode; accent: string }) {
+function BlockTitle({
+  children,
+  accent,
+  action,
+}: {
+  children: ReactNode
+  accent: string
+  action?: ReactNode
+}) {
   return (
     <h2
       className="mb-2 border-b-2 pb-1.5 text-xs font-semibold uppercase tracking-wider"
       style={{ borderColor: accent, color: accent }}
     >
-      {children}
+      <span className="flex items-center justify-between gap-2">
+        <span>{children}</span>
+        {action}
+      </span>
     </h2>
   )
 }
@@ -109,9 +123,12 @@ export function GameDetailPage() {
   const { canEdit } = useAuth()
   const stateMutation = useUpdateGameState()
   const igdbRefreshMutation = useRefreshGameIGDB()
+  const hltbRefreshMutation = useRefreshGameHLTB()
   const interestedMutation = useSetReleaseInterested()
   const [igdbRefreshOpen, setIgdbRefreshOpen] = useState(false)
   const [mediaEditOpen, setMediaEditOpen] = useState(false)
+  const [hltbEditOpen, setHltbEditOpen] = useState(false)
+  const [descriptionEditOpen, setDescriptionEditOpen] = useState(false)
 
   // Стримы по игре грузим порциями: сначала 50, дальше по кнопке.
   const [streamsLimit, setStreamsLimit] = useState(STREAMS_PAGE)
@@ -146,6 +163,7 @@ export function GameDetailPage() {
         igdb_url: source.igdbUrl ?? null,
       },
     })
+    await hltbRefreshMutation.mutateAsync(game.id)
   }
 
   const description = game?.description_ru || game?.description_en || ''
@@ -171,7 +189,21 @@ export function GameDetailPage() {
       <div className="flex flex-1">
         <SectionPanel />
         <div className="flex flex-1 flex-col">
-          <SectionHeader title="Страница игры">
+          <SectionHeader
+            title="Страница игры"
+            titleAction={
+              canEdit && game ? (
+                <button
+                  type="button"
+                  onClick={() => setMediaEditOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Редактирование
+                </button>
+              ) : null
+            }
+          >
             {game?.in_games ? (
               <Link
                 to="/games"
@@ -202,16 +234,6 @@ export function GameDetailPage() {
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            {canEdit && game ? (
-              <button
-                type="button"
-                onClick={() => setMediaEditOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-3 py-1.5 text-sm text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)]"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-                Редактирование
-              </button>
-            ) : null}
           </SectionHeader>
 
           {query.isLoading ? (
@@ -231,15 +253,14 @@ export function GameDetailPage() {
                       event.currentTarget.src = GAME_COVER_PLACEHOLDER
                     }}
                   />
-                  <h1 className="font-sans text-2xl leading-tight text-[var(--text)]">
+                  <h1 className="flex-1 font-sans text-2xl leading-tight text-[var(--text)]">
                     {game.name}
                   </h1>
+                  {canEdit ? <span className="ml-auto"><GameDescriptionEditButton onClick={() => setDescriptionEditOpen(true)} gameName={game.name} /></span> : null}
                 </div>
 
-                {description ? (
-                  <p className="mb-3 text-sm leading-relaxed text-[var(--text)]">
-                    {description}
-                  </p>
+                {description || canEdit ? (
+                  <p className="mb-3 text-sm leading-relaxed text-[var(--text)]">{description}</p>
                 ) : null}
 
                 {game.steam_url || game.hltb_id || canEdit ? (
@@ -266,21 +287,24 @@ export function GameDetailPage() {
                         onClick={() => {
                           const igdbId = game.igdb_id?.trim()
                           if (igdbId && !igdbId.startsWith('pending-')) {
-                            void igdbRefreshMutation.mutate({
-                              gameId: game.id,
-                              body: { igdb_id: igdbId },
-                            })
+                            void refreshIGDB({ igdbId })
+                          } else if (game.hltb_id) {
+                            void hltbRefreshMutation.mutate(game.id)
                           } else {
                             setIgdbRefreshOpen(true)
                           }
                         }}
-                        disabled={igdbRefreshMutation.isPending}
+                        disabled={
+                          igdbRefreshMutation.isPending || hltbRefreshMutation.isPending
+                        }
                         title="Обновить данные игры из IGDB"
                         className="inline-flex items-center gap-1.5 rounded-md border border-white/15 px-2.5 py-1 text-xs text-[var(--text-muted)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RefreshCw
                           className={`h-3.5 w-3.5 ${
-                            igdbRefreshMutation.isPending ? 'animate-spin' : ''
+                            igdbRefreshMutation.isPending || hltbRefreshMutation.isPending
+                              ? 'animate-spin'
+                              : ''
                           }`}
                         />
                         Обновить данные
@@ -447,9 +471,26 @@ export function GameDetailPage() {
 
               {/* Третий столбик — время прохождения и рекомендации. */}
               <div className="flex flex-col bg-[var(--card-bg)] px-4 py-4">
-                {hltbFilled.length ? (
+                {hltbFilled.length || canEdit ? (
                   <>
-                    <BlockTitle accent={ACCENT.hltb}>Время прохождения</BlockTitle>
+                    <BlockTitle
+                      accent={ACCENT.hltb}
+                      action={
+                        canEdit ? (
+                          <button
+                            type="button"
+                            onClick={() => setHltbEditOpen(true)}
+                            className="rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+                            title="Редактировать время прохождения"
+                            aria-label="Редактировать время прохождения"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null
+                      }
+                    >
+                      Время прохождения
+                    </BlockTitle>
                     {hltbFilled.map((row) => (
                       <Row
                         key={row.label}
@@ -462,7 +503,7 @@ export function GameDetailPage() {
                 ) : null}
 
                 {!game.in_games ? (
-                  <div className={hltbFilled.length ? 'mt-6' : ''}>
+                  <div className={hltbFilled.length || canEdit ? 'mt-6' : ''}>
                     <BlockTitle accent={ACCENT.recommendations}>Рекомендуют</BlockTitle>
                     {game.recommenders_list.length ? (
                       <ul>
@@ -510,9 +551,26 @@ export function GameDetailPage() {
               gameName={game.name}
               coverUrl={game.cover_url}
               currentIgdbId={game.igdb_id ?? null}
+              currentHltbId={game.hltb_id ?? null}
               onClose={() => setMediaEditOpen(false)}
             />
           ) : null}
+          {hltbEditOpen && game ? (
+            <HltbEditModal
+              gameId={game.id}
+              gameName={game.name}
+              values={{
+                all_styles: game.hltb_all_styles ?? null,
+                main_story: game.hltb_main_story ?? null,
+                main_extra: game.hltb_main_extra ?? null,
+                completionist: game.hltb_completionist ?? null,
+                coop: game.hltb_coop ?? null,
+                multiplayer: game.hltb_multiplayer ?? null,
+              }}
+              onClose={() => setHltbEditOpen(false)}
+            />
+          ) : null}
+          {descriptionEditOpen && game ? <GameDescriptionEditModal gameId={game.id} gameName={game.name} onClose={() => setDescriptionEditOpen(false)} /> : null}
         </div>
       </div>
     </div>

@@ -6,16 +6,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import (
-    Genre,
-    Platform,
+    Tag,
     User,
     UserProfile,
-    game_genres,
-    game_platforms,
+    game_tags as game_tag_links,
     game_recommendations,
 )
 
@@ -23,12 +21,6 @@ from database.models import (
 def build_tags_text(platforms_text: str | None = None, genres_text: str | None = None) -> str:
     parts = [platforms_text, genres_text]
     return " | ".join(part for part in parts if part)
-
-
-# Категория/псевдо-жанр «Just Chatting» в БД хранится как «Общение».
-# В теги не попадает: для стримов тег добавляется отдельной логикой, а для
-# игр/релизов/советов он дублировал бы само название игры.
-JUST_CHATTING_NAMES = {"Just Chatting", "Общение"}
 
 
 def build_recommenders_text(recommender_data: list[dict]) -> str:
@@ -101,25 +93,21 @@ _LIGHT_PLATFORMS = {"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}
 
 async def game_tags(session: AsyncSession, game_id: int) -> tuple[str, str]:
     genres_result = await session.execute(
-        select(func.coalesce(Genre.abbreviation, Genre.name))
-        .join(game_genres, game_genres.c.genre_id == Genre.id)
-        .where(game_genres.c.game_id == game_id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+        .where(game_tag_links.c.game_id == game_id, Tag.tag_type == "genre")
     )
-    genres_text = ", ".join(
-        row[0] for row in genres_result.all() if row[0] and row[0] not in JUST_CHATTING_NAMES
-    )
+    genres_text = ", ".join(row[0] for row in genres_result.all() if row[0])
 
     platforms_result = await session.execute(
-        select(func.coalesce(Platform.abbreviation, Platform.name))
-        .join(game_platforms, game_platforms.c.platform_id == Platform.id)
+        select(func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
         .where(
-            game_platforms.c.game_id == game_id,
-            or_(
-                Platform.name.in_(_LIGHT_PLATFORMS),
-                Platform.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
+            game_tag_links.c.game_id == game_id,
+            Tag.tag_type == "platform",
+            Tag.name.in_(_LIGHT_PLATFORMS),
         )
-        .order_by(Platform.name)
+        .order_by(Tag.name)
     )
     platforms_text = ", ".join(row[0] for row in platforms_result.all())
     return platforms_text, genres_text

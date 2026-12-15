@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qs, urlparse
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, and_, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import (
@@ -20,6 +21,7 @@ from database.models import (
     TelegramAnnouncementVod,
     User,
     UserProfile,
+    clip_tags,
 )
 from services.media_asset_service import public_asset_url
 
@@ -40,6 +42,16 @@ def _filter_ids(filters: list[str], prefix: str) -> list[int]:
         if value > 0:
             ids.append(value)
     return list(dict.fromkeys(ids))
+
+
+def _filter_values(filters: list[str], prefix: str) -> list[str]:
+    return list(
+        dict.fromkeys(
+            item[len(prefix) :].strip().casefold()
+            for item in filters
+            if item.startswith(prefix) and item[len(prefix) :].strip()
+        )
+    )
 
 
 async def _recording_preview_urls(
@@ -103,8 +115,14 @@ async def _recording_preview_urls(
     # created yet (it is normally created on stream.offline). Match an
     # unresolved recording to the nearest Telegram announcement in the same
     # stream-start window so its original photo can be displayed immediately.
+    # A live recording already has a Twitch preview, but Telegram must still
+    # be checked: while the stream is live the Telegram VOD-link job may not
+    # exist yet. The time-window fallback is allowed to replace Twitch, never
+    # a manual or already-resolved Telegram preview.
     unresolved_ids = [
-        recording_id for recording_id in recording_ids if recording_id not in selected
+        recording_id
+        for recording_id in recording_ids
+        if selected.get(recording_id, (99, ""))[0] > priorities["telegram_preview"]
     ]
     if unresolved_ids:
         live_result = await session.execute(
@@ -156,10 +174,7 @@ async def list_recordings(
     filters: list[str] | None = None,
 ) -> tuple[list[dict], int, int]:
     selected_filters = filters or []
-    conditions = [
-        StreamRecording.source == "twitch",
-        StreamRecording.is_available.is_(True),
-    ]
+    conditions = [StreamRecording.is_available.is_(True)]
     if search:
         pattern = f"%{search.strip()}%"
         conditions.append(
@@ -169,6 +184,29 @@ async def list_recordings(
             )
         )
     game_ids = _filter_ids(selected_filters, "game:")
+    recording_ids = _filter_ids(selected_filters, "recording:")
+    source_filters = _filter_values(selected_filters, "source:")
+    source_map = {"twitch": {"twitch", "manual"}, "youtube": {"manual"}, "boosty": {"manual"}}
+    if source_filters:
+        source_values = set().union(*(source_map.get(value, set()) for value in source_filters))
+        if source_values:
+            conditions.append(StreamRecording.source.in_(source_values))
+        if "twitch" in source_filters:
+            conditions.append(
+                or_(
+                    StreamRecording.source == "twitch",
+                    StreamRecording.url.ilike("%twitch.tv%"),
+                )
+            )
+        elif "youtube" in source_filters:
+            conditions.append(
+                or_(
+                    StreamRecording.url.ilike("%youtube.com%"),
+                    StreamRecording.url.ilike("%youtu.be%"),
+                )
+            )
+        elif "boosty" in source_filters:
+            conditions.append(StreamRecording.url.ilike("%boosty.to%"))
     if game_ids:
         conditions.append(
             select(StreamGame.stream_id)
@@ -178,6 +216,8 @@ async def list_recordings(
             )
             .exists()
         )
+    if recording_ids:
+        conditions.append(StreamRecording.id.in_(recording_ids))
 
     total_all = int(
         (
@@ -185,7 +225,6 @@ async def list_recordings(
                 select(func.count())
                 .select_from(StreamRecording)
                 .where(
-                    StreamRecording.source == "twitch",
                     StreamRecording.is_available.is_(True),
                 )
             )
@@ -249,10 +288,11 @@ async def list_recordings(
     items = [
         {
             "id": int(recording.id),
+            "source": recording.source,
             "twitch_video_id": recording.twitch_video_id,
             "title": recording.title or stream_title or "Запись Twitch",
             "url": recording.url,
-            "thumbnail_url": preview_urls.get(int(recording.id)),
+            "thumbnail_url": preview_urls.get(int(recording.id)) or recording_thumbnail_url(recording.url),
             "recorded_at": recording.recorded_at,
             "duration_minutes": recording.duration_minutes,
             "views_count": recording.views_count,
@@ -264,6 +304,50 @@ async def list_recordings(
         for recording, stream_title in rows
     ]
     return items, total, total_all
+
+
+async def list_recording_stream_options(session: AsyncSession) -> list[dict]:
+    result = await session.execute(
+        select(Stream.id, Stream.title, Stream.started_at)
+        .where(Stream.started_at.is_not(None))
+        .order_by(Stream.started_at.desc(), Stream.id.desc())
+    )
+    return [
+        {
+            "id": int(stream_id),
+            "title": title or "Без названия",
+            "started_at": started_at,
+        }
+        for stream_id, title, started_at in result.all()
+    ]
+
+
+def detect_recording_source(url: str) -> str:
+    host = (urlparse(url).hostname or "").lower().removeprefix("www.")
+    if host in {"twitch.tv", "m.twitch.tv"} or host.endswith(".twitch.tv"):
+        return "manual_twitch"
+    if host in {"youtube.com", "youtu.be", "m.youtube.com"} or host.endswith(".youtube.com"):
+        return "youtube"
+    if host == "boosty.to" or host.endswith(".boosty.to"):
+        return "boosty"
+    return "manual"
+
+
+def recording_thumbnail_url(url: str | None) -> str | None:
+    if not url:
+        return None
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    video_id = None
+    if host == "youtu.be":
+        video_id = parsed.path.strip("/").split("/")[0]
+    elif host.endswith("youtube.com"):
+        video_id = parse_qs(parsed.query).get("v", [None])[0]
+        if not video_id and parsed.path.startswith("/embed/"):
+            video_id = parsed.path.split("/", 2)[2]
+    if video_id:
+        return f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
+    return None
 
 
 async def list_clips(
@@ -278,7 +362,7 @@ async def list_clips(
     filters: list[str] | None = None,
 ) -> tuple[list[dict], int, int]:
     selected_filters = filters or []
-    conditions = []
+    conditions = [Clip.deleted_at.is_(None)]
     now = _now_utc_naive()
     period_days = {"day": 1, "week": 7, "month": 30}.get(period)
     if period_days is not None:
@@ -286,6 +370,7 @@ async def list_clips(
     game_ids = _filter_ids(selected_filters, "game:")
     creator_ids = _filter_ids(selected_filters, "creator:")
     stream_ids = _filter_ids(selected_filters, "stream:")
+    tag_values = _filter_values(selected_filters, "tag:")
     # The menu permits multiple selections of each type (OR within type,
     # AND between game, creator, and stream constraints).
     if game_ids:
@@ -294,6 +379,14 @@ async def list_clips(
         conditions.append(Clip.creator_user_id.in_(creator_ids))
     if stream_ids:
         conditions.append(Clip.stream_id.in_(stream_ids))
+    if tag_values:
+        conditions.append(
+            Clip.id.in_(
+                select(clip_tags.c.clip_id).where(
+                    clip_tags.c.normalized_tag.in_(tag_values)
+                )
+            )
+        )
     if search:
         pattern = f"%{search.strip()}%"
         conditions.append(
@@ -307,7 +400,9 @@ async def list_clips(
         )
 
     total_all = int(
-        (await session.execute(select(func.count()).select_from(Clip))).scalar_one()
+        (await session.execute(
+            select(func.count()).select_from(Clip).where(Clip.deleted_at.is_(None))
+        )).scalar_one()
         or 0
     )
     query = (
@@ -362,6 +457,18 @@ async def list_clips(
         .offset(offset)
         .limit(limit)
     )
+    rows = result.all()
+    clip_ids = [int(clip.id) for clip, *_ in rows]
+    result = await session.execute(
+        select(clip_tags.c.clip_id, clip_tags.c.tag)
+        .where(clip_tags.c.clip_id.in_(clip_ids))
+        .order_by(clip_tags.c.normalized_tag)
+    ) if clip_ids else None
+    tags_by_clip: dict[int, list[str]] = {}
+    if result is not None:
+        for clip_id, tag in result.all():
+            tags_by_clip.setdefault(int(clip_id), []).append(str(tag))
+
     items = [
         {
             "id": int(clip.id),
@@ -383,9 +490,10 @@ async def list_clips(
             ),
             "creator_login": creator_login,
             "creator_display_name": creator_display_name,
+            "tags": tags_by_clip.get(int(clip.id), []),
         }
         for clip, stream_title, game_name, creator_login, creator_display_name
-        in result.all()
+        in rows
     ]
     return items, total, total_all
 
@@ -398,15 +506,13 @@ async def list_filter_options(
         select(Game.id, Game.name)
         .join(StreamGame, StreamGame.game_id == Game.id)
         .join(StreamRecording, StreamRecording.stream_id == StreamGame.stream_id)
-        .where(
-            StreamRecording.source == "twitch",
-            StreamRecording.is_available.is_(True),
-        )
+        .where(StreamRecording.is_available.is_(True))
         .distinct()
         .order_by(Game.name)
         if section == "recordings"
         else select(Game.id, Game.name)
         .join(Clip, Clip.game_id == Game.id)
+        .where(Clip.deleted_at.is_(None))
         .distinct()
         .order_by(Game.name)
     )
@@ -428,6 +534,7 @@ async def list_filter_options(
         creators_result = await session.execute(
             select(User.id, creator_label)
             .join(Clip, Clip.creator_user_id == User.id)
+            .where(Clip.deleted_at.is_(None))
             .outerjoin(
                 UserProfile,
                 and_(
@@ -446,6 +553,7 @@ async def list_filter_options(
         streams_result = await session.execute(
             select(Stream.id, Stream.started_at, Stream.title)
             .join(Clip, Clip.stream_id == Stream.id)
+            .where(Clip.deleted_at.is_(None))
             .distinct()
             .order_by(Stream.started_at.desc())
         )
@@ -461,3 +569,56 @@ async def list_filter_options(
             for stream_id, started_at, title in streams_result.all()
         ]
     return {"games": games, "creators": creators, "streams": streams}
+
+
+async def list_clip_tag_options(session: AsyncSession) -> list[dict[str, str]]:
+    result = await session.execute(
+        select(clip_tags.c.tag, clip_tags.c.normalized_tag)
+        .join(Clip, Clip.id == clip_tags.c.clip_id)
+        .where(Clip.deleted_at.is_(None))
+        .distinct()
+        .order_by(clip_tags.c.normalized_tag)
+    )
+    return [
+        {"key": f"tag:{normalized_tag}", "label": f"Тег: {tag}"}
+        for tag, normalized_tag in result.all()
+    ]
+
+
+async def get_clip_tags(session: AsyncSession, clip_id: int) -> dict | None:
+    clip = await session.get(Clip, clip_id)
+    if clip is None:
+        return None
+    result = await session.execute(
+        select(clip_tags.c.tag)
+        .where(clip_tags.c.clip_id == clip_id)
+        .order_by(clip_tags.c.normalized_tag)
+    )
+    return {"clip_id": int(clip_id), "tags": list(result.scalars().all())}
+
+
+async def update_clip_tags(
+    session: AsyncSession, clip_id: int, tags: list[str]
+) -> dict | None:
+    clip = await session.get(Clip, clip_id)
+    if clip is None:
+        return None
+    normalized_items: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for value in tags:
+        tag = " ".join(str(value).split()).strip()
+        normalized = tag.casefold()
+        if not tag or normalized in seen:
+            continue
+        seen.add(normalized)
+        normalized_items.append((tag, normalized))
+    await session.execute(delete(clip_tags).where(clip_tags.c.clip_id == clip_id))
+    if normalized_items:
+        await session.execute(
+            clip_tags.insert(),
+            [
+                {"clip_id": clip_id, "tag": tag, "normalized_tag": normalized}
+                for tag, normalized in normalized_items
+            ],
+        )
+    return await get_clip_tags(session, clip_id)

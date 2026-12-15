@@ -27,11 +27,12 @@ from database.db import AsyncSessionLocal
 from database.models import (
     Game,
     GameMetadataIGDB,
-    Genre,
-    Platform,
-    game_genres,
-    game_platforms,
+    Stream,
+    StreamGame,
+    Tag,
+    game_tags,
 )
+from pipeline.load.load_stream_games import sync_stream_tags
 from services.igdb_service import build_igdb_auth_headers
 from pipeline.transform.igdb_transform import (
     extract_steam_url,
@@ -168,14 +169,14 @@ def _score_from_igdb(payload: dict) -> float | None:
 
 async def _find_genre_id(session, name: str) -> int | None:
     row = (await session.execute(
-        select(Genre.id).where(Genre.name == name).limit(1)
+        select(Tag.id).where(Tag.name == name, Tag.tag_type == "genre").limit(1)
     )).first()
     return row[0] if row else None
 
 
 async def _find_platform_id(session, name: str) -> int | None:
     row = (await session.execute(
-        select(Platform.id).where(Platform.name == name).limit(1)
+        select(Tag.id).where(Tag.name == name, Tag.tag_type == "platform").limit(1)
     )).first()
     return row[0] if row else None
 
@@ -189,13 +190,13 @@ async def _link_genres(session, game_id: int, genres: list[dict]) -> None:
         if genre_id is None:
             continue
         exists = (await session.execute(
-            select(game_genres.c.game_id)
-            .where(game_genres.c.game_id == game_id, game_genres.c.genre_id == genre_id)
+            select(game_tags.c.game_id)
+            .where(game_tags.c.game_id == game_id, game_tags.c.tag_id == genre_id)
             .limit(1)
         )).first()
         if not exists:
             await session.execute(
-                game_genres.insert().values(game_id=game_id, genre_id=genre_id)
+                game_tags.insert().values(game_id=game_id, tag_id=genre_id)
             )
 
 
@@ -208,17 +209,17 @@ async def _link_platforms(session, game_id: int, platforms: list[dict]) -> None:
         if platform_id is None:
             continue
         exists = (await session.execute(
-            select(game_platforms.c.game_id)
+            select(game_tags.c.game_id)
             .where(
-                game_platforms.c.game_id == game_id,
-                game_platforms.c.platform_id == platform_id,
+                game_tags.c.game_id == game_id,
+                game_tags.c.tag_id == platform_id,
             )
             .limit(1)
         )).first()
         if not exists:
             await session.execute(
-                game_platforms.insert().values(
-                    game_id=game_id, platform_id=platform_id
+                game_tags.insert().values(
+                    game_id=game_id, tag_id=platform_id
                 )
             )
 
@@ -328,13 +329,22 @@ async def sync_game_metadata() -> None:
                         )
                     # Replace genre/platform links with fresh data from IGDB
                     await session.execute(
-                        game_genres.delete().where(game_genres.c.game_id == game.id)
-                    )
-                    await session.execute(
-                        game_platforms.delete().where(game_platforms.c.game_id == game.id)
+                        game_tags.delete().where(game_tags.c.game_id == game.id)
                     )
                     await _link_genres(session, game.id, payload.get("genres") or [])
                     await _link_platforms(session, game.id, payload.get("platforms") or [])
+
+                    # A game can receive its IGDB tags after the stream that
+                    # used it was imported. Rebuild stream-level automatic
+                    # tags now so a first-time game is not permanently
+                    # missing its genres on that stream.
+                    stream_result = await session.execute(
+                        select(Stream)
+                        .join(StreamGame, StreamGame.stream_id == Stream.id)
+                        .where(StreamGame.game_id == game.id)
+                    )
+                    for stream in stream_result.scalars().unique().all():
+                        await sync_stream_tags(session, stream)
                     await session.commit()
 
             processed += 1

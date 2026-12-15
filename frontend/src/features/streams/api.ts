@@ -40,11 +40,29 @@ export interface StreamsFilterOptions {
   participants: StreamParticipantFilter[]
 }
 
+export interface StreamTags {
+  stream_id: number
+  stream_title: string
+  tags: string[]
+}
+
 /** Доступные значения тегов, дат и участников — для меню фильтров. */
 export function listStreamsFilterOptions(): Promise<StreamsFilterOptions> {
   return api
     .get<StreamsFilterOptions>('/streams/filters')
     .then((response) => response.data)
+}
+
+export function getStreamTags(streamId: number): Promise<StreamTags> {
+  return api.get<StreamTags>(`/streams/${streamId}/tags`).then((response) => response.data)
+}
+
+export function updateStreamTags(streamId: number, tags: string[]): Promise<StreamTags> {
+  return api.patch<StreamTags>(`/streams/${streamId}/tags`, { tags }).then((response) => response.data)
+}
+
+export function listStreamTagOptions(): Promise<{ id: number; name: string; slug: string | null; abbreviation: string | null }[]> {
+  return api.get<{ items: { id: number; name: string; slug: string | null; abbreviation: string | null }[] }>('/meta/stream-tags').then((response) => response.data.items)
 }
 
 /** Добавить участника на стрим по логину Twitch. */

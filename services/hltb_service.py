@@ -650,3 +650,32 @@ async def add_hltb_game_by_url(url: str, game_id: int | None = None) -> dict | N
         "hltb_name": name,
         "all_styles": meta.hltb_all_styles if meta else None,
     }
+
+
+async def refresh_hltb_for_game(game_id: int) -> dict | None:
+    """Refresh HLTB data using the current link, or the game's name as fallback."""
+    async with AsyncSessionLocal() as session:
+        game = await session.get(Game, game_id)
+        if game is None:
+            return None
+        current = await session.get(GameMetadataHLTB, game_id)
+        current_id = parse_hltb_id(current.hltb_id) if current else None
+
+    entry = await _fetch_hltb_entry_by_id(current_id) if current_id is not None else None
+    if entry is None:
+        entry, _service_ok = await _search_hltb_with_retries(game.name)
+    if entry is None:
+        return None
+
+    patch = _build_hltb_patch(entry)
+    async with AsyncSessionLocal() as session:
+        if await session.get(Game, game_id) is None:
+            return None
+        await apply_hltb_patch(session, game_id=game_id, patch=patch)
+        await session.commit()
+
+    return {
+        "game_id": game_id,
+        "hltb_id": patch["hltb_id"],
+        "hltb_name": patch["hltb_name"],
+    }

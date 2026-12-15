@@ -12,6 +12,8 @@ from backend.schemas.hltb import (
     HltbAddOut,
     HltbLookupIn,
     HltbLookupOut,
+    HltbManualUpdateIn,
+    HltbManualUpdateOut,
     HltbView,
 )
 from services.hltb_service import add_hltb_game_by_url, lookup_hltb_by_url
@@ -73,4 +75,25 @@ async def add_hltb(body: HltbAddIn, _user: EditorDep) -> HltbAddOut:
         hltb_name=result["hltb_name"],
         all_styles=result["all_styles"],
         message=f"«{result['game_name']}» добавлена в раздел HowLongToBeat.",
+    )
+
+
+@router.patch("/{game_id}/manual", response_model=HltbManualUpdateOut)
+async def update_manual_hltb(
+    game_id: int,
+    body: HltbManualUpdateIn,
+    session: SessionDep,
+    _user: EditorDep,
+) -> HltbManualUpdateOut:
+    metadata = await repo.update_manual_times(
+        session,
+        game_id,
+        body.model_dump(),
+    )
+    if metadata is None:
+        raise HTTPException(status_code=404, detail="Игра не найдена.")
+    await session.commit()
+    return HltbManualUpdateOut(
+        game_id=game_id,
+        message="Ручные значения времени прохождения сохранены.",
     )

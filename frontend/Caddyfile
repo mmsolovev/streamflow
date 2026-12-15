@@ -1,0 +1,15 @@
+{$APP_DOMAIN} {
+    root * /srv
+    encode gzip
+
+    # API must be handled separately from the SPA fallback. Keeping these
+    # handlers mutually exclusive prevents /api/* from receiving index.html.
+    handle @api {
+        reverse_proxy backend:8001
+    }
+
+    handle {
+        try_files {path} /index.html
+        file_server
+    }
+}

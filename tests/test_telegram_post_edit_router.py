@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -196,6 +197,121 @@ async def test_set_target_returns_404_for_missing_announcement(monkeypatch):
 
     assert exc_info.value.status_code == 404
     assert exc_info.value.detail == "Пост не найден."
+
+
+@pytest.mark.asyncio
+async def test_set_target_allows_retargeting_after_previous_edit(monkeypatch):
+    session = FakeSession()
+    run = SimpleNamespace(status="edited", announcement_id=10)
+    post = SimpleNamespace(status="new", manually_edited=False)
+    settings = SimpleNamespace(delay_seconds=90)
+    set_target = AsyncMock()
+
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "get_run",
+        AsyncMock(return_value=(run, None, None)),
+    )
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "get_announcement",
+        AsyncMock(return_value=post),
+    )
+    monkeypatch.setattr(post_edit_router.repo, "get_settings", AsyncMock(return_value=settings))
+    monkeypatch.setattr(post_edit_router.repo, "set_target", set_target)
+
+    result = await post_edit_router.set_target(
+        SetTargetIn(run_id=1, announcement_id=11), session, None
+    )
+
+    assert result.accepted is True
+    set_target.assert_awaited_once_with(
+        session,
+        run_id=1,
+        announcement_id=11,
+        delay_seconds=90,
+    )
+    assert session.committed is True
+
+
+@pytest.mark.asyncio
+async def test_set_target_recovers_missing_job_for_post_stream(monkeypatch):
+    session = FakeSession()
+    started_at = datetime(2026, 12, 11, 6, 59)
+    posted_at = datetime(2026, 12, 12, 5, 46)
+    run = SimpleNamespace(
+        id=66,
+        status="waiting",
+        announcement_id=242,
+        stream_id="old-broadcast",
+        stream_started_at=started_at,
+        stream_db_id=2678,
+        stream_ended_at=started_at + timedelta(hours=8),
+        selected_by_admin=True,
+        check_at=None,
+        last_error=None,
+    )
+    post = SimpleNamespace(
+        id=242,
+        posted_at=posted_at,
+        status="observed",
+        manually_edited=False,
+    )
+    candidate = SimpleNamespace(
+        id=2679,
+        external_id="new-broadcast",
+        started_at=posted_at - timedelta(minutes=1),
+        ended_at=posted_at + timedelta(hours=11),
+    )
+    recovered = SimpleNamespace(id=67, announcement_id=None)
+
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "get_run",
+        AsyncMock(return_value=(run, None, None)),
+    )
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "get_announcement",
+        AsyncMock(return_value=post),
+    )
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "get_settings",
+        AsyncMock(return_value=SimpleNamespace(delay_seconds=90)),
+    )
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "nearest_stream_for_announcement",
+        AsyncMock(return_value=candidate),
+    )
+    monkeypatch.setattr(
+        post_edit_router.repo,
+        "latest_applied_operation",
+        AsyncMock(return_value=SimpleNamespace(announcement_id=240)),
+    )
+    monkeypatch.setattr(post_edit_router.repo, "set_target", AsyncMock())
+    get_by_stream = AsyncMock(side_effect=[None, recovered])
+    monkeypatch.setattr(post_edit_router.vod_jobs, "get_by_stream_id", get_by_stream)
+    monkeypatch.setattr(
+        post_edit_router.vod_jobs,
+        "create_job",
+        AsyncMock(return_value=67),
+    )
+
+    result = await post_edit_router.set_target(
+        SetTargetIn(run_id=66, announcement_id=242), session, None
+    )
+
+    assert result.run_id == 67
+    assert run.announcement_id == 240
+    assert run.status == "edited"
+    post_edit_router.repo.set_target.assert_awaited_once_with(
+        session,
+        run_id=67,
+        announcement_id=242,
+        delay_seconds=90,
+    )
 
 
 @pytest.fixture

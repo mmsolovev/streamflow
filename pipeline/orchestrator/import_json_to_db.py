@@ -21,14 +21,20 @@ import aiohttp
 
 import config.settings as settings
 from database.db import AsyncSessionLocal
-from database.models import Game, Stream
+from database.models import Game, Stream, StreamGame
 from pipeline.ingest.hltb_client import search_best
 from pipeline.ingest.igdb_api import fetch_igdb_metadata
 from pipeline.ingest.twitch_api import TwitchTokenExpiredError, fetch_user_id, fetch_vods
 from pipeline.ingest.twitchtracker_parser import load_games_json, load_streams_json
 from pipeline.load.load_game_stats import sync_game_stats, update_streams_count
-from pipeline.load.load_game_meta import apply_igdb_patch, apply_hltb_patch, select_igdb_enrichment_candidates
+from pipeline.load.load_game_meta import (
+    apply_igdb_patch,
+    apply_hltb_patch,
+    link_igdb_genres_and_platforms,
+    select_igdb_enrichment_candidates,
+)
 from pipeline.load.load_streams import sync_streams
+from pipeline.load.load_stream_games import sync_stream_tags
 from services import recording_service
 from sqlalchemy import select
 
@@ -276,17 +282,21 @@ async def _enrich_games_meta(
                     cache["hltb"][key] = {"hltb_hours": None, "updated_at": _now_ts()}
 
         igdb_patch: dict[str, Any] = {}
+        igdb_raw_payload: str | None = None
         if not row.has_igdb:
             igdb_entry = cache["igdb"].get(key)
             if _cache_fresh(igdb_entry, ttl_days=IGDB_CACHE_TTL_DAYS):
                 igdb_patch = {k: v for k, v in igdb_entry.items() if k != "updated_at" and v}
+                igdb_raw_payload = igdb_entry.get("raw_payload")
             else:
                 meta = await fetch_igdb_metadata(row.game_name)
                 igdb_calls += 1
                 if meta is not None:
+                    igdb_raw_payload = getattr(meta, "source_payload", None)
                     igdb_patch = {k: v for k, v in {
                         "steam_url": getattr(meta, "steam_url", None),
                         "description_ru": getattr(meta, "genres_text", None),
+                        "raw_payload": igdb_raw_payload,
                     }.items() if v}
                     cache["igdb"][key] = {
                         **igdb_patch,
@@ -304,6 +314,18 @@ async def _enrich_games_meta(
             if await apply_igdb_patch(session, game_id=row.game_id, patch=igdb_patch):
                 updated_games += 1
                 updated_fields += len(igdb_patch)
+
+            if igdb_raw_payload:
+                try:
+                    payload = json.loads(igdb_raw_payload)
+                except (ValueError, TypeError):
+                    payload = None
+                if payload:
+                    await link_igdb_genres_and_platforms(
+                        session,
+                        game_id=row.game_id,
+                        payload=payload,
+                    )
 
     return (updated_games, updated_fields, hltb_calls, igdb_calls)
 
@@ -368,6 +390,18 @@ async def run() -> int:
         games_updated, games_fields_updated, hltb_calls, igdb_calls = await _enrich_games_meta(
             session, cache=cache, only_game_ids=added_game_ids,
         )
+
+        # The first import creates the stream/game link before IGDB metadata
+        # is fetched. Rebuild stream tags after enrichment so a new game's
+        # genres are copied to every stream that contains that game.
+        if added_game_ids:
+            tagged_streams = await session.execute(
+                select(Stream)
+                .join(StreamGame, StreamGame.stream_id == Stream.id)
+                .where(StreamGame.game_id.in_(list(added_game_ids)))
+            )
+            for stream in tagged_streams.scalars().unique().all():
+                await sync_stream_tags(session, stream)
 
         _log("Committing transaction...")
         await session.commit()

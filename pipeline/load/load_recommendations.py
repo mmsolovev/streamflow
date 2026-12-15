@@ -352,12 +352,14 @@ async def remove_recommendation(session: AsyncSession, user_id: int, game_id: in
     await session.flush()
 
 
-async def iter_games_missing_short_description(session: AsyncSession, *, limit: int = 0) -> list[Game]:
+async def iter_games_missing_descriptions(session: AsyncSession, *, limit: int = 0) -> list[Game]:
     q = (
         select(Game)
         .outerjoin(GameMetadataIGDB, Game.id == GameMetadataIGDB.game_id)
         .where(
-            (GameMetadataIGDB.description_ru.is_(None)) | (GameMetadataIGDB.description_ru == "")
+            GameMetadataIGDB.description_en.is_not(None),
+            ((GameMetadataIGDB.description_ru.is_(None)) | (GameMetadataIGDB.description_ru == "") |
+             (GameMetadataIGDB.description_short.is_(None)) | (GameMetadataIGDB.description_short == ""))
         )
     )
     if int(limit) > 0:
@@ -375,7 +377,19 @@ async def set_game_short_description(session: AsyncSession, game: Game, descript
     meta = result.scalar_one_or_none()
     if meta is None:
         return False
-    if (meta.description_ru or "").strip() == value:
+    if (meta.description_short or "").strip() == value:
+        return False
+    meta.description_short = value[:200]
+    session.add(meta)
+    return True
+
+
+async def set_game_translated_description(session: AsyncSession, game: Game, description_ru: str) -> bool:
+    value = (description_ru or "").strip()
+    if not value:
+        return False
+    meta = (await session.execute(select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id))).scalar_one_or_none()
+    if meta is None or (meta.description_ru or "").strip() == value:
         return False
     meta.description_ru = value
     session.add(meta)
@@ -450,10 +464,11 @@ __all__ = [
     "find_game_with_igdb",
     "find_user_recommendation",
     "get_upcoming_games",
-    "iter_games_missing_short_description",
+    "iter_games_missing_descriptions",
     "load_user_recommendations",
     "remove_recommendation",
     "set_game_short_description",
+    "set_game_translated_description",
     "set_streamer_interested",
     "update_release_dates",
 ]

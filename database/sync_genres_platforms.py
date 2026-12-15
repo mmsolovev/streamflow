@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import aiohttp
 
 from database.db import AsyncSessionLocal
-from database.models import Genre, Platform
+from database.models import Tag
 from services.igdb_service import build_igdb_auth_headers
 from sqlalchemy import select
 
@@ -107,12 +107,13 @@ async def upsert_genres(items: list[dict]) -> int:
             if not name:
                 continue
 
-            result = await session.execute(select(Genre).where(Genre.name == name))
+            result = await session.execute(select(Tag).where(Tag.name == name, Tag.tag_type == "genre"))
             genre = result.scalar_one_or_none()
 
             if genre is None:
-                genre = Genre(
+                genre = Tag(
                     name=name,
+                    tag_type="genre",
                     slug=slug,
                     abbreviation=GENRE_ABBREVIATIONS.get(name),
                     created_at=_utcnow(),
@@ -140,19 +141,20 @@ async def upsert_platforms(items: list[dict]) -> int:
             if not name:
                 continue
 
-            result = await session.execute(select(Platform).where(Platform.name == name))
+            result = await session.execute(select(Tag).where(Tag.name == name, Tag.tag_type == "platform"))
             platform = result.scalar_one_or_none()
 
             if platform is None:
                 if slug:
                     slug_check = await session.execute(
-                        select(Platform.id).where(Platform.slug == slug).limit(1)
+                        select(Tag.id).where(Tag.slug == slug, Tag.tag_type == "platform").limit(1)
                     )
                     if slug_check.first():
                         slug = None
 
-                platform = Platform(
+                platform = Tag(
                     name=name,
+                    tag_type="platform",
                     slug=slug,
                     abbreviation=PLATFORM_ABBREVIATIONS.get(name),
                     created_at=_utcnow(),
@@ -166,7 +168,7 @@ async def upsert_platforms(items: list[dict]) -> int:
                     platform.abbreviation = PLATFORM_ABBREVIATIONS[name]
                 if platform.slug is None and slug:
                     slug_check = await session.execute(
-                        select(Platform.id).where(Platform.slug == slug, Platform.id != platform.id).limit(1)
+                        select(Tag.id).where(Tag.slug == slug, Tag.tag_type == "platform", Tag.id != platform.id).limit(1)
                     )
                     if not slug_check.first():
                         platform.slug = slug

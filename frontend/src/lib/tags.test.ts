@@ -11,9 +11,9 @@ import {
 } from '@/lib/tags'
 
 describe('normalizeTag', () => {
-  it('приводит синонимы к одному виду', () => {
-    expect(normalizeTag('just chatting')).toBe('Общение')
-    expect(normalizeTag('Just Chatting')).toBe('Общение')
+  it('сохраняет обычное название жанра', () => {
+    expect(normalizeTag('just chatting')).toBe('just chatting')
+    expect(normalizeTag('Just Chatting')).toBe('Just Chatting')
   })
 
   it('остальное не трогает', () => {
@@ -32,8 +32,8 @@ describe('parseTags', () => {
     expect(parseTags('PC, PC | RPG')).toEqual(['PC', 'RPG'])
   })
 
-  it('учитывает псевдонимы', () => {
-    expect(parseTags('Just Chatting')).toEqual(['Общение'])
+  it('сохраняет название жанра без подмены', () => {
+    expect(parseTags('Just Chatting')).toEqual(['Just Chatting'])
   })
 
   it('пустая строка — пустой список', () => {

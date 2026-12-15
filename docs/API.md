@@ -99,6 +99,8 @@ CORS задаётся `BACKEND_CORS_ORIGINS` (конкретные origin, crede
 | GET | `/meta/genres`, `/meta/platforms` | справочники |
 | GET | `/users/search?q=` | поиск пользователей |
 | GET | `/auth/login`, `/auth/callback`, `/auth/me` | OAuth |
+| GET | `/vip/status` | статус механики VIP (только администратор) |
+| GET | `/7tv/status` | статус механики 7TV (только администратор) |
 
 ## Запись (нужна сессия + CSRF)
 
@@ -123,9 +125,18 @@ CORS задаётся `BACKEND_CORS_ORIGINS` (конкретные origin, crede
 | POST | `/hltb` | `EDIT_TABLES` | `{url: str, game_id?: int}` |
 | POST | `/bot-commands` | `ADMIN_COMMANDS` | `{name, description, bot_name?, access_level?, details?, examples?}` |
 | PATCH | `/bot-commands/{command_id}` | `ADMIN_COMMANDS` | `{is_visible?: bool, is_active?: bool}` |
+| PATCH | `/vip/status` | `ADMIN_COMMANDS` | `{enabled: bool}`; при включении синхронизирует Twitch-награды |
+| PATCH | `/vip/settings` | `ADMIN_COMMANDS` | размер пула, стоимость наград и длительность таймаутов |
+| PATCH | `/7tv/status` | `ADMIN_COMMANDS` | включение/выключение механики 7TV |
+| PATCH | `/7tv/settings` | `ADMIN_COMMANDS` | ID набора 7TV, размер пула и стоимость награды |
 | POST | `/auth/logout` | любой вошедший | — |
 
 CRUD ссылок канала находится в `/admin/links` и требует роль администратора.
+
+Механика 7TV выключена по умолчанию. `SEVENTV_TOKEN` — отдельный JWT аккаунта
+7TV `mishgan_sol`; обычный `TWITCH_TOKEN` не является токеном 7TV. Twitch
+streamer-токен используется только для чтения активаций Channel Points,
+управления наградой и возврата баллов при ошибке.
 
 `POST /recommendations` возвращает `outcome`: `created`, `voted`,
 `duplicate_vote`, `already_streamed` (409), `not_found` (404),

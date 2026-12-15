@@ -4,7 +4,7 @@ from __future__ import annotations
 Orchestrator: TwitchTracker stream detail pages → database.
 
 Pipeline:
-1. Parse HTML stream pages from storage/pages/
+1. Parse HTML stream pages recursively from storage/pages/
 2. Fetch VODs from Twitch API for stream_id matching
 3. For each stream page:
    a. Upsert stream (find by Twitch id / start time, update metrics, write external_id)
@@ -36,6 +36,7 @@ from pipeline.load.load_stream_page import (
     upsert_stream_games_from_page,
     upsert_stream_titles,
 )
+from pipeline.load.load_stream_games import sync_stream_tags
 from pipeline.load.load_game_meta import (
     apply_igdb_patch,
     apply_hltb_patch,
@@ -61,8 +62,8 @@ def _pages_dir(root: Path) -> Path:
 
 
 def _find_stream_pages(pages_dir: Path) -> list[Path]:
-    """Find all stream_*.html files in pages directory."""
-    return sorted(pages_dir.glob("stream_*.html"))
+    """Find stream detail files recursively, including ``streams_tt``."""
+    return sorted(pages_dir.rglob("stream_*.html"))
 
 
 def _normalize_key(value: str) -> str:
@@ -343,7 +344,7 @@ async def run() -> int:
     page_files = _find_stream_pages(pages_dir)
 
     if not page_files:
-        _log("No stream_*.html files found in storage/pages/")
+        _log("No stream_*.html files found in storage/pages/ or its subdirectories")
         return 0
 
     _log(f"Found {len(page_files)} stream page(s)")
@@ -433,6 +434,9 @@ async def run() -> int:
                 if game:
                     processed_game_ids.add(int(game.id))
 
+        for stream in processed_streams:
+            await sync_stream_tags(session, stream)
+
         _log("\nSyncing VOD recordings...")
         vod_recordings_added = await _sync_vod_recordings(
             session, processed_streams, vods_by_date, vod_urls_all, raw_vods,
@@ -451,6 +455,12 @@ async def run() -> int:
         games_enriched, fields_updated, hltb_calls, igdb_calls = await _enrich_new_games(
             session, game_cache, only_game_ids=processed_game_ids,
         )
+
+        # IGDB tags may arrive after the stream/game rows were created. Sync
+        # stream-level automatic tags once more so newly discovered games
+        # contribute their genres to the stream immediately.
+        for stream in processed_streams:
+            await sync_stream_tags(session, stream)
 
         _log("\nCommitting transaction...")
         await session.commit()

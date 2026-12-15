@@ -5,9 +5,10 @@ Load layer: writes targeting `stream_games` table (StreamGame).
 """
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database.models import Game, Stream, StreamGame
+from database.models import Game, Stream, StreamGame, Tag, game_tags, stream_tags, streamers_on_stream
 from pipeline.load.load_games import get_or_create_game
 
 
@@ -53,4 +54,55 @@ async def sync_stream_games(session: AsyncSession, stream: Stream, game_names: l
     return changed
 
 
-__all__ = ["sync_stream_games", "unique_in_order"]
+async def sync_stream_tags(session: AsyncSession, stream: Stream) -> None:
+    """Add current game tags and automatic stream tags without removing manual links."""
+    await session.flush()
+    game_rows = await session.execute(
+        select(StreamGame.game_id, Game.name)
+        .join(Game, Game.id == StreamGame.game_id)
+        .where(StreamGame.stream_id == stream.id)
+    )
+    game_data = game_rows.all()
+    game_ids = [int(game_id) for game_id, _ in game_data]
+    tag_ids: set[int] = set()
+    if game_ids:
+        result = await session.execute(
+            select(game_tags.c.tag_id)
+            .join(Tag, Tag.id == game_tags.c.tag_id)
+            .where(game_tags.c.game_id.in_(game_ids), Tag.tag_type == "genre")
+        )
+        tag_ids.update(int(tag_id) for tag_id in result.scalars().all())
+
+    stream_game_names = [name for _, name in game_data if name]
+    automatic_names: list[tuple[str, str]] = []
+    if any(name.casefold() in {"just chatting", "общение"} for name in stream_game_names):
+        automatic_names.append(("Общение", "stream"))
+    if "irl" in (stream.title or "").casefold() or any(
+        name.casefold() == "irl" for name in stream_game_names
+    ):
+        automatic_names.append(("IRL", "stream"))
+    has_participants = await session.execute(
+        select(streamers_on_stream.c.stream_id)
+        .where(streamers_on_stream.c.stream_id == stream.id)
+        .limit(1)
+    )
+    if has_participants.first() is not None:
+        automatic_names.append(("Кооп", "stream"))
+
+    for name, tag_type in automatic_names:
+        tag_id = (
+            await session.execute(
+                select(Tag.id).where(Tag.name == name, Tag.tag_type == tag_type).limit(1)
+            )
+        ).scalar_one_or_none()
+        if tag_id is not None:
+            tag_ids.add(int(tag_id))
+
+    if tag_ids:
+        await session.execute(
+            insert(stream_tags).on_conflict_do_nothing(),
+            [{"stream_id": stream.id, "tag_id": tag_id} for tag_id in tag_ids],
+        )
+
+
+__all__ = ["sync_stream_games", "sync_stream_tags", "unique_in_order"]

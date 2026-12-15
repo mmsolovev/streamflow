@@ -21,6 +21,17 @@ class RecommendationSheetsSyncScheduler:
             self._task = asyncio.create_task(self._run(reason), name="recommendation-sheets-sync")
             self.logger.info("Scheduled recommendations sheets sync (%s)", reason)
 
+    async def stop(self) -> None:
+        task = self._task
+        self._task = None
+        if task and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self._pending = False
+
     async def _run(self, initial_reason: str):
         reason = initial_reason
 

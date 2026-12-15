@@ -27,7 +27,11 @@ class RuntimeStreamCollector:
         # Снимок формы StreamSession с stream_db_id/session_id из БД.
         self.active_session: dict | None = None
         self.sample_interval_seconds = settings.STREAM_RUNTIME_SAMPLE_SECONDS
+        self.offline_grace_seconds = settings.STREAM_RUNTIME_OFFLINE_GRACE_SECONDS
         self.sampling_task: asyncio.Task | None = None
+        self.watchdog_task: asyncio.Task | None = None
+        self._offline_since: datetime | None = None
+        self._lifecycle_lock = asyncio.Lock()
         self.followers_sampling_enabled = True
         self.finalize_listeners: list = []
         self.online_listeners: list = []
@@ -94,6 +98,7 @@ class RuntimeStreamCollector:
 
         async with AsyncSessionLocal() as db:
             collecting = await repository.get_collecting_sessions(db)
+            recovered_finalized: list[dict] = []
             current = None
             if live_stream is not None:
                 for session in collecting:
@@ -105,14 +110,17 @@ class RuntimeStreamCollector:
                 for session in collecting:
                     if session.id == current.id:
                         continue
-                    await repository.finalize_session(
+                    finalized = await repository.finalize_session(
                         db,
                         session,
                         ended_at=session.last_sample_at or session.started_at,
                         reason="recovered_other_session_on_bootstrap",
                     )
+                    recovered_finalized.append(finalized)
                 snapshot = await repository.build_session_snapshot(db, current)
                 await db.commit()
+                for finalized in recovered_finalized:
+                    await self._notify_finalize_listeners(finalized)
                 self.active_session = snapshot
                 self.logger.info(
                     "Recovered active session %s for live stream %s",
@@ -129,6 +137,7 @@ class RuntimeStreamCollector:
                     stream_snapshot=live_stream, reason="collector.bootstrap.recovered"
                 )
                 await self.ensure_sampling_started()
+                await self.ensure_watchdog_started()
                 await self._notify_online_listeners(
                     {"stream_id": str(live_stream.id), "started_at": live_stream.started_at}
                 )
@@ -143,13 +152,17 @@ class RuntimeStreamCollector:
                 self.logger.info(
                     "Finalizing collecting session %s before bootstrap continues", session.id
                 )
-                await repository.finalize_session(
+                finalized = await repository.finalize_session(
                     db,
                     session,
                     ended_at=session.last_sample_at or session.started_at,
                     reason=reason,
                 )
+                recovered_finalized.append(finalized)
             await db.commit()
+
+        for finalized in recovered_finalized:
+            await self._notify_finalize_listeners(finalized)
 
         if live_stream is not None:
             self.logger.info(
@@ -162,11 +175,17 @@ class RuntimeStreamCollector:
                 {"stream_id": str(live_stream.id), "started_at": live_stream.started_at}
             )
 
+        await self.ensure_watchdog_started()
+
     # ------------------------------------------------------------------
     # Stream lifecycle
     # ------------------------------------------------------------------
 
     async def handle_stream_online(self, data, stream_snapshot=None):
+        async with self._lifecycle_lock:
+            return await self._handle_stream_online(data, stream_snapshot)
+
+    async def _handle_stream_online(self, data, stream_snapshot=None):
         stream_id = str(
             getattr(stream_snapshot, "id", None) or getattr(data, "id", None)
         )
@@ -232,12 +251,16 @@ class RuntimeStreamCollector:
         )
 
     async def handle_stream_offline(self, ended_at: str | None = None):
+        async with self._lifecycle_lock:
+            return await self._handle_stream_offline(ended_at)
+
+    async def _handle_stream_offline(self, ended_at: str | None = None):
         if not self.active_session:
             self.logger.info("Ignoring stream.offline without active session")
             return
 
         await self.finalize_active_session(
-            ended_at=ended_at or now_iso(),
+            ended_at=ended_at or self._inferred_end_iso(),
             reason="eventsub.stream_offline",
         )
 
@@ -263,6 +286,7 @@ class RuntimeStreamCollector:
             await db.commit()
 
         self.active_session = snapshot
+        self._offline_since = None
         return True
 
     async def _start_session_from_stream(self, stream, source: str):
@@ -496,11 +520,125 @@ class RuntimeStreamCollector:
             self.sample_interval_seconds,
         )
 
+    async def ensure_watchdog_started(self):
+        if self.watchdog_task and not self.watchdog_task.done():
+            return
+        self.watchdog_task = asyncio.get_running_loop().create_task(
+            self._watchdog_loop(), name="runtime-lifecycle-watchdog"
+        )
+        self.logger.info(
+            "Started runtime lifecycle watchdog with interval %ss and offline grace %ss",
+            self.sample_interval_seconds,
+            self.offline_grace_seconds,
+        )
+
+    async def stop(self) -> None:
+        """Stop polling tasks without finalizing a possibly live stream.
+
+        The collecting session is intentionally left in PostgreSQL so the next
+        process can recover it during ``bootstrap``. If the stream ended while
+        the bot was down, bootstrap will finalize it and notify its listeners.
+        """
+        sampling_task = self.sampling_task
+        watchdog_task = self.watchdog_task
+        self.sampling_task = None
+        self.watchdog_task = None
+
+        for task in (sampling_task, watchdog_task):
+            if task and task is not asyncio.current_task() and not task.done():
+                task.cancel()
+        for task in (sampling_task, watchdog_task):
+            if task and task is not asyncio.current_task():
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+    async def _watchdog_loop(self):
+        """Recover stream.online events missed by EventSub while offline."""
+        try:
+            while True:
+                await asyncio.sleep(self.sample_interval_seconds)
+                if self.active_session is not None:
+                    continue
+                try:
+                    live_stream = await sampler.fetch_live_stream_with_refresh(self.bot)
+                except Exception as exc:
+                    self.logger.warning(
+                        "Runtime lifecycle watchdog lookup failed: %s", exc
+                    )
+                    continue
+                if live_stream is None:
+                    continue
+                self.logger.warning(
+                    "Recovered live stream %s by polling after missing stream.online",
+                    live_stream.id,
+                )
+                await self.handle_stream_online(None, stream_snapshot=live_stream)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self.logger.exception("Runtime lifecycle watchdog stopped")
+
     async def _sampling_loop(self):
         try:
             while self.active_session:
                 await asyncio.sleep(self.sample_interval_seconds)
-                await self.capture_runtime_sample(reason="sampling.loop")
+                if not self.active_session:
+                    break
+                try:
+                    live_stream = await sampler.fetch_live_stream_with_refresh(self.bot)
+                except Exception as exc:
+                    # A failed Helix request is not proof that the stream ended.
+                    self.logger.warning(
+                        "Failed to fetch live stream snapshot for sampling.loop: %s",
+                        exc,
+                    )
+                    # Do not let follower-only samples move last_sample_at while
+                    # the live-status request is failing. Otherwise a transient
+                    # API outage can make the eventual duration look longer.
+                    self._offline_since = None
+                    continue
+
+                if live_stream is None:
+                    if self._offline_since is None:
+                        self._offline_since = datetime.now(timezone.utc)
+                        self.logger.info(
+                            "Live stream disappeared; waiting %ss before finalization",
+                            self.offline_grace_seconds,
+                        )
+                    offline_for = (
+                        datetime.now(timezone.utc) - self._offline_since
+                    ).total_seconds()
+                    if offline_for < self.offline_grace_seconds:
+                        continue
+
+                    ended_at = self._inferred_end_iso()
+                    self.logger.warning(
+                        "Finalizing runtime session %s after %.0fs without a live snapshot",
+                        self.active_session.get("stream_id"),
+                        offline_for,
+                    )
+                    async with self._lifecycle_lock:
+                        if self.active_session:
+                            await self.finalize_active_session(
+                                ended_at=ended_at,
+                                reason="polling.stream_offline",
+                            )
+                    break
+
+                self._offline_since = None
+                if (
+                    self.active_session
+                    and str(live_stream.id) != str(self.active_session.get("stream_id"))
+                ):
+                    await self.handle_stream_online(None, stream_snapshot=live_stream)
+                    return
+                await self.capture_runtime_sample(
+                    stream_snapshot=live_stream,
+                    reason="sampling.loop",
+                    fetch_live=False,
+                )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -511,6 +649,7 @@ class RuntimeStreamCollector:
         stream_snapshot=None,
         reason: str = "sample",
         allow_offline_followers: bool = False,
+        fetch_live: bool = True,
     ):
         if not self.active_session:
             return
@@ -521,7 +660,7 @@ class RuntimeStreamCollector:
         previous_category_id = str(self.active_session.get("category_id") or "")
 
         current_stream = stream_snapshot
-        if current_stream is None:
+        if current_stream is None and fetch_live:
             try:
                 current_stream = await sampler.fetch_live_stream_with_refresh(self.bot)
             except Exception as exc:
@@ -556,7 +695,11 @@ class RuntimeStreamCollector:
             self.logger.info("Live stream snapshot unavailable for %s", reason)
 
         followers: int | None = None
-        if self.followers_sampling_enabled and self.broadcaster_id is not None:
+        if (
+            self.followers_sampling_enabled
+            and self.broadcaster_id is not None
+            and (current_stream is not None or allow_offline_followers)
+        ):
             followers = await sampler.fetch_followers_count(self.bot, self.broadcaster_id)
             if followers is None:
                 self.followers_sampling_enabled = False
@@ -632,6 +775,7 @@ class RuntimeStreamCollector:
             )
 
         stream_db_id = self.active_session.get("stream_db_id")
+        self._offline_since = None
         self.active_session = None
 
         if stream_db_id is None:
@@ -665,13 +809,14 @@ class RuntimeStreamCollector:
         return snapshot
 
     async def _stop_sampling(self) -> None:
-        if self.sampling_task and not self.sampling_task.done():
-            self.sampling_task.cancel()
+        task = self.sampling_task
+        self.sampling_task = None
+        if task and task is not asyncio.current_task() and not task.done():
+            task.cancel()
             try:
-                await self.sampling_task
+                await task
             except asyncio.CancelledError:
                 pass
-        self.sampling_task = None
 
     def _inferred_end_iso(self) -> str:
         """Последняя известная активность сессии — без «now», иначе средние ломаются."""

@@ -253,4 +253,7 @@ alembic.ini
 /storage/logs/2026-09-03.txt
 /.junie/
 /docs/plans/
+!/docs/plans/
+!/docs/plans/DEPLOYMENT_READINESS.md
 /storage/logs/
+/storage/duels/

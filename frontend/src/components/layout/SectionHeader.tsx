@@ -12,6 +12,8 @@ export function SectionHeader({
   noUppercase = false,
   plainTitle = false,
   titleAdornment,
+  titleAction,
+  activeFilters,
   children,
 }: {
   title: string
@@ -29,17 +31,20 @@ export function SectionHeader({
   plainTitle?: boolean
   /** Иконка/картинка рядом с заголовком. */
   titleAdornment?: ReactNode
+  titleAction?: ReactNode
+  /** Активные фильтры, отображаемые под поиском и меню фильтров в правой части панели. */
+  activeFilters?: ReactNode
   children?: ReactNode
 }) {
   return (
-    <div className="border-b bg-white/[0.03] px-6 py-4 [border-color:color-mix(in_srgb,var(--accent)_20%,transparent)]">
-      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+    <div className="border-b bg-white/[0.03] px-3 py-3 sm:px-6 sm:py-4 [border-color:color-mix(in_srgb,var(--accent)_20%,transparent)]">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:gap-x-4 sm:gap-y-3">
         <div className="flex min-w-0 items-center gap-3">
           {titleAdornment}
           <div className="min-w-0">
             <h1
               className={cn(
-                'text-lg tracking-wide text-[var(--text)]',
+                'text-base tracking-wide text-[var(--text)] sm:text-lg',
                 plainTitle ? 'font-sans' : 'font-social uppercase',
                 noUppercase && 'normal-case',
               )}
@@ -50,6 +55,7 @@ export function SectionHeader({
               <p className="mt-0.5 text-xs text-[var(--text-muted)]">{subtitle}</p>
             ) : null}
           </div>
+          {titleAction}
         </div>
         {action ? (
           <div className="ml-0 flex min-w-0 flex-wrap items-start gap-x-4 gap-y-2 sm:ml-6">
@@ -71,8 +77,11 @@ export function SectionHeader({
             {hint ? <p className="text-xs text-[var(--text)]">{hint}</p> : null}
           </div>
         )}
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-          {children}
+        <div className="ml-auto flex min-w-0 max-w-full flex-1 flex-col items-end gap-2">
+          <div className="flex w-full min-w-0 shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            {children}
+          </div>
+          {activeFilters ? <div className="w-full min-w-0">{activeFilters}</div> : null}
         </div>
       </div>
     </div>
