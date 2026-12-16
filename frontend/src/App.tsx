@@ -33,6 +33,14 @@ export default function App() {
         <Route path="bot/commands/:commandName" element={<BotCommandDetailPage />} />
         <Route path="bot/commands" element={<BotPage section="commands" />} />
         <Route
+          path="bot/logs"
+          element={
+            <ProtectedRoute>
+              <BotPage section="logs" />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="bot/vip"
           element={
             <ProtectedRoute requireAdmin>

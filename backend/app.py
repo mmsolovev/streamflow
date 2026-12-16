@@ -21,6 +21,7 @@ from backend.routers import (
     admin,
     auth,
     bot_commands,
+    chat_logs,
     games,
     health,
     hltb,
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
     app.include_router(releases.router, prefix=prefix)
     app.include_router(recommendations.router, prefix=prefix)
     app.include_router(bot_commands.router, prefix=prefix)
+    app.include_router(chat_logs.router, prefix=prefix)
     app.include_router(meta.router, prefix=prefix)
     app.include_router(auth.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)

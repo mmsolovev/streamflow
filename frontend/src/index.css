@@ -200,6 +200,12 @@
   --accent: #a970ff;
 }
 
+  [data-section='logs'] {
+    --section-bg: #171f21;
+    --card-bg: #233033;
+    --accent: #35c8b3;
+  }
+
 /* Раздел «Telegram» — своя палитра (синий Telegram). */
 [data-section='telegram'] {
   --section-bg: #171d21;

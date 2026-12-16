@@ -10,9 +10,11 @@ export function SectionPanel() {
   const location = useLocation()
   const isBot = location.pathname.startsWith('/bot')
   const isMedia = location.pathname.startsWith('/media')
-  const { isAdmin } = useAuth()
+  const { isAdmin, isAuthenticated } = useAuth()
   const tabs = (isBot ? BOT_TABS : isMedia ? MEDIA_TABS : STATS_TABS).filter(
-    (tab) => !['vip', 'seventv'].includes(tab.key) || isAdmin,
+    (tab) =>
+      (!['vip', 'seventv'].includes(tab.key) || isAdmin) &&
+      (tab.key !== 'logs' || isAuthenticated),
   )
 
   return (

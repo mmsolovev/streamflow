@@ -100,7 +100,7 @@ export const TELEGRAM_TABS: TelegramTabDef[] = [
 ]
 
 /** Разделы вкладки «Бот» (левая панель). */
-export type BotSection = 'commands' | 'vip' | 'seventv'
+export type BotSection = 'commands' | 'logs' | 'vip' | 'seventv'
 
 export interface BotTab {
   key: BotSection
@@ -111,6 +111,7 @@ export interface BotTab {
 
 export const BOT_TABS: BotTab[] = [
   { key: 'commands', label: 'Команды', to: '/bot/commands' },
+  { key: 'logs', label: 'Логи', to: '/bot/logs' },
   { key: 'vip', label: 'VIP', to: '/bot/vip' },
   { key: 'seventv', label: '7TV', to: '/bot/7tv' },
 ]

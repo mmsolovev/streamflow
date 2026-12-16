@@ -4,10 +4,12 @@ import type { BotSection } from '@/config/nav'
 import { BotCommandsView } from '@/features/bot/BotCommandsView'
 import { VipView } from '@/features/bot/VipView'
 import { SevenTvView } from '@/features/bot/SevenTvView'
+import { LogsView } from '@/features/bot/LogsView'
 import type { ReactNode } from 'react'
 
 const VIEWS: Record<BotSection, () => ReactNode> = {
   commands: BotCommandsView,
+  logs: LogsView,
   vip: VipView,
   seventv: SevenTvView,
 }
