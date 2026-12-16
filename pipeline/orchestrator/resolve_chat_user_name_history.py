@@ -84,6 +84,7 @@ class ResolveStats:
     cache_hits: int = 0
     ttv_requests: int = 0
     ttv_no_history: int = 0
+    ttv_bad_requests: int = 0
     ttv_failures: int = 0
     histories_with_aliases: int = 0
     alias_date_matches: int = 0
@@ -255,6 +256,23 @@ async def fetch_name_history(
                     }
                     save_cache(cache_path, cache)
                     return [], True
+                if response.status == 400:
+                    # A malformed/unsupported login is not a transient outage.
+                    # Cache it as an empty history so --auto can advance its
+                    # cursor instead of retrying the same batch forever.
+                    stats.ttv_bad_requests += 1
+                    log.warning(
+                        "ttv.tools returned HTTP 400 for current login=%s; "
+                        "caching empty history",
+                        login,
+                    )
+                    cache[login.casefold()] = {
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+                        "status": "bad_request",
+                        "data": [],
+                    }
+                    save_cache(cache_path, cache)
+                    return [], False
                 if response.status != 200:
                     stats.ttv_failures += 1
                     log.warning(
@@ -619,7 +637,8 @@ def build_parser() -> argparse.ArgumentParser:
 def log_stats(prefix: str, stats: ResolveStats) -> None:
     log.info(
         "%s: current_users=%d processed_users=%d legacy_identities=%d "
-        "ttv_requests=%d cache_hits=%d ttv_no_history=%d ttv_failures=%d "
+        "ttv_requests=%d cache_hits=%d ttv_no_history=%d ttv_bad_requests=%d "
+        "ttv_failures=%d "
         "histories_with_aliases=%d alias_date_matches=%d no_date_overlap=%d "
         "ambiguous_conflicts=%d dry_run_merges=%d merged=%d complete=%s",
         prefix,
@@ -629,6 +648,7 @@ def log_stats(prefix: str, stats: ResolveStats) -> None:
         stats.ttv_requests,
         stats.cache_hits,
         stats.ttv_no_history,
+        stats.ttv_bad_requests,
         stats.ttv_failures,
         stats.histories_with_aliases,
         stats.alias_date_matches,

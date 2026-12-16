@@ -11,9 +11,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from database.models import Game, Stream, StreamGame
+from database.models import Game, Stream, StreamGame, StreamTitle
 from pipeline.ingest.twitchtracker_parser import TwitchTrackerStreamRow
-from pipeline.load.load_participants import sync_stream_participants_from_title
+from pipeline.load.load_participants import sync_stream_participants_from_titles
 from pipeline.load.load_stream_games import sync_stream_games, sync_stream_tags
 from utils.time_utils import tracker_to_utc
 
@@ -48,6 +48,11 @@ async def sync_streams(
         for stream in all_streams
         if stream.started_at
     }
+    title_rows = await session.execute(select(StreamTitle.stream_id, StreamTitle.title))
+    titles_by_stream: dict[int, list[str]] = {}
+    for stream_id, title in title_rows.all():
+        if title:
+            titles_by_stream.setdefault(int(stream_id), []).append(str(title))
 
     desired_external_ids: set[str] = set()
     stats = SyncStats()
@@ -113,7 +118,11 @@ async def sync_streams(
             changed = True
 
         if sync_participants_from_title:
-            if await sync_stream_participants_from_title(session, stream, data.title):
+            if await sync_stream_participants_from_titles(
+                session,
+                stream,
+                [stream.title, data.title, *titles_by_stream.get(int(stream.id), [])],
+            ):
                 changed = True
 
         await sync_stream_tags(session, stream)

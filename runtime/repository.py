@@ -930,7 +930,20 @@ async def finalize_session(
         stream_id=int(stream.id),
         games_summary=snapshot.get("games_summary") or [],
     )
+    from pipeline.load.load_participants import sync_stream_participants_from_titles
     from pipeline.load.load_stream_games import sync_stream_tags
+
+    await sync_stream_participants_from_titles(
+        db,
+        stream,
+        [
+            stream.title,
+            *[
+                item.get("title")
+                for item in (snapshot.get("title_history") or [])
+            ],
+        ],
+    )
 
     await sync_stream_tags(db, stream)
     await mark_session_finalized(db, session, ended_at=ended, reason=reason)

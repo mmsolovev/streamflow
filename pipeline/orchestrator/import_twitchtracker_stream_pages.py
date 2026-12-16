@@ -51,6 +51,8 @@ from pipeline.ingest.twitchtracker_parser import (
     StreamPageData,
     parse_stream_page_html,
 )
+from pipeline.load.load_participants import sync_stream_participants_from_titles
+from pipeline.load.load_stream_games import sync_stream_tags
 from services import stats_aggregation_service, stats_history
 from utils.time_utils import tracker_to_utc, utc_to_tracker
 
@@ -1054,6 +1056,17 @@ async def run(
             report,
             authoritative=authoritative,
         )
+        await session.flush()
+        for plan in plans:
+            title_result = await session.execute(
+                select(StreamTitle.title)
+                .where(StreamTitle.stream_id == int(plan.stream.id))
+                .order_by(StreamTitle.started_at)
+            )
+            titles = [plan.stream.title]
+            titles.extend(row[0] for row in title_result.all())
+            await sync_stream_participants_from_titles(session, plan.stream, titles)
+            await sync_stream_tags(session, plan.stream)
         await session.commit()
         print("Import committed:")
         print(f"  History change rows: {history_changes}")

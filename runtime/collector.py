@@ -14,8 +14,11 @@ from datetime import datetime, timezone
 
 import config.settings as settings
 from database.db import AsyncSessionLocal
+from database.models import Stream
 from runtime import repository, sampler
 from runtime.utils import now_iso, parse_iso
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 from utils.logger import get_logger
 
 
@@ -122,6 +125,7 @@ class RuntimeStreamCollector:
                 for finalized in recovered_finalized:
                     await self._notify_finalize_listeners(finalized)
                 self.active_session = snapshot
+                await self._sync_runtime_participants_from_titles()
                 self.logger.info(
                     "Recovered active session %s for live stream %s",
                     current.id,
@@ -340,6 +344,56 @@ class RuntimeStreamCollector:
             snapshot.get("session_id"),
             source,
         )
+        await self._sync_runtime_participants_from_titles()
+
+    async def _sync_runtime_participants_from_titles(self) -> None:
+        """Persist participants found in every title seen during this stream."""
+        active = self.active_session
+        if not active or active.get("stream_db_id") is None:
+            return
+
+        titles: list[str | None] = [
+            active.get("title"),
+            active.get("title_start"),
+            active.get("title_current"),
+        ]
+        titles.extend(
+            item.get("title")
+            for item in (active.get("title_history") or [])
+            if isinstance(item, dict)
+        )
+
+        try:
+            async with AsyncSessionLocal() as db:
+                result = await db.execute(
+                    select(Stream)
+                    .options(selectinload(Stream.titles))
+                    .where(Stream.id == int(active["stream_db_id"]))
+                )
+                stream = result.scalar_one_or_none()
+                if stream is None:
+                    return
+
+                titles.extend(title.title for title in stream.titles)
+
+                from pipeline.load.load_participants import (
+                    sync_stream_participants_from_titles,
+                )
+                from pipeline.load.load_stream_games import sync_stream_tags
+
+                changed = await sync_stream_participants_from_titles(db, stream, titles)
+                await sync_stream_tags(db, stream)
+                await db.commit()
+                if changed:
+                    self.logger.info(
+                        "Stream participants synchronized from title history: stream_db_id=%s",
+                        stream.id,
+                    )
+        except Exception:
+            self.logger.exception(
+                "Failed to synchronize stream participants from title history: stream_db_id=%s",
+                active.get("stream_db_id"),
+            )
 
     # ------------------------------------------------------------------
     # Channel update / follow
@@ -356,6 +410,7 @@ class RuntimeStreamCollector:
         stream_db_id = self.active_session.get("stream_db_id")
         if stream_db_id is None:
             return
+        title_history_count_before = len(self.active_session.get("title_history") or [])
 
         async with AsyncSessionLocal() as db:
             session = await repository.get_session_by_stream(db, int(stream_db_id))
@@ -377,12 +432,18 @@ class RuntimeStreamCollector:
             )
             await db.commit()
 
+        title_history_updated_by_sample = (
+            len(self.active_session.get("title_history") or [])
+            > title_history_count_before
+        )
         category_changed = self._apply_channel_update(
             title=data.title,
             category_name=data.category_name,
             category_id=category_id,
             changed_at=sampled_at,
         )
+        if not title_history_updated_by_sample:
+            await self._sync_runtime_participants_from_titles()
         if category_changed:
             await self._sync_runtime_category(
                 category_name=data.category_name,
@@ -453,9 +514,18 @@ class RuntimeStreamCollector:
             if not session.get("title"):
                 session["title"] = title
                 session["title_start"] = title
-            if session.get("title_current") != title:
+            title_history = session.setdefault("title_history", [])
+            last_history_title = (
+                title_history[-1].get("title")
+                if title_history and isinstance(title_history[-1], dict)
+                else None
+            )
+            if (
+                session.get("title_current") != title
+                or last_history_title != title
+            ):
                 session["title_current"] = title
-                session["title_history"].append(
+                title_history.append(
                     {
                         "title": title,
                         "changed_at": _iso(changed_at),
@@ -694,6 +764,9 @@ class RuntimeStreamCollector:
         elif not allow_offline_followers:
             self.logger.info("Live stream snapshot unavailable for %s", reason)
 
+        previous_title = self.active_session.get("title_current")
+        title_changed = bool(title and previous_title != title)
+
         followers: int | None = None
         if (
             self.followers_sampling_enabled
@@ -742,6 +815,15 @@ class RuntimeStreamCollector:
             ) + 1
             if title:
                 self.active_session["title_current"] = title
+                if title_changed:
+                    self.active_session.setdefault("title_history", []).append(
+                        {
+                            "title": title,
+                            "changed_at": _iso(sampled_at),
+                            "source": reason,
+                        }
+                    )
+                    await self._sync_runtime_participants_from_titles()
             if category_name:
                 self.active_session["category_name"] = category_name
                 self.active_session["category_id"] = category_id
