@@ -76,7 +76,7 @@ async def sync_game_stats(
         created = False
 
         if game_stats is None:
-            game_stats = GameStats(game_id=game.id)
+            game_stats = GameStats(game_id=game.id, synced_at=now)
             session.add(game_stats)
             await session.flush()
             created = True

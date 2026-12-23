@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from database.models import Game, Stream, StreamGame, StreamTitle
+from database.models import Game, Stream, StreamTitle
 from pipeline.ingest.twitchtracker_parser import TwitchTrackerStreamRow
 from pipeline.load.load_participants import sync_stream_participants_from_titles
 from pipeline.load.load_stream_games import sync_stream_games, sync_stream_tags
@@ -34,7 +34,7 @@ async def sync_streams(
     prune_missing: bool = False,
     sync_participants_from_title: bool = False,
 ) -> SyncStats:
-    result = await session.execute(select(Stream))
+    result = await session.execute(select(Stream).options(selectinload(Stream.stream_games)))
     all_streams = result.scalars().all()
 
     existing_by_external_id: dict[str, Stream] = {
@@ -72,7 +72,7 @@ async def sync_streams(
         created = False
 
         if stream is None:
-            stream = Stream(external_id=external_id, started_at=started_at_utc)
+            stream = Stream(external_id=external_id, started_at=started_at_utc, stream_games=[])
             session.add(stream)
             await session.flush()
             created = True
@@ -138,8 +138,6 @@ async def sync_streams(
         deleted = 0
         for stream in all_streams:
             if stream.external_id and stream.external_id not in desired_external_ids:
-                for sg in list(stream.stream_games):
-                    await session.delete(sg)
                 await session.delete(stream)
                 deleted += 1
 

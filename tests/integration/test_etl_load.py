@@ -1,0 +1,224 @@
+from contextlib import nullcontext
+from dataclasses import replace
+from datetime import datetime
+
+import pytest
+from sqlalchemy import select
+
+from database.models import (
+    Game, GameAlias, GameMediaAsset, GameMetadataIGDB, GameMetadataTwitchTracker,
+    GameStats, Stream, StreamGame, Tag, game_tags,
+)
+from pipeline.ingest.twitchtracker_parser import (
+    StreamPageData, TitleChange, StreamGameEntry, TwitchTrackerGameRow, TwitchTrackerStreamRow,
+)
+from pipeline.load import load_stream_page as pages
+from pipeline.load import load_game_meta as meta, load_game_stats as stats, load_games as games
+from pipeline.load import load_recommendations as rec, load_streams as streams
+from services import recommendations_service
+from utils.time_utils import tracker_to_utc
+
+
+async def test_recommendation_lifecycle(pg_session):
+    db = pg_session
+    game = await rec.create_game(db, "Hades")
+    assert await rec.find_game_by_query(db, " HADES ") is game
+    normalized = rec.normalize_recommendation_name("Hades")
+    assert await rec.find_game_by_normalized_name(db, normalized) is game
+    assert await rec.find_existing_game(db, query="unknown", metadata_title="Hades") is game
+    assert await rec.find_existing_game(db, query="Hades") is game
+    assert await rec.find_existing_game(db, query="unknown") is None
+    assert await rec.add_recommendation(db, game, "Alice", note="first")
+    assert not await rec.add_recommendation(db, game, "alice", note="changed")
+    assert await rec.add_recommendation(db, game, "bob")
+    await db.commit()
+    first = await rec.find_user_recommendation(db, game.id, "alice")
+    assert first["recommendation_note"] == "first"
+    await rec.remove_recommendation(db, first["user_id"], game.id)
+    assert await rec.load_user_recommendations(db, "alice") == []
+    assert [r["game_id"] for r in await rec.load_user_recommendations(db, "bob")] == [game.id]
+    assert await rec.existing_recommendation_titles(db) == {"Hades"}
+
+
+@pytest.mark.parametrize("note", [None, "personal"])
+async def test_interest_preserves_manual_note(pg_session, note):
+    game = await rec.create_game(pg_session, "Portal")
+    await rec.add_recommendation(pg_session, game, "viewer", note=note)
+    args = dict(user_login="viewer", note="auto")
+    for enabled in (True, False):
+        changed = await rec.set_release_interest_recommendation(
+            pg_session, game.id, interested=enabled, **args,
+        )
+        assert changed == (note is None)
+    row = await rec.find_user_recommendation(pg_session, game.id, "viewer")
+    if note:
+        assert row["recommendation_note"] == note
+    else:
+        assert row is None
+
+
+async def test_expiry_only_removes_stale_twitch_votes(pg_session, monkeypatch):
+    db = pg_session
+    monkeypatch.setattr(recommendations_service, "AsyncSessionLocal", lambda: nullcontext(db))
+    old = await rec.create_game_with_igdb(db, name="Old", release_date=datetime(2010, 1, 1))
+    future = await rec.create_game_with_igdb(db, name="Future", release_date=datetime(2099, 1, 1))
+    for game in (old, future):
+        await rec.add_upcoming_release_note(db, game.id)
+    await rec.add_recommendation(db, old, "viewer")
+    assert await recommendations_service.refresh_recommendation_lifecycle() == 1
+    assert await recommendations_service.refresh_recommendation_lifecycle() == 0
+    assert await rec.find_user_recommendation(db, old.id, "viewer")
+    assert await rec.find_user_recommendation(db, future.id, rec.UPCOMING_RELEASE_LOGIN)
+    assert not await rec.find_user_recommendation(db, old.id, rec.UPCOMING_RELEASE_LOGIN)
+    assert await rec.existing_recommendation_titles(db) == {"Old", "Future"}
+
+
+async def test_release_flags(pg_session):
+    db = pg_session
+    game = await rec.create_game_with_igdb(db, name="Next", release_date=datetime(2099, 1, 1),
+                                           igdb_score=89.44, description_en="Description",
+                                           raw_payload='{"genres":[]}', cover_url="https://example.org/cover.jpg")
+    for _ in range(2):
+        await rec.add_upcoming_release_note(db, game.id)
+    assert len(await rec.load_user_recommendations(db, rec.UPCOMING_RELEASE_LOGIN)) == 1
+    assert await rec.get_upcoming_games(db) == [game]
+    assert game.igdb_metadata.igdb_score == 89.4
+    args = dict(user_login="host", note="auto")
+    assert await rec.set_release_interest_recommendation(db, game.id, interested=True, **args)
+    assert not await rec.set_release_interest_recommendation(db, game.id, interested=True, **args)
+    assert not await rec.set_release_interest_recommendation(db, game.id, interested=False,
+                                                           user_login="absent", note="auto")
+    for flag, changed in [(True, True), (True, False), (False, True)]:
+        assert await rec.set_streamer_interested(db, game.id, "host", flag) == changed
+    assert await rec.iter_games_missing_descriptions(db, limit=1) == [game]
+    for setter in (rec.set_game_short_description, rec.set_game_translated_description):
+        assert not await setter(db, game, " ")
+        assert await setter(db, game, " Text ")
+        assert not await setter(db, game, "Text")
+    assert await rec.iter_games_missing_descriptions(db) == []
+    game.igdb_metadata.release_date = datetime(2020, 1, 1)
+    assert await rec.update_release_dates(db, [game]) == 1
+    assert await rec.get_upcoming_games(db) == []
+    assert await rec.update_release_dates(db, []) == 0
+
+
+async def test_metadata_enrichment(pg_session):
+    db = pg_session
+    game = await rec.create_game(db, "Inside")
+    assert not await meta.apply_igdb_patch(db, game_id=game.id, patch={})
+    assert not await meta.apply_hltb_patch(db, game_id=game.id, patch={})
+    for expected in [True, False]:
+        assert await meta.apply_hltb_patch(db, game_id=game.id, patch={"hltb_main_story": 3.5}) == expected
+    candidates = await meta.select_igdb_enrichment_candidates(db, only_game_id=game.id, limit=1)
+    assert candidates[0].has_hltb and not candidates[0].has_igdb
+    patch = dict(raw_payload='{"id":77}', description_en="Story", release_date=datetime(2020, 1, 1),
+                 steam_url="https://example.org/game")
+    for expected in [True, False]:
+        assert await meta.apply_igdb_patch(db, game_id=game.id, igdb_id="77", patch=patch) == expected
+    assert await meta.select_igdb_enrichment_candidates(db) == []
+    assert (await db.get(GameMetadataIGDB, game.id)).raw_payload == {"id": 77}
+    for url in ["https://example.org/image.jpg", None]:
+        await meta.apply_igdb_patch(db, game_id=game.id, patch={"cover_url": url})
+        assert bool(await db.scalar(select(GameMediaAsset.id))) == bool(url)
+    tag = Tag(name="Unique genre", tag_type="genre")
+    db.add(tag)
+    payload = {"genres": [None, {}, {"name": tag.name}], "platforms": [{"name": "unknown"}]}
+    for _ in range(2):
+        await meta.link_igdb_genres_and_platforms(db, game_id=game.id, payload=payload)
+    assert (await db.scalars(select(game_tags.c.tag_id))).all() == [tag.id]
+
+
+async def test_game_alias_priority_and_slug(pg_session):
+    db = pg_session
+    game = await games.get_or_create_game(db, {}, "My Game")
+    assert await games.make_unique_slug(db, "My Game") == "my-game-2"
+    assert await games.get_or_create_game(db, {}, "MY GAME", source="twitch") is game
+    await games.adopt_game_name(db, game, "my game", source="igdb")
+    await games.adopt_game_name(db, game, "Another", source="twitch")
+    assert game.name == "MY GAME"
+    assert await db.scalar(select(GameAlias.alias)) == game.name
+    assert await rec.find_game_with_igdb(db, "my game") is game
+
+
+async def test_tracker_stream_import_is_repeatable(pg_session):
+    db = pg_session
+    row = TwitchTrackerStreamRow(date=datetime(2026, 1, 1, 20), duration_hours=1.5, avg_viewers=10,
+                                 max_viewers=20, followers=3, views=120, title="IRL",
+                                 games=["Inside", "Inside", "Just Chatting"])
+    assert (await streams.sync_streams(db, [row], {})).added == 1
+    assert (await streams.sync_streams(db, [row], {})).unchanged == 1
+    await db.commit()
+    db.expunge_all()
+    assert (await streams.sync_streams(db, [row], {})).unchanged == 1
+    stream = (await db.scalars(select(Stream))).one()
+    assert stream.started_at == tracker_to_utc(row.date)
+    assert stream.duration_minutes == 90
+    changed = replace(row, title="Changed @guest", games=["Just Chatting", "New"])
+    assert (await streams.sync_streams(db, [changed], {}, sync_participants_from_title=True)).updated == 1
+    names = select(Game.name).join(StreamGame).order_by(StreamGame.position)
+    assert (await db.scalars(names)).all() == changed.games
+    reversed_row = replace(changed, games=list(reversed(changed.games)))
+    assert (await streams.sync_streams(db, [reversed_row], {})).updated == 1
+    assert (await db.scalars(names)).all() == reversed_row.games
+    await db.commit()
+    db.expunge_all()
+    assert (await streams.sync_streams(db, [], {})).deleted == 0
+    assert (await streams.sync_streams(db, [], {}, prune_missing=True)).deleted == 1
+    assert await db.scalar(select(Stream.id)) is None
+
+
+async def test_tracker_stats_separate_source_from_aggregates(pg_session):
+    db = pg_session
+    row = TwitchTrackerGameRow(name="Inside", rank=1, hours_streamed=2.5, avg_viewers=10,
+                               max_viewers=20, followers_per_hour=4.0, last_stream=datetime(2026, 1, 1))
+    cache = {}
+    assert (await stats.sync_game_stats(db, [row], cache)).added == 1
+    await db.commit()
+    assert (await stats.sync_game_stats(db, [row], cache)).unchanged == 1
+    game_id = cache[row.name].id
+    aggregate = await db.get(GameStats, game_id)
+    aggregate.duration_minutes = 100
+    assert (await stats.sync_game_stats(db, [replace(row, hours_streamed=3)], cache)).updated == 1
+    assert (await db.get(GameMetadataTwitchTracker, game_id)).hours_streamed == 3
+    assert aggregate.duration_minutes == 100
+    assert (await stats.sync_game_stats(db, [], {}, prune_missing=True)).deleted == 1
+    assert await db.get(Game, game_id) is not None
+
+
+async def test_stream_page_repeat_import(pg_session, monkeypatch):
+    db = pg_session
+    monkeypatch.setattr(pages, "_log", lambda _: None)
+    date = datetime(2026, 2, 1, 21)
+    start = tracker_to_utc(date)
+    page = StreamPageData(date, start, None, 30, 20, 40, 1, [TitleChange("21:00", None, "Game")],
+                          [StreamGameEntry("Portal", "42", 20, 40, 30, 1)])
+    for first in (True, False):
+        stream, created = await pages.upsert_stream_from_page(db, page, "1234")
+        assert created == first
+        assert await pages.upsert_stream_titles(db, stream, page) == int(first)
+        changed = await pages.upsert_stream_games_from_page(db, stream, page, {})
+        assert (changed > 0) == first
+        await db.commit()
+        db.expunge_all()
+    assert (await db.scalars(select(StreamGame))).one().duration_minutes == 30
+    stream = await db.scalar(select(Stream))
+    page.games.insert(0, StreamGameEntry("Inside", "77", 30, 50, 10, 2))
+    await pages.upsert_stream_games_from_page(db, stream, page, {})
+    await db.commit()
+    page.games.reverse()
+    await pages.upsert_stream_games_from_page(db, stream, page, {})
+    assert (await db.scalars(select(StreamGame.duration_minutes).order_by(StreamGame.position))).all() == [30, 10]
+
+
+async def test_summary_preserves_repeated_game_segments(pg_session):
+    db = pg_session
+    row = TwitchTrackerStreamRow(datetime(2026, 5, 1), 1.5, 10, 20, 1, 200, "Session", ["A", "B"])
+    await streams.sync_streams(db, [row], {})
+    first = await db.scalar(select(StreamGame).where(StreamGame.position == 0))
+    db.add(StreamGame(stream_id=first.stream_id, game_id=first.game_id, position=2, duration_minutes=15))
+    await db.commit()
+    db.expunge_all()
+    assert (await streams.sync_streams(db, [row], {})).unchanged == 1
+    assert (await db.scalars(select(StreamGame.duration_minutes).order_by(StreamGame.position))).all() == [
+        None, None, 15,
+    ]

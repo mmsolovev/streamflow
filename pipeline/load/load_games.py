@@ -26,7 +26,6 @@ SOURCE_RANK = {
     "twitchtracker": 3,
     "stream": 3,
     "igdb": 2,
-    "twitch": 2,
     "manual": 1,
 }
 

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from database.models import Game, Stream, StreamGame, StreamTitle
 from pipeline.ingest.twitchtracker_parser import StreamPageData
 from pipeline.load.load_games import get_or_create_game
+from pipeline.load.load_stream_games import reserve_positions
 from services import stats_history
 from utils.time_utils import tracker_to_utc
 
@@ -178,6 +179,7 @@ async def upsert_stream_titles(
             created_at=datetime.utcnow(),
         )
         session.add(st)
+        existing_titles.add(key)
         added += 1
         _log(f"  + Title: {tc.title[:60]} @ {title_time} (initial={is_initial})")
 
@@ -210,24 +212,30 @@ async def upsert_stream_games_from_page(
         return 0
 
     existing_result = await session.execute(
-        select(StreamGame).where(StreamGame.stream_id == stream.id)
+        select(StreamGame).where(StreamGame.stream_id == stream.id).order_by(StreamGame.position)
     )
-    existing_by_game_name = {sg.game.name: sg for sg in existing_result.scalars().all()}
-
-    changed = 0
-    for i, entry in enumerate(page.games):
+    existing = list(existing_result.scalars())
+    remaining = existing.copy()
+    ordered = []
+    for entry in page.games:
         game = await get_or_create_game(session, game_cache, entry.name, source="twitchtracker")
-        sg = existing_by_game_name.get(entry.name)
-
+        sg = next((row for row in remaining if row.game_id == game.id), None)
         if sg is None:
-            sg = StreamGame(stream_id=stream.id, game_id=game.id, position=i)
-            session.add(sg)
-            changed += 1
-            _log(f"  + StreamGame: {entry.name} (id={game.id})")
-        elif sg.position != i:
-            sg.position = i
-            changed += 1
+            sg = StreamGame(stream_id=stream.id, game_id=game.id)
+        else:
+            remaining.remove(sg)
+        ordered.append(sg)
 
+    # Keep rows absent from a partial detail page after the reported entries.
+    rows = ordered + remaining
+    changed = sum(row.position != i for i, row in enumerate(rows))
+    if changed:
+        await reserve_positions(session, existing, len(rows))
+        for i, row in enumerate(rows):
+            row.position = i
+            session.add(row)
+
+    for sg, entry in zip(ordered, page.games, strict=True):
         if sg.avg_viewers != entry.avg_viewers:
             sg.avg_viewers = entry.avg_viewers
             changed += 1
