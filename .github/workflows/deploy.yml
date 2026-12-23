@@ -11,14 +11,19 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14'
       - run: pip install -r requirements.txt
-      - run: pytest tests -q
+      - name: Run Python tests with an isolated PostgreSQL 16 cluster
+        env:
+          TEST_PG_BIN: /usr/lib/postgresql/16/bin
+        run: |
+          test -x "$TEST_PG_BIN/initdb" || (sudo apt-get update && sudo apt-get install -y postgresql-16)
+          python -m pytest tests -q
       - uses: actions/setup-node@v4
         with:
           node-version: 22
