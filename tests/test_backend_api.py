@@ -430,7 +430,9 @@ def test_list_releases(client):
     assert response.json()["items"][0]["name"] == "Upcoming"
 
 
-def test_list_recommendations(client):
+def test_list_recommendations(client, monkeypatch):
+    refresh = AsyncMock(return_value=0)
+    monkeypatch.setattr("services.recommendations_service.refresh_recommendation_lifecycle", refresh)
     items = [{
         "id": 3,
         "title": "Celeste",
@@ -452,6 +454,7 @@ def test_list_recommendations(client):
         AsyncMock(return_value=(items, 1, 1, {"with_score": 0, "votes": 0})),
     ):
         response = client.get(f"{PREFIX}/recommendations")
+    refresh.assert_awaited_once()
     assert response.status_code == 200
     assert response.json()["items"][0]["votes_count"] == 2
 

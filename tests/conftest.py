@@ -1,10 +1,34 @@
 from __future__ import annotations
 
 import importlib
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+
+# Override local credentials before test collection imports config.settings.
+os.environ.update(
+    TELEGRAM_ENABLED="false",
+    TELEGRAM_BOT_TOKEN="",
+    TELEGRAM_CHANNEL_ID="",
+    # Integration fixtures explicitly bind their own disposable PostgreSQL.
+    DATABASE_URL="postgresql+asyncpg://tests:tests@127.0.0.1:1/tests",
+)
+
+
+@pytest.fixture(autouse=True, scope="session")
+def block_telegram_transport():
+    """No real aiogram requests, even if a test explicitly enables the service."""
+    from aiogram.client.session.aiohttp import AiohttpSession
+
+    async def blocked(*args, **kwargs):
+        pytest.fail("Telegram transport is disabled in tests. Inject a fake bot.")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(AiohttpSession, "make_request", blocked)
+        patch.setattr(AiohttpSession, "create_session", blocked)
+        yield
 
 
 @pytest.fixture
