@@ -126,3 +126,22 @@ def test_http_400_is_cached_as_empty_history():
     finally:
         path.unlink(missing_ok=True)
         temporary.unlink(missing_ok=True)
+
+
+def test_cache_save_survives_windows_destination_lock(monkeypatch):
+    import pipeline.orchestrator.resolve_chat_user_name_history as resolver
+    from pathlib import Path
+
+    path = Path("storage/cache/.test_name_history_locked.json")
+
+    def locked_replace(*_args):
+        raise PermissionError(5, "locked")
+
+    monkeypatch.setattr(resolver.os, "replace", locked_replace)
+    monkeypatch.setattr(resolver.time, "sleep", lambda _seconds: None)
+
+    try:
+        resolver.save_cache(path, {"example": {"status": "ok"}})
+        assert not list(path.parent.glob(f".{path.name}.*.tmp"))
+    finally:
+        path.unlink(missing_ok=True)
