@@ -148,6 +148,7 @@ e2e/            Playwright
 | `releases` | `#c8b84a` | `#201f17` | `#2a291f` |
 | `recommendations` | `#5bbdf4` | `#171c22` | `#1f262e` |
 | `movies` | `#ff5500` | `#211a16` | `#2d211b` |
+| `commands` | `#a970ff` | `#18171f` | `#24212e` |
 | `admin` | `#7f8ea3` | `#1a1c21` | `#23262d` |
 | `hltb` | `#bf1313` | `#1c1b1b` | `#292525` |
 | `recordings` | `#b69cff` | `#1d1a27` | `#282433` |

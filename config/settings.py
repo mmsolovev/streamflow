@@ -244,6 +244,8 @@ STREAMS_SHEET_NAME = "СТРИМЫ"
 RELEASES_SHEET_NAME = "РЕЛИЗЫ"
 RECOMMENDATIONS_SHEET_NAME = "СОВЕТЫ"
 BOT_INFO_SHEET_NAME = "БОТ"
+MOVIES_SHEET_NAME = "ФИЛЬМЫ"
+COMMANDS_SHEET_NAME = "КОМАНДЫ"
 
 
 # =====================================================

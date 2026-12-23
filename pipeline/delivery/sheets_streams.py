@@ -9,8 +9,7 @@ from database.models import (
     Stream, StreamGame, User, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
 )
 from config.settings import SPREADSHEET_NAME, STREAMS_SHEET_NAME
-from pipeline.delivery.sheets_utils import build_hyperlink_formula, get_client
-from pipeline.transform.sheets_transform import normalize_row as _normalize_row
+from pipeline.delivery.sheets_utils import build_hyperlink_formula, get_client, replace_table_rows
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -60,14 +59,11 @@ async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
     )
     vod_url = vod_result.scalar_one_or_none()
 
-    duration_str = ""
-    if stream.duration_minutes is not None:
-        hours = stream.duration_minutes / 60
-        duration_str = f"{hours:.1f}".rstrip("0").rstrip(".")
+    duration = round(stream.duration_minutes / 60, 1) if stream.duration_minutes is not None else ""
 
     return [
         _stream_display_date(stream),
-        duration_str,
+        duration,
         stream.title or "",
         games,
         build_hyperlink_formula(vod_url, "Twitch") if vod_url else "",
@@ -87,38 +83,6 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
 
     start_row = 9
     end_row = start_row + row_count - 1
-
-    requests = [
-        {
-            "unmergeCells": {
-                "range": {
-                    "sheetId": sheet.id,
-                    "startRowIndex": start_row - 1,
-                    "endRowIndex": end_row,
-                    "startColumnIndex": 5,
-                    "endColumnIndex": 10,
-                }
-            }
-        }
-    ]
-
-    for row in range(start_row, end_row + 1):
-        requests.append(
-            {
-                "mergeCells": {
-                    "range": {
-                        "sheetId": sheet.id,
-                        "startRowIndex": row - 1,
-                        "endRowIndex": row,
-                        "startColumnIndex": 5,
-                        "endColumnIndex": 10,
-                    },
-                    "mergeType": "MERGE_ALL",
-                }
-            }
-        )
-
-    sheet.spreadsheet.batch_update({"requests": requests})
 
     sheet.format(
         f"A{start_row}:L{end_row}",
@@ -147,8 +111,6 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
         },
     )
 
-    sheet.format(f"F{start_row}:J{end_row}", {"horizontalAlignment": "LEFT"})
-
     sheet.format(
         f"K{start_row}:K{end_row}",
         {
@@ -161,8 +123,9 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
     )
 
     sheet.format(
-        f"E{start_row}:E{end_row}",
+        f"E{start_row}:J{end_row}",
         {
+            "hyperlinkDisplayType": "LINKED",
             "textFormat": {
                 "fontFamily": "Orbitron",
                 "fontSize": 14,
@@ -173,18 +136,6 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
             "verticalAlignment": "MIDDLE",
         },
     )
-
-
-def _stream_comparable_row(row):
-    normalized_row = _normalize_row(row, 12)
-    return [str(value) for value in normalized_row]
-
-
-def _build_stream_comparable_row(row: list, manual_columns=None) -> list[str]:
-    comparable = [str(value) for value in row]
-    if manual_columns is not None:
-        comparable[5:11] = [str(value) for value in manual_columns]
-    return comparable
 
 
 async def sync_streams() -> None:
@@ -200,62 +151,26 @@ async def sync_streams() -> None:
         streams = result.scalars().unique().all()
         rows = [await _build_stream_row(session, stream) for stream in streams]
 
-    sheet.batch_clear(["A9:L1000"])
-    if rows:
-        sheet.update("A9", rows, value_input_option="USER_ENTERED")
-    _format_streams_sheet(sheet, len(rows))
+    recording_header = {
+        "sheetId": sheet.id, "startRowIndex": 7, "endRowIndex": 8,
+        "startColumnIndex": 4, "endColumnIndex": 10,
+    }
+    replace_table_rows(
+        sheet, rows, width=12, formula_columns=(4,), hyperlink_columns=(4,),
+        merge_columns=(4, 10), format_rows=_format_streams_sheet,
+        layout=(
+            {"unmergeCells": {"range": recording_header}},
+            {"updateCells": {
+                "range": dict(recording_header, startColumnIndex=5),
+                "fields": "userEnteredValue,textFormatRuns",
+            }},
+            {"mergeCells": {"range": recording_header, "mergeType": "MERGE_ALL"}},
+        ),
+    )
 
     print(f"Streams synced: {len(rows)}")
 
 
-async def sync_streams_safe() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(STREAMS_SHEET_NAME)
-
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Stream)
-            .options(selectinload(Stream.stream_games).selectinload(StreamGame.game))
-            .order_by(Stream.started_at.desc())
-        )
-        streams = result.scalars().unique().all()
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
-
-    existing = {}
-    for row in data_rows:
-        normalized_row = _normalize_row(row, 12)
-        key = (normalized_row[0], normalized_row[2])
-        if key[0] and key[1]:
-            existing[key] = normalized_row
-
-    final_rows = []
-    comparable_final_rows = []
-
-    async with AsyncSessionLocal() as session:
-        for stream in streams:
-            row = await _build_stream_row(session, stream)
-            row_key = (_stream_display_date(stream), stream.title)
-            if row_key in existing:
-                old_row = existing[row_key]
-                row[5:11] = old_row[5:11]
-                comp_row = _build_stream_comparable_row(row, manual_columns=old_row[5:11])
-            else:
-                comp_row = _build_stream_comparable_row(row)
-            final_rows.append(row)
-            comparable_final_rows.append(comp_row)
-
-    current_rows = [_stream_comparable_row(row) for row in data_rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:L1000"])
-        if final_rows:
-            _format_streams_sheet(sheet, len(final_rows))
-            sheet.update("A9", final_rows, value_input_option="USER_ENTERED")
-        print(f"Reordered and synced {len(final_rows)} streams")
-    else:
-        print("Streams already in sync")
-
+sync_streams_safe = sync_streams
 
 __all__ = ["sync_streams", "sync_streams_safe"]

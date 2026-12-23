@@ -78,10 +78,13 @@ EventSub, runtime-метрики, логи чата и Telegram-анонсы. О
 - Сервис: `services/sheets_service.py`, `pipeline/delivery/*`.
 - Авторизация — service account `config/credentials.json`; шаблон
   `config/credentials.example.json`.
-- Таблица: `GAMES_SHEET_URL`; листы `ИГРЫ`, `СТРИМЫ`, `РЕЛИЗЫ`, `СОВЕТЫ`, `БОТ`.
-- `sync_sheets.py` пишет из PostgreSQL. Листы — только витрина: флаги
-  «Понравилось», «Пройдено» и «Интересует» берутся из `streamer_games` и
-  никогда не считываются из таблицы. Меняются они только через backend.
+- Резервная витрина «Tabula Streams»: `ИГРЫ`, `СТРИМЫ`, `РЕЛИЗЫ`,
+  `СОВЕТЫ`, `ФИЛЬМЫ`, `КОМАНДЫ`.
+- `python -m pipeline.orchestrator.sync_sheets` публикует данные PostgreSQL.
+  Строки каждого листа заменяются целиком, в том числе после удаления записей
+  из БД. Ручные изменения в области выгрузки будут перезаписаны.
+- «Стримы» используют доступные записи из БД.
+  «Команды» включают только активные и видимые команды, доступные гостю сайта.
 - Колонки с флагами закрыты protected range в Sheets: кликнуть и изменить их
   нельзя (кроме владельца таблицы, который может снять защиту).
 
@@ -196,7 +199,7 @@ EventSub, runtime-метрики, логи чата и Telegram-анонсы. О
 | `import_igdb_releases.py` | IGDB → PostgreSQL (релизы) |
 | `update_upcoming_release_dates.py` | обновление дат ожидаемых релизов |
 | `sync_sheets.py` | PostgreSQL → Google Sheets |
-| `sync_vods.py` | сверка `stream_recordings` с архивом Twitch (истёкшие скрываются/удаляются); также запускается в bot worker и перед sync листа «Стримы» |
+| `sync_vods.py` | сверка `stream_recordings` с архивом Twitch (истёкшие скрываются/удаляются); также запускается в bot worker |
 | `normalize_time.py` | нормализация времени TwitchTracker в UTC (`--apply`) |
 | `sync_wishlist.py` | синхронизация вишлиста |
 | `enrich_descriptions_with_gpt.py` | PostgreSQL → LLM → PostgreSQL |

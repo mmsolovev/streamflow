@@ -23,13 +23,11 @@ from pipeline.delivery.sheets_utils import (
     build_hyperlink_formula,
     build_recommenders_text,
     build_tags_text,
-    comparable_row,
     get_client,
     get_or_create_worksheet as _get_or_create_worksheet,
     protect_columns,
+    replace_table_rows,
 )
-from pipeline.transform.sheets_transform import normalize_row as _normalize_row
-from services.recommendations_service import refresh_recommendation_lifecycle
 from sqlalchemy import select, func
 
 
@@ -51,55 +49,22 @@ def _format_releases_sheet(sheet, row_count):
     start_row = 9
     end_row = start_row + row_count - 1
 
-    requests = [
-        {
-            "unmergeCells": {
-                "range": {
-                    "sheetId": sheet.id,
-                    "startRowIndex": start_row - 1,
-                    "endRowIndex": end_row,
-                    "startColumnIndex": 6,
-                    "endColumnIndex": 10,
-                }
-            }
-        }
-    ]
-
-    for row in range(start_row, end_row + 1):
-        requests.append(
-            {
-                "mergeCells": {
-                    "range": {
-                        "sheetId": sheet.id,
-                        "startRowIndex": row - 1,
-                        "endRowIndex": row,
-                        "startColumnIndex": 6,
-                        "endColumnIndex": 10,
-                    },
-                    "mergeType": "MERGE_ALL",
-                }
-            }
-        )
-        requests.append(
-            {
-                "setDataValidation": {
-                    "range": {
-                        "sheetId": sheet.id,
-                        "startRowIndex": row - 1,
-                        "endRowIndex": row,
-                        "startColumnIndex": _RELEASES_FLAG_COLUMNS[0],
-                        "endColumnIndex": _RELEASES_FLAG_COLUMNS[0] + 1,
-                    },
-                    "rule": {
-                        "condition": {"type": "BOOLEAN"},
-                        "showCustomUi": True,
-                        "strict": True,
-                    },
-                }
-            }
-        )
-
-    sheet.spreadsheet.batch_update({"requests": requests})
+    sheet.spreadsheet.batch_update({"requests": [{
+        "setDataValidation": {
+            "range": {
+                "sheetId": sheet.id,
+                "startRowIndex": start_row - 1,
+                "endRowIndex": end_row,
+                "startColumnIndex": _RELEASES_FLAG_COLUMNS[0],
+                "endColumnIndex": _RELEASES_FLAG_COLUMNS[0] + 1,
+            },
+            "rule": {
+                "condition": {"type": "BOOLEAN"},
+                "showCustomUi": True,
+                "strict": True,
+            },
+        },
+    }]})
 
     sheet.format(
         f"A{start_row}:L{end_row}",
@@ -120,6 +85,7 @@ def _format_releases_sheet(sheet, row_count):
     )
 
     sheet.format(f"E{start_row}:E{end_row}", {
+        "hyperlinkDisplayType": "LINKED",
         "textFormat": {
             "fontFamily": "Orbitron",
             "fontSize": 14,
@@ -183,29 +149,6 @@ def _format_release_delta(release_date):
     return f"{days} д."
 
 
-def _release_comparable_row(row):
-    normalized_row = _normalize_row(row, 12)
-    comparable = []
-    for value in normalized_row:
-        if value is True:
-            comparable.append("TRUE")
-        elif value is False:
-            comparable.append("FALSE")
-        else:
-            comparable.append(str(value))
-    return comparable
-
-
-def _release_expected_row(data) -> list[str]:
-    """
-    Comparable view of a sheet row: the 👍 formula column is replaced with the
-    value Google Sheets renders for the flag stored in the database.
-    """
-    row = _build_release_row(data)
-    row[6] = "👍" if data.get("streamer_interested", False) else ""
-    return _release_comparable_row(row)
-
-
 def _build_release_row(data):
     steam = build_hyperlink_formula(data.get("steam_url"))
     description = _truncate_description(data.get("description_short") or data.get("description_ru") or data.get("description_en"))
@@ -266,13 +209,8 @@ async def _get_game_recommenders(session, game_id: int) -> list[dict]:
 
 
 async def sync_releases_safe() -> None:
-    await refresh_recommendation_lifecycle()
-
     client = get_client()
     sheet = _get_or_create_worksheet(client, RELEASES_SHEET_NAME)
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
 
     async with AsyncSessionLocal() as session:
         streamer_id = await resolve_primary_streamer_id(session)
@@ -336,14 +274,10 @@ async def sync_releases_safe() -> None:
         row[6] = f'=IF(F{offset}=TRUE;"👍";"")'
         rows.append(row)
 
-    current_rows = [_release_comparable_row(row) for row in data_rows]
-    comparable_final_rows = [_release_expected_row(data) for data in dataset_rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:L1000"])
-        if rows:
-            _format_releases_sheet(sheet, len(rows))
-            sheet.update("A9", rows, value_input_option="USER_ENTERED")
+    replace_table_rows(
+        sheet, rows, width=12, formula_columns=(4, 6), hyperlink_columns=(4,), merge_columns=(6, 10),
+        format_rows=_format_releases_sheet,
+    )
 
     protect_columns(
         sheet,

@@ -6,7 +6,7 @@ Google Sheets — витрина. Синхронизация не должна �
 import inspect
 
 from pipeline.delivery import sheets_games, sheets_releases
-from pipeline.delivery.sheets_utils import protect_columns
+from pipeline.delivery.sheets_utils import Links, protect_columns, replace_table_rows
 from pipeline.transform import sheets_transform
 
 
@@ -27,43 +27,13 @@ def _game_data(**overrides):
     return data
 
 
-def test_expected_row_matches_sheet_rendering_of_db_flags():
-    data = _game_data(liked=True, completed=False)
-    # Так строка выглядит в Google Sheets: чекбоксы + результат формул I/K.
-    sheet_row = ["", "0", "Game", "1", "0.0", "", "", "TRUE", "❤️", "FALSE", "", "PC"]
-
-    assert sheets_games._game_expected_row(data) == sheets_games._game_comparable_row(
-        sheet_row
-    )
-
-
-def test_sheet_flag_mismatch_is_detected_for_overwrite():
-    data = _game_data(liked=False, completed=False)
-    # В таблице кто-то отметил чекбоксы вручную — синхронизация должна
-    # увидеть расхождение и перезаписать лист значением из БД.
-    sheet_row = ["", "0", "Game", "1", "0.0", "", "", "TRUE", "❤️", "TRUE", "✅", "PC"]
-
-    assert sheets_games._game_expected_row(data) != sheets_games._game_comparable_row(
-        sheet_row
-    )
-
-
-def test_release_expected_row_matches_sheet_rendering_of_db_flags():
-    data = {
-        "name": "Upcoming",
-        "release_date": None,
-        "steam_url": None,
-        "description_ru": None,
-        "streamer_interested": True,
-        "platforms_text": "PC",
-        "genres_text": "RPG",
-        "recommenders": [],
-    }
-    sheet_row = ["", "", "Upcoming", "", "", "TRUE", "👍", "", "", "", "PC | RPG", ""]
-
-    assert sheets_releases._release_expected_row(
-        data
-    ) == sheets_releases._release_comparable_row(sheet_row)
+def test_game_row_uses_boolean_flags_from_database():
+    row = sheets_games._build_game_row(_game_data(liked=True, completed=False))
+    assert row[7] is True
+    assert row[9] is False
+    sheets_games._finalize_game_row_formulas([row])
+    assert row[8] == '=IF(H9=TRUE;"❤️";"")'
+    assert row[10] == '=IF(J9=TRUE;"✅";"")'
 
 
 def test_rows_do_not_accept_manual_columns():
@@ -99,6 +69,7 @@ class _FakeSpreadsheet:
 
 class _FakeSheet:
     id = 42
+    row_count = 1440
 
     def __init__(self, spreadsheet):
         self.spreadsheet = spreadsheet
@@ -148,3 +119,59 @@ def test_protection_failure_does_not_break_sync():
     spreadsheet.fail = True
 
     protect_columns(_FakeSheet(spreadsheet), (5,), description="flags")
+
+
+def test_snapshot_replaces_stale_rows_in_one_request_and_preserves_text_types():
+    spreadsheet = _FakeSpreadsheet({})
+    replace_table_rows(
+        _FakeSheet(spreadsheet),
+        [["=game title", False, '=IF(B9;1;0)', Links((
+            ("🎬 Clip", "https://example.com/one"),
+            ("Recording", "https://example.com/two"),
+        )), ""]],
+        width=5, formula_columns=(2,), merge_columns=(3, 5),
+    )
+    assert len(spreadsheet.batch_updates) == 1
+    unmerge, update, merge = spreadsheet.batch_updates[0]["requests"]
+    assert unmerge["unmergeCells"]["range"]["endRowIndex"] == 1440
+    cells = update["updateCells"]
+    assert cells["range"]["startRowIndex"] == 8
+    assert cells["range"]["endRowIndex"] == 1440
+    first, second, third, links, blank = cells["rows"][0]["values"]
+    assert first == {"userEnteredValue": {"stringValue": "=game title"}}
+    assert second == {"userEnteredValue": {"boolValue": False}}
+    assert third == {"userEnteredValue": {"formulaValue": '=IF(B9;1;0)'}}
+    assert links["textFormatRuns"][1]["startIndex"] == 8
+    assert blank == {}
+    assert merge["mergeCells"]["mergeType"] == "MERGE_ROWS"
+
+
+def test_empty_snapshot_clears_body_and_large_snapshot_grows_grid():
+    spreadsheet = _FakeSpreadsheet({})
+    sheet = _FakeSheet(spreadsheet)
+    sheet.row_count = 9
+    replace_table_rows(sheet, [], width=3)
+    assert spreadsheet.batch_updates[0]["requests"][0]["updateCells"]["rows"] == []
+    replace_table_rows(sheet, [[1], [2]], width=3)
+    append, update = spreadsheet.batch_updates[1]["requests"]
+    assert append["appendDimension"]["length"] == 1
+    assert update["updateCells"]["range"]["endRowIndex"] == 10
+
+
+def test_formula_column_keeps_a_text_header_as_text():
+    spreadsheet = _FakeSpreadsheet({})
+    replace_table_rows(_FakeSheet(spreadsheet), [["Записи"]], width=1, formula_columns=(0,))
+    rows = spreadsheet.batch_updates[0]["requests"][0]["updateCells"]["rows"]
+    assert rows == [{"values": [{"userEnteredValue": {"stringValue": "Записи"}}]}]
+
+
+def test_link_format_is_applied_before_hyperlink_formula():
+    spreadsheet = _FakeSpreadsheet({})
+    replace_table_rows(
+        _FakeSheet(spreadsheet), [['=HYPERLINK("https://example.com"; "Steam")']],
+        width=1, formula_columns=(0,), hyperlink_columns=(0,),
+    )
+    style, clear, write = spreadsheet.batch_updates[0]["requests"]
+    assert style["repeatCell"]["cell"]["userEnteredFormat"]["hyperlinkDisplayType"] == "LINKED"
+    assert clear["updateCells"]["range"] == style["repeatCell"]["range"]
+    assert "formulaValue" in write["updateCells"]["rows"][0]["values"][0]["userEnteredValue"]

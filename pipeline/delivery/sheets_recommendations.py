@@ -21,12 +21,11 @@ from pipeline.delivery.sheets_utils import (
     build_hyperlink_formula,
     build_recommenders_text,
     build_tags_text,
-    comparable_row,
     format_rating_value,
     get_client,
     get_or_create_worksheet as _get_or_create_worksheet,
+    replace_table_rows,
 )
-from services.recommendations_service import refresh_recommendation_lifecycle
 from sqlalchemy import select, func
 
 
@@ -65,6 +64,7 @@ def _format_recommendations_sheet(sheet, row_count):
     )
 
     sheet.format(f"D{start_row}:D{end_row}", {
+        "hyperlinkDisplayType": "LINKED",
         "textFormat": {
             "fontFamily": "Orbitron",
             "fontSize": 14,
@@ -154,13 +154,8 @@ def _build_recommendation_row(data):
 
 
 async def sync_recommendations_safe() -> None:
-    await refresh_recommendation_lifecycle()
-
     client = get_client()
     sheet = _get_or_create_worksheet(client, RECOMMENDATIONS_SHEET_NAME)
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
 
     now = datetime.utcnow()
 
@@ -211,17 +206,11 @@ async def sync_recommendations_safe() -> None:
 
     rows = [_build_recommendation_row(data) for data in dataset_rows]
 
-    current_rows = [comparable_row(row, 9) for row in data_rows]
-    comparable_final_rows = [comparable_row(row, 9) for row in rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:I1000"])
-        if rows:
-            _format_recommendations_sheet(sheet, len(rows))
-            sheet.update("A9", rows, value_input_option="USER_ENTERED")
-        print(f"Recommendations synced: {len(rows)}")
-    else:
-        print("Recommendations already in sync")
+    replace_table_rows(
+        sheet, rows, width=9, formula_columns=(3,), hyperlink_columns=(3,),
+        format_rows=_format_recommendations_sheet,
+    )
+    print(f"Recommendations synced: {len(rows)}")
 
 
 __all__ = ["sync_recommendations_safe"]

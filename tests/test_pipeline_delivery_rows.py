@@ -8,6 +8,7 @@ import pytest
 from pipeline.delivery import (
     sheets_games,
     sheets_header,
+    sheets_movies,
     sheets_recommendations,
     sheets_releases,
     sheets_streams,
@@ -159,7 +160,6 @@ def test_games_row_builder_formulas_and_dataset_ordering():
     assert row[6].startswith("=HYPERLINK")
     assert final[0][8] == '=IF(H9=TRUE;"❤️";"")'
     assert final[0][10] == '=IF(J9=TRUE;"✅";"")'
-    assert sheets_games._game_expected_row(data)[8] == "❤️"
 
 
 def test_games_format_applies_validation_only_when_rows_exist():
@@ -201,12 +201,11 @@ def test_release_rows_format_date_delta_tags_and_recommenders():
     assert row[2:6] == ["Upcoming", "Desc", "", True]
     assert row[10] == "PC | RPG"
     assert row[11] == "Tabula, Viewer"
-    assert sheets_releases._release_expected_row(data)[6] == "👍"
     assert sheets_releases._format_release_value(None) == ""
     assert sheets_releases._format_release_delta(None) == ""
 
 
-def test_release_format_builds_one_merge_and_validation_per_row():
+def test_release_format_applies_validation_to_interested_column():
     sheet = FakeSheet()
     sheets_releases._format_releases_sheet(sheet, 0)
     assert not sheet.calls
@@ -215,9 +214,10 @@ def test_release_format_builds_one_merge_and_validation_per_row():
 
     request_call = next(call for call in sheet.spreadsheet.calls if call[0] == "batch_update")
     requests = request_call[1]["requests"]
-    assert requests[0].get("unmergeCells")
-    assert sum("mergeCells" in request for request in requests) == 2
-    assert sum("setDataValidation" in request for request in requests) == 2
+    validation = requests[0]["setDataValidation"]
+    assert validation["range"]["startColumnIndex"] == 5
+    assert validation["range"]["endRowIndex"] == 10
+    assert validation["rule"]["condition"]["type"] == "BOOLEAN"
     assert any(call[0] == "format" for call in sheet.calls)
 
 
@@ -246,25 +246,21 @@ async def test_stream_row_builder_maps_games_participants_genres_vod_and_duratio
 
     row = await sheets_streams._build_stream_row(session, stream)
 
-    assert row[1] == "1.5"
+    assert row[1] == 1.5
     assert row[2] == "IRL stream"
     assert row[3] == "Just Chatting -> Hades"
     assert row[4] == '=HYPERLINK("https://twitch.tv/videos/7"; "Twitch")'
+    assert row[5:10] == [""] * 5
     assert row[10] == "RPG, Кооп, IRL"
     assert row[11] == "Alice Bob"
 
 
-def test_stream_formatter_and_comparable_manual_columns():
+def test_stream_formatter_formats_data_rows():
     sheet = FakeSheet()
     sheets_streams._format_streams_sheet(sheet, 0)
     assert not sheet.calls
     sheets_streams._format_streams_sheet(sheet, 1)
-    assert any(call[0] == "batch_update" for call in sheet.spreadsheet.calls)
-    assert sheets_streams._build_stream_comparable_row(
-        ["date", "0", "title", "", "", "", "", "", "", "", "", ""],
-        manual_columns=["custom"] * 6,
-    )[5:11] == ["custom"] * 6
-    assert sheets_streams._stream_comparable_row(["short", "row"])[2] == ""
+    assert any(call[0] == "format" for call in sheet.calls)
 
 
 def test_recommendation_row_builder_and_formatter():
@@ -310,3 +306,34 @@ def test_header_builder_sets_title_socials_and_freeze():
     assert any(call[0] == "merge_cells" and call[1][0] == "A1:C7" for call in sheet.calls)
     assert ("freeze", {"rows": 7}) in sheet.calls
     assert any(call[0] == "batch_update" for call in sheet.spreadsheet.calls)
+
+
+def test_movie_and_episode_use_one_bilingual_title_and_boosty_links():
+    movie = SimpleNamespace(
+        viewed_at=datetime(2026, 11, 7),
+        kind="movie",
+        title="Отель «Гранд Будапешт»",
+        original_title="The Grand Budapest Hotel",
+        year=2014,
+        kinopoisk_rating=8,
+        imdb_rating=8.1,
+        recordings=[SimpleNamespace(id=1, url="https://boosty.to/tabula/posts/one")],
+        tags=[SimpleNamespace(name="Фильм")],
+    )
+    row = sheets_movies._movie_row(movie)
+    assert row[1] == "Отель «Гранд Будапешт» (The Grand Budapest Hotel)"
+    assert row[-2] == '=HYPERLINK("https://boosty.to/tabula/posts/one"; "Boosty")'
+    assert row[-1] == "Фильм"
+
+    episode = SimpleNamespace(
+        **{**vars(movie), "kind": "series", "title": "Пилот", "original_title": "Pilot"},
+        series_title="Остаться в живых", series_original_title="Lost",
+        season_number=1, episode_number=2,
+    )
+    assert sheets_movies._movie_row(episode)[1] == (
+        "Остаться в живых (Lost)\nS01E02 Пилот (Pilot)"
+    )
+    episode.title = episode.series_title
+    episode.original_title = episode.series_original_title
+    episode.season_number = episode.episode_number = None
+    assert sheets_movies._movie_row(episode)[1] == "Остаться в живых (Lost)"

@@ -99,7 +99,10 @@ pipeline/
 │   ├── sheets_streams.py            #   Лист СТРИМЫ
 │   ├── sheets_releases.py           #   Лист РЕЛИЗЫ (с обратным отсчётом)
 │   ├── sheets_recommendations.py    #   Лист СОВЕТЫ
-│   ├── sheets_bot_info.py           #   Лист БОТ (docs/CHAT_COMMANDS.txt)
+│   ├── sheets_movies.py             #   Лист ФИЛЬМЫ
+│   ├── sheets_commands.py           #   Лист КОМАНДЫ
+│   ├── sheets_catalog.py            #   Оформление резервных каталогов
+│   ├── sheets_bot_info.py           #   Лист БОТ (legacy)
 │   └── json_twitchtracker.py        #   JSON legacy-формат (storage/streams.json, games.json)
 │
 └── orchestrator/                    # Оркестрация — CLI-сборки слоёв в рабочие скрипты
@@ -140,7 +143,8 @@ IGDB API ──► import_igdb_releases ──► PostgreSQL (game_recommendatio
                                 ├── sheets_streams       → лист "СТРИМЫ"
                                 ├── sheets_releases      → лист "РЕЛИЗЫ"
                                 ├── sheets_recommendations → лист "СОВЕТЫ"
-                                └── sheets_bot_info      → лист "БОТ"
+                                ├── sheets_movies        → лист "ФИЛЬМЫ"
+                                └── sheets_commands      → лист "КОМАНДЫ"
 ```
 
 ---
@@ -389,7 +393,7 @@ ChatLogService (в процессе бота)
 | Решение | Где реализовано |
 |---|---|
 | **Pipeline как CLI** | Все оркестраторы — `python -m pipeline.orchestrator.*`. Нет встроенного планировщика |
-| **Safe-sync с Sheets** | `sync_games_safe()` / `sync_streams_safe()` — пишут лист только при изменениях; флаги «Понравилось/Пройдено/Интересует» берутся из БД и не считываются из Sheets |
+| **Резервная выгрузка в Sheets** | `sync_sheets.py` заменяет строки шести листов данными PostgreSQL. Синхронизация читает метаданные листов для записи и оформления |
 | **Sliding-window rate limiter** | `_SlidingWindowRateLimiter` в `ingest/igdb_api.py` (4 req/s для IGDB) |
 | **Debounced sheets sync** | `RecommendationSheetsSyncScheduler` (15s debounce после `!рек`) |
 | **Kill-switch** | `runtime.BOT_ENABLED` — блокирует все команды кроме `!старт` |
