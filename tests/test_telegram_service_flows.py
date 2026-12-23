@@ -300,8 +300,9 @@ async def test_apply_edit_skips_manual_or_missing_announcement(monkeypatch):
     )
     set_error = AsyncMock()
     service._set_job_error = set_error
-    await service._apply_edit(FakeSession(), job=_job(), vod_urls=["url"])
-    set_error.assert_awaited_once_with(7, "Announcement not found")
+    session = FakeSession()
+    await service._apply_edit(session, job=_job(), vod_urls=["url"])
+    set_error.assert_awaited_once_with(7, "Announcement not found", session=session)
 
     monkeypatch.setattr(
         service_module.announcements,

@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -26,6 +27,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import LinkPreviewOptions, MessageEntity
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import config.settings as settings
 from database.db import AsyncSessionLocal
@@ -116,8 +118,8 @@ class TelegramService:
             # entities с parse_mode. Ссылка и кастомный эмодзи задаются
             # сущностями, а не тегами.
             bot = Bot(token=self.token)
-            await bot.get_me()
             self.bot = bot
+            await bot.get_me()
 
             dispatcher = Dispatcher()
             dispatcher.include_router(channel_router)
@@ -504,14 +506,17 @@ class TelegramService:
             await session.commit()
             logger.info("Announcement %s restored to original", announcement.id)
 
-    async def _set_job_error(self, job_id: int, error: str) -> None:
-        async with AsyncSessionLocal() as session:
-            await session.execute(
+    async def _set_job_error(
+        self, job_id: int, error: str, *, session: AsyncSession | None = None
+    ) -> None:
+        # mark_resolved may already hold a row lock in the caller's transaction.
+        async with (nullcontext(session) if session is not None else AsyncSessionLocal()) as db:
+            await db.execute(
                 update(TelegramAnnouncementVod)
                 .where(TelegramAnnouncementVod.id == job_id)
                 .values(last_error=error, updated_at=datetime.utcnow())
             )
-            await session.commit()
+            await db.commit()
 
     # ------------------------------------------------------------------
     # Реакция на окончание трансляции
@@ -880,11 +885,11 @@ class TelegramService:
         announcement_id = job.announcement_id
         announcement = await announcements.get_by_id(session, announcement_id)
         if announcement is None:
-            await self._set_job_error(job.id, "Announcement not found")
+            await self._set_job_error(job.id, "Announcement not found", session=session)
             return
 
         if announcement.status == "skipped" or announcement.manually_edited:
-            await self._set_job_error(job.id, "Пост изменён вручную")
+            await self._set_job_error(job.id, "Пост изменён вручную", session=session)
             return
 
         settings_row = await post_edit_store.get_settings(session)
@@ -896,11 +901,11 @@ class TelegramService:
                 media_kind=announcement.media_kind,
             )
         except ValueError as exc:
-            await self._set_job_error(job.id, f"Некорректный шаблон: {exc}")
+            await self._set_job_error(job.id, f"Некорректный шаблон: {exc}", session=session)
             return
 
         if not text:
-            await self._set_job_error(job.id, "Шаблон дал пустой текст")
+            await self._set_job_error(job.id, "Шаблон дал пустой текст", session=session)
             return
 
         before_text, before_entities = announcements.snapshot_of(announcement)
