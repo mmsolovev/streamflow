@@ -481,16 +481,18 @@ async def _tick(logger) -> None:
                 inserted = await _ingest(work_session, settings, reward, twitch_api, broadcaster_id)
                 redemption = await _claim(work_session, settings.id)
                 if redemption is not None:
+                    # A rollback expires ORM attributes, including the primary key.
+                    redemption_id = redemption.id
                     try:
                         await _process(work_session, settings, redemption, reward, twitch_api, seventv_api, broadcaster_id)
                     except Exception as exc:
                         await work_session.rollback()
-                        retry = await work_session.get(SevenTvRedemption, redemption.id)
+                        retry = await work_session.get(SevenTvRedemption, redemption_id)
                         if retry is not None:
                             retry.status = "queued"
                             retry.error_message = str(exc)[:1000]
                             await work_session.commit()
-                        logger.warning("[7TV] redemption %s returned to queue: %s", redemption.id, exc)
+                        logger.warning("[7TV] redemption %s returned to queue: %s", redemption_id, exc)
                 if inserted:
                     logger.info("[7TV] queued %s new Channel Points redemption(s)", inserted)
         except Exception:

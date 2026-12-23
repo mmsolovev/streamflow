@@ -134,10 +134,14 @@ async def sync_chatters_once() -> dict[str, int | str]:
     async with AsyncSessionLocal() as session:
         users = await get_or_create_users_bulk(session, identities)
         presence_rows = []
+        # Chatters can move between pages during a poll. PostgreSQL cannot
+        # update the same conflict key twice within one INSERT.
+        seen_user_ids = set()
         for twitch_user_id, login, _display_name in identities:
             user = users.get(twitch_user_id) or users.get(login)
-            if user is None:
+            if user is None or user.id in seen_user_ids:
                 continue
+            seen_user_ids.add(user.id)
             presence_rows.append(
                 {
                     "broadcaster_twitch_id": broadcaster_id,

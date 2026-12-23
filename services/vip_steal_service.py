@@ -678,6 +678,8 @@ async def _worker_tick(logger) -> None:
                 inserted = await _ingest_redemptions(work_session, settings, rewards, api, broadcaster_id)
                 attempt = await _claim_attempt(work_session, settings.id)
                 if attempt is not None:
+                    # A rollback expires ORM attributes, including the primary key.
+                    attempt_id = attempt.id
                     try:
                         await _process_attempt(work_session, settings, attempt, api, broadcaster_id)
                     except Exception as exc:
@@ -685,12 +687,12 @@ async def _worker_tick(logger) -> None:
                         # упал Helix-вызов возврата или транзакция. Следующий
                         # тик повторит операцию и не потеряет redemption.
                         await work_session.rollback()
-                        stuck = await work_session.get(VipStealAttempt, attempt.id)
+                        stuck = await work_session.get(VipStealAttempt, attempt_id)
                         if stuck is not None and stuck.status == "processing":
                             stuck.status = "queued"
                             stuck.error_message = str(exc)[:1000]
                             await work_session.commit()
-                        logger.warning("[VIP] attempt %s returned to queue: %s", attempt.id, exc)
+                        logger.warning("[VIP] attempt %s returned to queue: %s", attempt_id, exc)
                 if inserted:
                     logger.info("[VIP] queued %s new channel-points redemption(s)", inserted)
         except Exception:
