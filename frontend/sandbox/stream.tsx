@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
-import './sandbox-stream.css'
+import './stream.css'
 
 type Broadcast = {
   stream_id: string | null

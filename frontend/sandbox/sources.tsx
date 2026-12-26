@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
-import './sandbox-sources.css'
+import './sources.css'
 
 const url = '/api/sandbox/sources'
 const names = { twitch: 'Twitch', igdb: 'IGDB', hltb: 'HLTB', gpt: 'GPT', sheets: 'Sheets' }

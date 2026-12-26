@@ -65,6 +65,10 @@ INSERT INTO chat_messages(user_id,streamer_id,message,stream_id,channel_login,is
 SELECT 7+i%94,2,CASE WHEN i%5=0 THEN '!игры' ELSE 'Всем привет! Как проходит игра?' END,
        s.id,'sandboxstreamer',i%5=0,s.started_at+i*interval '1 minute'
 FROM streams s CROSS JOIN generate_series(1,20) i WHERE s.id<=30;
+INSERT INTO clips(external_id,stream_id,creator_user_id,title,url,created_at,views_count)
+SELECT 'demo-clip-'||id,id,8+id%3,'Момент эфира №'||id,'/dev#clip-'||id,
+       timestamp '2026-06-01' + id*interval '1 day',100+id*15
+FROM streams WHERE id<=6;
 INSERT INTO movies(viewed_at,title,kind,year)
 SELECT now()-i*interval '3 days','Киносеанс '||i,'movie',2000+i FROM generate_series(1,12) i;
 INSERT INTO movies(viewed_at,title,kind,series_title,season_number,episode_number)

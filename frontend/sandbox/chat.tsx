@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
-import './sandbox-chat.css'
+import './chat.css'
 
 type Line = {
   id: string
@@ -14,7 +14,7 @@ type Line = {
 type Command = { name: string; aliases: string[]; description: string }
 type Feed = { items: Line[]; pending: number; enabled: boolean }
 const path = '/api/sandbox/chat'
-const examples = ['!игра Тихая гавань · 1', '!рек Лесная станция', '!таймер 1м Проверка', '!help']
+const examples = ['!лото', '!игра Тихая гавань · 1', '!рек Лесная станция', '!таймер 1м Проверка', '!help']
 const clock = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' })
 
 export function Chat({ actor, close }: { actor: number; close: () => void }) {

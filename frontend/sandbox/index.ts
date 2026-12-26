@@ -1,9 +1,9 @@
 import { createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TelegramPanel } from './sandbox-telegram'
-import { SourcesPanel } from './sandbox-sources'
-import { StreamPanel } from './sandbox-stream'
-import { Chat } from './sandbox-chat'
+import { TelegramPanel } from './telegram'
+import { SourcesPanel } from './sources'
+import { StreamPanel } from './stream'
+import { Chat } from './chat'
 
 // Injected only by the local development server.
 const bar = document.createElement('aside')
@@ -139,7 +139,7 @@ function mountPanels(bar: HTMLElement, account: HTMLSelectElement) {
     root.render(panel ? createElement(panels[panel], { actor, close }) : null)
   }
   if (dashboard) {
-    void import('./sandbox-dashboard').then(({ Dashboard }) => {
+    void import('./dashboard').then(({ Dashboard }) => {
       const page = createRoot(document.getElementById('root')!)
       page.render(createElement(Dashboard, {
         open: (name: Panel) => { panel = name; render() },

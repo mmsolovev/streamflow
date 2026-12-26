@@ -155,6 +155,8 @@ def make_app():
                 sessions.clear_csrf_cookie(response)
         return {"ok": True}
 
+    from sandbox.lotto import mount
+    mount(app)
     return app
 
 
@@ -164,6 +166,7 @@ async def serve():
     from sandbox.chat import prepare_chat
     from sandbox.channel import Channel
     from sandbox.dashboard import Dashboard
+    from sandbox.lotto import expire_prizes
     from sandbox.sources import Sources
     from sandbox.stream import StreamSimulator
 
@@ -178,6 +181,7 @@ async def serve():
     await simulator.restore()
     timer = asyncio.create_task(simulator.sample_loop())
     queue = asyncio.create_task(channel.run())
+    prizes = asyncio.create_task(expire_prizes())
     try:
         config = uvicorn.Config(app, host="127.0.0.1", port=18091, lifespan="off",
                                 proxy_headers=False, access_log=False, ws="none")
@@ -185,7 +189,8 @@ async def serve():
     finally:
         timer.cancel()
         queue.cancel()
-        await asyncio.gather(timer, queue, return_exceptions=True)
+        prizes.cancel()
+        await asyncio.gather(timer, queue, prizes, return_exceptions=True)
         await async_engine.dispose()
 
 

@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => ({
         order: 'pre',
         handler(html, context) {
           const path = context.originalUrl?.split('?')[0]
-          const entry = '<script type="module" src="/sandbox.ts"></script>'
+          const entry = '<script type="module" src="/sandbox/index.ts"></script>'
           if (path === '/dev' || path === '/dev/') {
             return html.replace('<script type="module" src="./src/main.tsx"></script>', entry)
           }

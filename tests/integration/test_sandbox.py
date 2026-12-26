@@ -31,6 +31,7 @@ async def setup_profile(pg_sessions, monkeypatch, profile):
 async def test_local_sessions_and_catalog(pg_sessions, monkeypatch, profile, games):
     await setup_profile(pg_sessions, monkeypatch, profile)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url=worker.ORIGIN) as prod:
+        assert (await prod.post("/api/sandbox/lotto/fill")).status_code == 404
         assert (await prod.get("/api/sandbox/dashboard")).status_code == 404
         assert (await prod.post("/api/sandbox/dashboard")).status_code == 404
         assert (await prod.get("/api/sandbox/sources")).status_code == 404
@@ -488,3 +489,106 @@ async def test_dashboard_scenarios_and_log_access(pg_sessions, monkeypatch):
             assert data["sources"] is None and bool(data["job"]) == (actor == 4)
             allowed = {"stream", "chat", "telegram"} if actor == 4 else {"stream", "chat"}
             assert {row["source"] for row in data["events"]} <= allowed
+
+
+async def test_lotto_sandbox_round(pg_sessions, monkeypatch):
+    from config import settings
+    from sandbox.chat import LocalChat
+    from services import command_registry, runtime
+    from services.lotto_service import rng
+
+    await setup_profile(pg_sessions, monkeypatch, "empty")
+    monkeypatch.setattr(settings, "TWITCH_PRIMARY_CHANNEL", "sandboxstreamer")
+    monkeypatch.setattr(runtime, "BOT_ENABLED", True)
+    monkeypatch.setattr(command_registry, "COMMANDS_INFO", {})
+    monkeypatch.setattr(command_registry, "COMMAND_ALIASES", {})
+    app = worker.make_app()
+    chat = LocalChat()
+    chat.mount(app)
+    path = "/api/v1/interactive/lotto"
+    fill = "/api/sandbox/lotto/fill"
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=worker.ORIGIN,
+                                 headers={"origin": worker.ORIGIN, "x-sandbox-key": "unit-test"}) as client:
+        nonce = (await client.get("/api/sandbox")).json()["csrf"]
+
+        async def login(actor):
+            r = await client.post(f"/api/sandbox/session/{actor}", headers={"X-CSRF-Token": nonce})
+            assert r.status_code == 200
+            client.headers["X-CSRF-Token"] = client.cookies["sf_sandbox_csrf"]
+
+        await login(2)
+        action = {"action": "open", "turn": 0, "round_id": None}
+        game = (await client.post(path, json=action)).json()
+        action["round_id"] = game["round_id"]
+        batch = {"round_id": game["round_id"], "count": 20}
+        assert (await client.post(fill, json=batch, headers={"X-CSRF-Token": "wrong"})).status_code == 403
+        await login(3)
+        assert (await client.post(fill, json=batch)).status_code == 403
+        assert (await client.post("/api/sandbox/chat", json={"text": "!лото"})).status_code == 200
+        await login(1)
+        for expected in (21, 41):
+            response = await client.post(fill, json=batch)
+            assert response.status_code == 200, response.text
+            tickets = response.json()["tickets"]
+            assert len({t["name"] for t in tickets}) == expected
+            assert all(len(set(t["numbers"])) == 8 and min(t["numbers"]) >= 1
+                       and max(t["numbers"]) <= 99 for t in tickets)
+        assert (await client.post(fill, json={**batch, "count": 500})).status_code == 409
+        assert (await client.post(path, json={**action, "action": "start"})).status_code == 200
+        assert (await client.post(fill, json=batch)).status_code == 409
+        target = tickets[1]
+        draws = iter(target["numbers"][:4])
+        monkeypatch.setattr(rng, "choice", lambda pool: next(draws))
+        for turn in range(4):
+            result = (await client.post(path, json={**action, "action": "draw", "turn": turn})).json()
+        assert result["status"] == "finished"
+        winner = result["history"][0]
+        assert chat.history[-1]["kind"] == "bot"
+        assert winner["name"] in chat.history[-1]["text"]
+        prize = {"ticket_id": winner["id"], "days": 3}
+        assert (await client.post(path + "/vip", json=prize)).json()["history"][0]["vip_status"] == "active"
+        assert (await client.post(path + "/vip", json=prize)).status_code == 409
+        current = (await client.get(path)).json()["history"][0]
+        decision = {"ticket_id": winner["id"], "revision": current["vip_revision"], "decision": "manual"}
+        url = path + "/vip/decision"
+        assert (await client.post(url, json=decision, headers={"X-CSRF-Token": "wrong"})).status_code == 403
+        await login(3)
+        assert (await client.post(url, json=decision)).status_code == 403
+        await login(2)
+        assert (await client.post(url, json=decision)).json()["history"][0]["vip_status"] == "manual"
+        assert (await client.post(url, json=decision)).status_code == 409
+
+
+async def test_recap_uses_local_twitch_and_releases_session(pg_sessions, monkeypatch):
+    from backend.routers import events
+    from sandbox.sources import Scenario, Sources
+    from services import recap_service
+
+    await setup_profile(pg_sessions, monkeypatch, "demo")
+    async with pg_sessions.begin() as db:
+        await db.execute(text("UPDATE chat_messages SET created_at = '2026-07-01'"))
+    sources = Sources()
+    for module, name, provider in sources.bindings():
+        monkeypatch.setattr(module, name, provider)
+    lookup = recap_service.lookup
+
+    async def offline(resource, ids):
+        assert not db.in_transaction()
+        return await lookup(resource, ids)
+
+    monkeypatch.setattr(recap_service, "lookup", offline)
+    async with pg_sessions() as db:
+        data = await events.get_recap(db, 2)
+        assert db.in_transaction() and data["chatters"][0]["twitch_id"]
+        recap = await events.recap(db, 2)
+        assert recap.chatters[0].image_url == "/sandbox/avatar.svg"
+        assert "twitch_id" not in recap.model_dump()["chatters"][0]
+        awards = await events.clips(db)
+        assert len(awards.clips) == 5 and awards.clipmaker.count == 2
+        assert all(row.url.startswith("/dev#") for row in awards.clips)
+        sources.scenarios["twitch"] = Scenario(mode="timeout", once=True)
+        assert (await events.recap(db, 2)).chatters[0].image_url is None
+        sources.scenarios["twitch"] = Scenario(mode="503", once=True)
+        with pytest.raises(events.HTTPException) as exc:
+            await events.clips(db)
+        assert exc.value.status_code == 503 and exc.value.detail["code"] == "clips_unavailable"

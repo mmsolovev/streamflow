@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
-import './sandbox-telegram.css'
+import './telegram.css'
 
 type Post = {
   id: number; message_id: number; text: string; media: string | null; status: string; links: string[]

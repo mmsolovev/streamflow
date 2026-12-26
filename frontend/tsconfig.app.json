@@ -25,5 +25,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "sandbox.ts"]
+  "include": ["src", "sandbox"]
 }

@@ -8,7 +8,7 @@ import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
 import '@/index.css'
 import '@/styles/fonts'
-import './sandbox-dashboard.css'
+import './dashboard.css'
 
 const endpoint = '/api/sandbox/dashboard'
 const channels = { chat: 'Чат', stream: 'Эфир', telegram: 'Telegram', sources: 'API', scenario: 'Сценарии' }
@@ -151,6 +151,10 @@ export function Dashboard({ open }: { open: (name: Panel) => void }) {
       <div className="sd-stack">
         <section className="sd-box">
           <h2>Сценарии</h2>
+          <div className="sd-task">
+            <div><h3>Лото</h3><p>Выберите стримера или владельца, добавьте случайных участников и разыграйте тестовый VIP.</p></div>
+            <a href="/interactive/lotto">Открыть лото <ArrowUpRight /></a>
+          </div>
           {!data.admin && <p>Для запуска всех сценариев выберите администратора, стримера или владельца в верхней полосе.</p>}
           <div className="sd-task">
             <div><h3>Ответ бота</h3><p>Отправить !help в локальный чат.</p></div>

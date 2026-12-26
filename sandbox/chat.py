@@ -140,6 +140,8 @@ class LocalChat:
                 self.note("Нет отдельного ответа. Возможные причины — права, кулдаун или объединение сообщений.")
 
     def mount(self, app):
+        app.state.local_chat = self
+
         @app.get("/api/sandbox/chat")
         async def feed(after: str | None = None):
             items = list(self.history)

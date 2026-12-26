@@ -70,6 +70,31 @@ class Sources:
         finally:
             event["ms"] = round((monotonic() - start) * 1000)
 
+    async def recap_lookup(self, resource, ids):
+        if not ids:
+            return {}
+        try:
+            await self.call("twitch", "Итоги года · " + resource)
+        except Failure as error:
+            raise RuntimeError(str(error)) from error
+        if resource == "users":
+            return {uid: {"profile_image_url": "/sandbox/avatar.svg"} for uid in ids}
+        if resource != "clips":
+            raise ValueError(resource)
+        from database.models import Clip, User
+
+        async with AsyncSessionLocal() as session:
+            rows = await session.execute(
+                select(Clip.external_id, Clip.title, User.id, User.twitch_user_id)
+                .join(User, Clip.creator_user_id == User.id)
+                .where(Clip.external_id.in_(ids))
+            )
+            return {
+                key: dict(title=title, url="/dev#" + key, creator_id=twitch_id,
+                          creator_name=f"Зритель {uid}")
+                for key, title, uid, twitch_id in rows
+            }
+
     async def vod(self, stream_id):
         try:
             await self.call("twitch", "Поиск VOD")
@@ -149,9 +174,10 @@ class Sources:
         from backend.routers import recommendations
         from commands import gpt, hltb
         from services import game_metadata_service as games, hltb_service as times, recommendations_service as rec
-        from services import twitch_ban_service
+        from services import recap_service, twitch_ban_service
 
         return (
+            (recap_service, "lookup", self.recap_lookup),
             (twitch_ban_service, "sync_user_twitch_ban", local_bans),
             (gpt, "ask_gpt", self.gpt),
             (hltb, "get_hltb_info", self.hltb),
