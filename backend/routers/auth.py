@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from config.settings import STREAMER_LOGINS
 from database.models import (
     TwitchAuthorization,
@@ -123,7 +124,7 @@ async def _upsert_twitch_user(session: AsyncSession, twitch_user: dict) -> tuple
     if not twitch_id or not login:
         raise _oauth_error("Twitch returned an incomplete user profile.", "invalid_twitch_user")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     streamer_logins = {item.casefold() for item in STREAMER_LOGINS}
     user = (
         await session.execute(
@@ -166,7 +167,7 @@ async def _upsert_twitch_user(session: AsyncSession, twitch_user: dict) -> tuple
 
 async def _store_login_authorization(session: AsyncSession, user: User, token_data: dict) -> None:
     """Сохранить/обновить токен обычного веб-логина (таблица `twitch_authorizations`)."""
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expires_in = token_data.get("expires_in")
     expires_at = now + timedelta(seconds=int(expires_in)) if expires_in else None
     authorization = await session.get(TwitchAuthorization, user.id)
@@ -191,7 +192,7 @@ async def _store_streamer_authorization(
     session: AsyncSession, user: User, login: str, token_data: dict
 ) -> None:
     """Сохранить/обновить «стримерский» токен (таблица `twitch_streamer_authorizations`)."""
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expires_in = token_data.get("expires_in")
     expires_at = now + timedelta(seconds=int(expires_in)) if expires_in else None
     authorization = await session.get(TwitchStreamerAuthorization, user.id)

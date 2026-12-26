@@ -1,7 +1,7 @@
 """FastAPI dependencies: session, current user and capability checks."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import secrets
 from typing import Annotated, AsyncGenerator, Callable
 
@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import User, WebSession
 from backend.config import get_backend_settings
@@ -68,7 +69,7 @@ async def _resolve_user(session: AsyncSession, request: Request) -> User:
         raise _unauthorized()
 
     token_hash = hash_secret(cookie_value)
-    now = datetime.utcnow()
+    now = utc_now_naive()
     web_session = (
         await session.execute(
             select(WebSession).where(WebSession.token_hash == token_hash)
@@ -106,9 +107,13 @@ async def _resolve_user(session: AsyncSession, request: Request) -> User:
 
     # Keep the cached Twitch restriction fresh on authenticated API access.
     # The service applies its own TTL and fails open when Twitch is unavailable.
-    from services.twitch_ban_service import sync_user_twitch_ban
+    from services.twitch_ban_service import needs_ban_check, sync_user_twitch_ban
 
-    await sync_user_twitch_ban(user.id, user.twitch_user_id)
+    if needs_ban_check(user.id):
+        # The ban service uses its own sessions. Release this connection before
+        # waiting for a concurrent refresh or a slow Helix response.
+        await session.commit()
+        await sync_user_twitch_ban(user.id, user.twitch_user_id)
     restrictions = await load_restrictions(session, user.id)
     request.state.actor = actor_from_user(user, restrictions)
     request.state.current_user = user

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from urllib.parse import urlencode
 
-import aiohttp
+from services import twitch_http
 
 from backend.config import get_backend_settings
 
@@ -37,8 +37,7 @@ async def exchange_code(code: str) -> dict:
         "grant_type": "authorization_code",
         "redirect_uri": settings.twitch_redirect_uri,
     }
-    timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as client:
+    async with twitch_http.client() as client:
         async with client.post(TWITCH_TOKEN_URL, data=data) as response:
             body = await response.json(content_type=None)
             if response.status != 200:
@@ -55,8 +54,7 @@ async def fetch_twitch_user(access_token: str) -> dict:
         "Authorization": f"Bearer {access_token}",
         "Client-Id": settings.twitch_client_id,
     }
-    timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as client:
+    async with twitch_http.client() as client:
         async with client.get(TWITCH_USERS_URL, headers=headers) as response:
             body = await response.json(content_type=None)
             if response.status != 200:
@@ -78,8 +76,7 @@ async def refresh_access_token(refresh_token: str) -> dict:
         "grant_type": "refresh_token",
         "refresh_token": refresh_token,
     }
-    timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as client:
+    async with twitch_http.client() as client:
         async with client.post(TWITCH_TOKEN_URL, data=data) as response:
             body = await response.json(content_type=None)
             if response.status != 200:

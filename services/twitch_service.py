@@ -1,22 +1,33 @@
 import time
 
-import aiohttp
-
 from config.settings import TWITCH_PRIMARY_CHANNEL, CLIENT_ID, CLIENT_SECRET
+from services import twitch_http
+
+TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+GAMES_URL = "https://api.twitch.tv/helix/games"
+STREAMS_URL = "https://api.twitch.tv/helix/streams"
 
 _app_token_cache: dict = {"token": None, "expires_at": 0.0}
 _game_cache: dict[str, tuple[float, dict | None]] = {}
 
 
 async def get_current_game():
-    url = f"https://api.twitch.tv/helix/streams?user_login={TWITCH_PRIMARY_CHANNEL}"
+    return await twitch_http.shared_read("stream", TWITCH_PRIMARY_CHANNEL, _fetch_current_game)
+
+
+async def _fetch_current_game():
+    url = f"{STREAMS_URL}?user_login={TWITCH_PRIMARY_CHANNEL}"
+    token = await get_app_access_token()
     headers = {
         "Client-ID": CLIENT_ID,
-        "Authorization": f"Bearer {await get_app_access_token()}"
+        "Authorization": f"Bearer {token}",
     }
 
-    async with aiohttp.ClientSession() as session:
+    async with twitch_http.client() as session:
         async with session.get(url, headers=headers) as resp:
+            if resp.status == 401:
+                invalidate_app_token(token)
+                return None
             data = await resp.json()
             if data.get("data"):
                 return data["data"][0].get("game_name")
@@ -33,23 +44,28 @@ async def get_game_by_category_id(category_id: str | int) -> dict | None:
     if not category_id:
         return None
 
-    now = time.time()
+    now = time.monotonic()
     cached = _game_cache.get(category_id)
     if cached and cached[0] > now:
         return cached[1]
 
-    url = "https://api.twitch.tv/helix/games"
+    return await twitch_http.shared_read("category", category_id, lambda: _fetch_category(category_id))
+
+
+async def _fetch_category(category_id: str) -> dict | None:
+    token = await get_app_access_token()
     headers = {
         "Client-ID": CLIENT_ID,
-        "Authorization": f"Bearer {await get_app_access_token()}",
+        "Authorization": f"Bearer {token}",
     }
-    timeout = aiohttp.ClientTimeout(total=10)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
+    async with twitch_http.client() as session:
         async with session.get(
-            url,
+            GAMES_URL,
             headers=headers,
             params={"id": category_id},
         ) as resp:
+            if resp.status == 401:
+                invalidate_app_token(token)
             if resp.status != 200:
                 body = await resp.text()
                 raise RuntimeError(
@@ -57,6 +73,9 @@ async def get_game_by_category_id(category_id: str | int) -> dict | None:
                 )
             payload = await resp.json()
 
+    if len(_game_cache) >= 1024:
+        _game_cache.pop(next(iter(_game_cache)))
+    now = time.monotonic()
     rows = payload.get("data") or []
     if not rows:
         _game_cache[category_id] = (now + 300, None)
@@ -73,24 +92,35 @@ async def get_game_by_category_id(category_id: str | int) -> dict | None:
     return result
 
 
-async def get_app_access_token():
-    now = time.time()
-    cached = _app_token_cache.get("token")
-    if cached and _app_token_cache.get("expires_at", 0.0) > now + 60:
-        return cached
+def invalidate_app_token(rejected: str) -> None:
+    """A delayed 401 must not evict a more recently issued token."""
+    if _app_token_cache.get("token") == rejected:
+        _app_token_cache.clear()
 
-    url = "https://id.twitch.tv/oauth2/token"
+
+async def get_app_access_token() -> str:
+    cached = _app_token_cache.get("token")
+    if cached and _app_token_cache.get("expires_at", 0.0) > time.monotonic() + 60:
+        return cached
+    return await twitch_http.shared_read("app-token", CLIENT_ID, _fetch_app_token)
+
+
+async def _fetch_app_token() -> str:
     params = {
         "client_id": CLIENT_ID,
         "client_secret": CLIENT_SECRET,
         "grant_type": "client_credentials",
     }
-
-    async with aiohttp.ClientSession() as session:
-        async with session.post(url, params=params) as resp:
+    async with twitch_http.client() as session:
+        async with session.post(TOKEN_URL, data=params, allow_redirects=False) as resp:
+            if resp.status != 200:
+                raise RuntimeError(f"Twitch application token unavailable (HTTP {resp.status})")
             data = await resp.json()
 
-    token = data["access_token"]
-    _app_token_cache["token"] = token
-    _app_token_cache["expires_at"] = time.time() + int(data.get("expires_in", 4000000))
+    token = data.get("access_token")
+    if not isinstance(token, str) or not token.strip():
+        raise RuntimeError("Twitch returned no application token")
+    # Do not assume a lifetime for tokens without expiry information.
+    expires = int(data.get("expires_in") or 0)
+    _app_token_cache.update(token=token, expires_at=time.monotonic() + expires)
     return token

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from services import twitch_http
 import config.settings as settings
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -47,24 +48,22 @@ async def _helix_get(path: str, params: dict[str, str | int]) -> dict:
             "Client-ID": settings.CLIENT_ID or "",
             "Authorization": f"Bearer {access_token}",
         }
-        async with aiohttp.ClientSession() as http:
+        async with twitch_http.client() as http:
             async with http.get(
                 f"{TWITCH_API}{path}",
                 headers=headers,
                 params=params,
                 timeout=aiohttp.ClientTimeout(total=20),
             ) as response:
-                if response.status == 401 and not refreshed:
-                    refreshed_token = await try_refresh_token()
-                    if refreshed_token:
-                        refreshed = True
-                        continue
-                if response.status != 200:
-                    body = await response.text()
-                    raise RuntimeError(
-                        f"Twitch Helix {path} returned HTTP {response.status}: {body[:300]}"
-                    )
-                return await response.json()
+                if response.status == 200:
+                    return await response.json()
+                status = response.status
+                body = await response.text()
+        # Give back the Helix connection before waiting for token rotation.
+        if status == 401 and not refreshed and await try_refresh_token(access_token):
+            refreshed = True
+            continue
+        raise RuntimeError(f"Twitch Helix {path} returned HTTP {status}: {body[:300]}")
 
 
 async def _resolve_channel_and_moderator() -> tuple[str, str, str]:
@@ -74,7 +73,7 @@ async def _resolve_channel_and_moderator() -> tuple[str, str, str]:
 
     token_info = await validate_token(access_token)
     if not token_info:
-        refreshed_token = await try_refresh_token()
+        refreshed_token = await try_refresh_token(access_token)
         if refreshed_token:
             access_token = refreshed_token
             token_info = await validate_token(access_token)

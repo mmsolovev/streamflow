@@ -80,11 +80,7 @@ def _stub_http(monkeypatch, status: int, body: dict):
     def factory(*args, **kwargs):
         return _FakeClient(response)
 
-    monkeypatch.setattr(
-        twitch_oauth,
-        "aiohttp",
-        SimpleNamespace(ClientSession=factory, ClientTimeout=lambda total: None),
-    )
+    monkeypatch.setattr(twitch_oauth.twitch_http, "client", factory)
 
 
 # --- build_authorize_url ---

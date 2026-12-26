@@ -1,11 +1,12 @@
 """Database backed Twitch token rotation."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import TwitchAuthorization, TwitchStreamerAuthorization
 from backend.config import get_backend_settings
 from backend.security.token_crypto import (
@@ -30,7 +31,7 @@ async def _rotate(session: AsyncSession, authorization) -> str:
     Общая логика для обычного и «стримерского» токена: обе строки имеют
     одинаковый набор полей (access_token/refresh_token/expires_at/...).
     """
-    now = datetime.utcnow()
+    now = utc_now_naive()
     settings = get_backend_settings()
     refresh_before = now + timedelta(seconds=settings.twitch_token_refresh_skew_seconds)
     if authorization.expires_at is None or authorization.expires_at > refresh_before:

@@ -5,12 +5,13 @@
 
 БД и сеть подменяются фейками; шифрование — реальное (с тестовым ключом).
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
 from cryptography.fernet import Fernet
 
+import backend.security.token_crypto as token_crypto
 import backend.security.twitch_tokens as twitch_tokens
 from backend.security.token_crypto import decrypt_token
 from backend.security.twitch_tokens import (
@@ -18,6 +19,7 @@ from backend.security.twitch_tokens import (
     get_twitch_access_token,
     _rotate,
 )
+from utils.time_utils import utc_now_naive
 
 VALID_KEY = Fernet.generate_key().decode()
 SETTINGS = SimpleNamespace(
@@ -29,6 +31,7 @@ SETTINGS = SimpleNamespace(
 @pytest.fixture(autouse=True)
 def _settings(monkeypatch):
     monkeypatch.setattr(twitch_tokens, "get_backend_settings", lambda: SETTINGS)
+    monkeypatch.setattr(token_crypto, "get_backend_settings", lambda: SETTINGS)
 
 
 class FakeResult:
@@ -70,7 +73,7 @@ def _authorization(expires_at, access="old-access", refresh="old-refresh"):
 
 
 async def test_rotate_returns_stored_token_when_fresh():
-    auth = _authorization(datetime.utcnow() + timedelta(hours=1))
+    auth = _authorization(utc_now_naive() + timedelta(hours=1))
     session = FakeSession()
 
     token = await _rotate(session, auth)
@@ -95,7 +98,7 @@ async def test_rotate_within_skew_refreshes(monkeypatch):
     monkeypatch.setattr(twitch_tokens, "refresh_access_token", fake_refresh)
 
     # Истекает через минуту — внутри skew (300 с), нужна ротация.
-    auth = _authorization(datetime.utcnow() + timedelta(minutes=1))
+    auth = _authorization(utc_now_naive() + timedelta(minutes=1))
     session = FakeSession()
 
     token = await _rotate(session, auth)
@@ -116,7 +119,7 @@ async def test_rotate_keeps_old_refresh_when_response_has_none(monkeypatch):
 
     monkeypatch.setattr(twitch_tokens, "refresh_access_token", fake_refresh)
 
-    auth = _authorization(datetime.utcnow() - timedelta(minutes=1))
+    auth = _authorization(utc_now_naive() - timedelta(minutes=1))
     await _rotate(FakeSession(), auth)
 
     assert decrypt_token(auth.refresh_token_encrypted) == "old-refresh"
@@ -128,7 +131,7 @@ async def test_rotate_expired_sets_no_expiry_without_expires_in(monkeypatch):
 
     monkeypatch.setattr(twitch_tokens, "refresh_access_token", fake_refresh)
 
-    auth = _authorization(datetime.utcnow() - timedelta(minutes=1))
+    auth = _authorization(utc_now_naive() - timedelta(minutes=1))
     await _rotate(FakeSession(), auth)
 
     assert auth.expires_at is None
@@ -141,7 +144,7 @@ async def test_rotate_without_access_token_raises():
 
 
 async def test_rotate_without_refresh_token_raises():
-    auth = _authorization(datetime.utcnow() - timedelta(hours=1))
+    auth = _authorization(utc_now_naive() - timedelta(hours=1))
     auth.refresh_token_encrypted = None
     with pytest.raises(RuntimeError, match="refresh token is not available"):
         await _rotate(FakeSession(), auth)
@@ -163,14 +166,14 @@ async def test_get_streamer_access_token_missing_row():
 
 
 async def test_get_twitch_access_token_returns_rotated():
-    auth = _authorization(datetime.utcnow() + timedelta(hours=1))
+    auth = _authorization(utc_now_naive() + timedelta(hours=1))
     session = FakeSession(authorization=auth)
 
     assert await get_twitch_access_token(session, user_id=1) == "old-access"
 
 
 async def test_get_streamer_access_token_returns_rotated():
-    auth = _authorization(datetime.utcnow() + timedelta(hours=1))
+    auth = _authorization(utc_now_naive() + timedelta(hours=1))
     session = FakeSession(authorization=auth)
 
     assert await get_streamer_access_token(session, user_id=1) == "old-access"
