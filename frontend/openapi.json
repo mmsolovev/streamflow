@@ -1731,6 +1731,398 @@
         }
       }
     },
+    "/api/v1/interactive/lotto": {
+      "get": {
+        "tags": [
+          "lotto"
+        ],
+        "summary": "Get Lotto",
+        "operationId": "get_lotto_api_v1_interactive_lotto_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LottoState"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Раунд и призы не изменились"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "lotto"
+        ],
+        "summary": "Play",
+        "operationId": "play_api_v1_interactive_lotto_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LottoAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LottoState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/interactive/lotto/history": {
+      "get": {
+        "tags": [
+          "lotto"
+        ],
+        "summary": "Get History",
+        "operationId": "get_history_api_v1_interactive_lotto_history_get",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LottoHistory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/interactive/lotto/vip": {
+      "post": {
+        "tags": [
+          "lotto"
+        ],
+        "summary": "Prize",
+        "operationId": "prize_api_v1_interactive_lotto_vip_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LottoPrize"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LottoState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/interactive/lotto/vip/decision": {
+      "post": {
+        "tags": [
+          "lotto"
+        ],
+        "summary": "Decide Prize",
+        "operationId": "decide_prize_api_v1_interactive_lotto_vip_decision_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LottoVipDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LottoState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/calendar": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Calendar Events",
+        "operationId": "calendar_events_api_v1_calendar_get",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CalendarEvent"
+                  },
+                  "title": "Response Calendar Events Api V1 Calendar Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/calendar/holidays": {
+      "get": {
+        "tags": [
+          "calendar"
+        ],
+        "summary": "Calendar Holidays",
+        "description": "Local calendar dates, independent of time zone. The end date is exclusive.",
+        "operationId": "calendar_holidays_api_v1_calendar_holidays_get",
+        "parameters": [
+          {
+            "name": "start",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "End"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/CalendarHoliday"
+                    }
+                  },
+                  "propertyNames": {
+                    "format": "date"
+                  },
+                  "title": "Response Calendar Holidays Api V1 Calendar Holidays Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/ng2027": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Recap",
+        "operationId": "recap_api_v1_events_ng2027_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YearRecap"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/ng2027/clips": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Clips",
+        "operationId": "clips_api_v1_events_ng2027_clips_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipAwards"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events/ng2027/video": {
+      "patch": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Update Video",
+        "operationId": "update_video_api_v1_events_ng2027_video_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Video"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/filters": {
       "get": {
         "tags": [
@@ -3095,6 +3487,23 @@
         "operationId": "list_releases_api_v1_releases_get",
         "parameters": [
           {
+            "name": "game_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Game Id"
+            }
+          },
+          {
             "name": "search",
             "in": "query",
             "required": false,
@@ -4155,6 +4564,31 @@
         }
       }
     },
+    "/api/v1/admin/roles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Roles",
+        "operationId": "list_roles_api_v1_admin_roles_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminRoleView"
+                  },
+                  "type": "array",
+                  "title": "Response List Roles Api V1 Admin Roles Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -4201,6 +4635,22 @@
               "minimum": 0,
               "default": 0,
               "title": "Offset"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Role"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
             }
           }
         ],
@@ -5244,6 +5694,26 @@
         ],
         "title": "ActionAcceptedOut"
       },
+      "AdminRoleView": {
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "type": "array",
+            "title": "Capabilities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role",
+          "capabilities"
+        ],
+        "title": "AdminRoleView"
+      },
       "AdminUserPage": {
         "properties": {
           "items": {
@@ -5304,8 +5774,14 @@
             "title": "Display Name"
           },
           "role": {
-            "type": "string",
-            "title": "Role"
+            "$ref": "#/components/schemas/Role"
+          },
+          "assignable_roles": {
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "type": "array",
+            "title": "Assignable Roles"
           },
           "display_role": {
             "type": "string",
@@ -5346,6 +5822,7 @@
         "required": [
           "id",
           "role",
+          "assignable_roles",
           "display_role"
         ],
         "title": "AdminUserView"
@@ -5962,6 +6439,70 @@
         "title": "BotCommandView",
         "description": "Команда Twitch-бота из реестра `bot_commands`."
       },
+      "CalendarEvent": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "streams",
+              "releases"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "starts_at"
+        ],
+        "title": "CalendarEvent"
+      },
+      "CalendarHoliday": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "desc": {
+            "type": "string",
+            "title": "Desc"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "desc"
+        ],
+        "title": "CalendarHoliday"
+      },
+      "Capability": {
+        "type": "string",
+        "enum": [
+          "recommend",
+          "edit_tables",
+          "admin_commands",
+          "manage_editors",
+          "host_lotto",
+          "manage_staff",
+          "manage_service_ban"
+        ],
+        "title": "Capability"
+      },
       "ChannelInfo": {
         "properties": {
           "login": {
@@ -6047,6 +6588,33 @@
           "message"
         ],
         "title": "ChatLogView"
+      },
+      "ClipAwards": {
+        "properties": {
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/RankedClip"
+            },
+            "type": "array",
+            "title": "Clips"
+          },
+          "clipmaker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Clipmaker"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "clips",
+          "clipmaker"
+        ],
+        "title": "ClipAwards"
       },
       "ClipTagsUpdateIn": {
         "properties": {
@@ -6238,6 +6806,41 @@
         ],
         "title": "ClipView"
       },
+      "Clipmaker": {
+        "properties": {
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "views": {
+            "type": "integer",
+            "title": "Views"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_url",
+          "name",
+          "views",
+          "count"
+        ],
+        "title": "Clipmaker"
+      },
       "CurrentStreamGame": {
         "properties": {
           "key": {
@@ -6375,6 +6978,13 @@
             },
             "type": "array",
             "title": "Mentioned Logins"
+          },
+          "mentioned_display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Mentioned Display Names"
           },
           "last_sample_at": {
             "anyOf": [
@@ -7811,6 +8421,240 @@
           "interested"
         ],
         "title": "InterestUpdateOut"
+      },
+      "LottoAction": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "open",
+              "start",
+              "draw",
+              "cancel"
+            ],
+            "title": "Action"
+          },
+          "round_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Id"
+          },
+          "turn": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Turn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "round_id",
+          "turn"
+        ],
+        "title": "LottoAction"
+      },
+      "LottoHistory": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LottoWinner"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "type": "object",
+        "required": [
+          "history",
+          "next_before"
+        ],
+        "title": "LottoHistory"
+      },
+      "LottoPrize": {
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "title": "Ticket Id"
+          },
+          "days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "days"
+        ],
+        "title": "LottoPrize"
+      },
+      "LottoState": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LottoWinner"
+            },
+            "type": "array",
+            "title": "History"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          },
+          "round_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Round Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "draws": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Draws"
+          },
+          "tickets": {
+            "items": {
+              "$ref": "#/components/schemas/Ticket"
+            },
+            "type": "array",
+            "title": "Tickets"
+          }
+        },
+        "type": "object",
+        "required": [
+          "history",
+          "next_before",
+          "round_id",
+          "status",
+          "draws",
+          "tickets"
+        ],
+        "title": "LottoState"
+      },
+      "LottoVipDecision": {
+        "properties": {
+          "ticket_id": {
+            "type": "integer",
+            "title": "Ticket Id"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "manual"
+            ],
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket_id",
+          "revision",
+          "decision"
+        ],
+        "title": "LottoVipDecision"
+      },
+      "LottoWinner": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "round_id": {
+            "type": "integer",
+            "title": "Round Id"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          },
+          "vip_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vip Until"
+          },
+          "vip_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vip Status"
+          },
+          "vip_revision": {
+            "type": "integer",
+            "title": "Vip Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "round_id",
+          "finished_at",
+          "vip_until",
+          "vip_status",
+          "vip_revision"
+        ],
+        "title": "LottoWinner"
       },
       "MediaFilterOption": {
         "properties": {
@@ -9780,6 +10624,78 @@
         ],
         "title": "PreviewView"
       },
+      "RankedClip": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "url",
+          "thumbnail_url",
+          "views"
+        ],
+        "title": "RankedClip"
+      },
+      "RankedItem": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "type": "integer",
+            "title": "Value"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "image_url"
+        ],
+        "title": "RankedItem"
+      },
       "RecommendationActionOut": {
         "properties": {
           "outcome": {
@@ -10502,6 +11418,17 @@
         ],
         "title": "ReviewIn"
       },
+      "Role": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "streamer",
+          "admin",
+          "editor",
+          "user"
+        ],
+        "title": "Role"
+      },
       "RoleChangeBody": {
         "properties": {
           "role": {
@@ -10520,6 +11447,16 @@
               }
             ],
             "title": "Reason"
+          },
+          "expected_role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -10854,6 +11791,42 @@
           "is_active"
         ],
         "title": "SocialLinkView"
+      },
+      "StreamAward": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "value": {
+            "type": "integer",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "started_at",
+          "title",
+          "value"
+        ],
+        "title": "StreamAward"
       },
       "StreamParticipant": {
         "properties": {
@@ -11288,6 +12261,45 @@
         ],
         "title": "TemplatePreviewIn"
       },
+      "Ticket": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "numbers": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Numbers"
+          },
+          "won": {
+            "type": "boolean",
+            "title": "Won"
+          },
+          "winning_cells": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Winning Cells"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "numbers",
+          "won",
+          "winning_cells"
+        ],
+        "title": "Ticket"
+      },
       "UserSuggestion": {
         "properties": {
           "login": {
@@ -11433,6 +12445,47 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Video": {
+        "properties": {
+          "youtube_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Youtube Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "youtube_id"
+        ],
+        "title": "Video"
+      },
+      "VideoInput": {
+        "properties": {
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "VideoInput"
       },
       "VipStealSettingsUpdate": {
         "properties": {
@@ -11733,6 +12786,91 @@
           "checked_at"
         ],
         "title": "VodCheckOut"
+      },
+      "YearRecap": {
+        "properties": {
+          "youtube_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Youtube Id"
+          },
+          "streams": {
+            "type": "integer",
+            "title": "Streams"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "peak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak"
+          },
+          "messages": {
+            "type": "integer",
+            "title": "Messages"
+          },
+          "chatters": {
+            "items": {
+              "$ref": "#/components/schemas/RankedItem"
+            },
+            "type": "array",
+            "title": "Chatters"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/RankedItem"
+            },
+            "type": "array",
+            "title": "Games"
+          },
+          "marathon": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamAward"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "loudest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StreamAward"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "youtube_id",
+          "streams",
+          "minutes",
+          "peak",
+          "messages",
+          "chatters",
+          "games",
+          "marathon",
+          "loudest"
+        ],
+        "title": "YearRecap"
       },
       "backend__schemas__media__RecordingView": {
         "properties": {

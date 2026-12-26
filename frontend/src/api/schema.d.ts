@@ -525,6 +525,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/interactive/lotto": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Lotto */
+        get: operations["get_lotto_api_v1_interactive_lotto_get"];
+        put?: never;
+        /** Play */
+        post: operations["play_api_v1_interactive_lotto_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interactive/lotto/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get History */
+        get: operations["get_history_api_v1_interactive_lotto_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interactive/lotto/vip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Prize */
+        post: operations["prize_api_v1_interactive_lotto_vip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/interactive/lotto/vip/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Prize */
+        post: operations["decide_prize_api_v1_interactive_lotto_vip_decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Calendar Events */
+        get: operations["calendar_events_api_v1_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/holidays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Calendar Holidays
+         * @description Local calendar dates, independent of time zone. The end date is exclusive.
+         */
+        get: operations["calendar_holidays_api_v1_calendar_holidays_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/ng2027": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recap */
+        get: operations["recap_api_v1_events_ng2027_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/ng2027/clips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Clips */
+        get: operations["clips_api_v1_events_ng2027_clips_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/ng2027/video": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Video */
+        patch: operations["update_video_api_v1_events_ng2027_video_patch"];
+        trace?: never;
+    };
     "/api/v1/media/filters": {
         parameters: {
             query?: never;
@@ -1266,6 +1423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Roles */
+        get: operations["list_roles_api_v1_admin_roles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users": {
         parameters: {
             query?: never;
@@ -1641,6 +1815,12 @@ export interface components {
             /** Run Id */
             run_id?: number | null;
         };
+        /** AdminRoleView */
+        AdminRoleView: {
+            role: components["schemas"]["Role"];
+            /** Capabilities */
+            capabilities: components["schemas"]["Capability"][];
+        };
         /** AdminUserPage */
         AdminUserPage: {
             /** Items */
@@ -1660,8 +1840,9 @@ export interface components {
             login?: string | null;
             /** Display Name */
             display_name?: string | null;
-            /** Role */
-            role: string;
+            role: components["schemas"]["Role"];
+            /** Assignable Roles */
+            assignable_roles: components["schemas"]["Role"][];
             /** Display Role */
             display_role: string;
             /**
@@ -1906,6 +2087,35 @@ export interface components {
              */
             rank: number;
         };
+        /** CalendarEvent */
+        CalendarEvent: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "streams" | "releases";
+            /** Id */
+            id: number;
+            /** Title */
+            title: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** CalendarHoliday */
+        CalendarHoliday: {
+            /** Name */
+            name: string;
+            /** Desc */
+            desc: string;
+        };
+        /**
+         * Capability
+         * @enum {string}
+         */
+        Capability: "recommend" | "edit_tables" | "admin_commands" | "manage_editors" | "host_lotto" | "manage_staff" | "manage_service_ban";
         /**
          * ChannelInfo
          * @description Данные канала — для сайдбара (логин, имя, аватар).
@@ -1940,6 +2150,12 @@ export interface components {
             display_name?: string | null;
             /** Message */
             message: string;
+        };
+        /** ClipAwards */
+        ClipAwards: {
+            /** Clips */
+            clips: components["schemas"]["RankedClip"][];
+            clipmaker: components["schemas"]["Clipmaker"] | null;
         };
         /** ClipTagsUpdateIn */
         ClipTagsUpdateIn: {
@@ -1993,6 +2209,17 @@ export interface components {
              * @default []
              */
             tags: string[];
+        };
+        /** Clipmaker */
+        Clipmaker: {
+            /** Image Url */
+            image_url: string | null;
+            /** Name */
+            name: string;
+            /** Views */
+            views: number;
+            /** Count */
+            count: number;
         };
         /**
          * CurrentStreamGame
@@ -2051,6 +2278,10 @@ export interface components {
             channel_url: string;
             /** Mentioned Logins */
             mentioned_logins: string[];
+            /** Mentioned Display Names */
+            mentioned_display_names?: {
+                [key: string]: string;
+            };
             /** Last Sample At */
             last_sample_at?: string | null;
         };
@@ -2476,6 +2707,79 @@ export interface components {
             game_id: number;
             /** Interested */
             interested: boolean;
+        };
+        /** LottoAction */
+        LottoAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "open" | "start" | "draw" | "cancel";
+            /** Round Id */
+            round_id: number | null;
+            /** Turn */
+            turn: number;
+        };
+        /** LottoHistory */
+        LottoHistory: {
+            /** History */
+            history: components["schemas"]["LottoWinner"][];
+            /** Next Before */
+            next_before: number | null;
+        };
+        /** LottoPrize */
+        LottoPrize: {
+            /** Ticket Id */
+            ticket_id: number;
+            /** Days */
+            days: number;
+        };
+        /** LottoState */
+        LottoState: {
+            /** History */
+            history: components["schemas"]["LottoWinner"][];
+            /** Next Before */
+            next_before: number | null;
+            /** Round Id */
+            round_id: number | null;
+            /** Status */
+            status: string;
+            /** Draws */
+            draws: number[];
+            /** Tickets */
+            tickets: components["schemas"]["Ticket"][];
+        };
+        /** LottoVipDecision */
+        LottoVipDecision: {
+            /** Ticket Id */
+            ticket_id: number;
+            /** Revision */
+            revision: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirm" | "manual";
+        };
+        /** LottoWinner */
+        LottoWinner: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Round Id */
+            round_id: number;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /** Vip Until */
+            vip_until: string | null;
+            /** Vip Status */
+            vip_status: string | null;
+            /** Vip Revision */
+            vip_revision: number;
         };
         /** MediaFilterOption */
         MediaFilterOption: {
@@ -3043,6 +3347,26 @@ export interface components {
             /** Vod Urls */
             vod_urls?: string[];
         };
+        /** RankedClip */
+        RankedClip: {
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+            /** Thumbnail Url */
+            thumbnail_url: string | null;
+            /** Views */
+            views: number | null;
+        };
+        /** RankedItem */
+        RankedItem: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /** Image Url */
+            image_url: string | null;
+        };
         /** RecommendationActionOut */
         RecommendationActionOut: {
             /** Outcome */
@@ -3253,12 +3577,18 @@ export interface components {
              */
             outcome: "applied" | "not_applied" | "manual";
         };
+        /**
+         * Role
+         * @enum {string}
+         */
+        Role: "owner" | "streamer" | "admin" | "editor" | "user";
         /** RoleChangeBody */
         RoleChangeBody: {
             /** Role */
             role: string;
             /** Reason */
             reason?: string | null;
+            expected_role?: components["schemas"]["Role"] | null;
         };
         /** RunActionIn */
         RunActionIn: {
@@ -3370,6 +3700,20 @@ export interface components {
             sort_order: number;
             /** Is Active */
             is_active: boolean;
+        };
+        /** StreamAward */
+        StreamAward: {
+            /** Stream Id */
+            stream_id: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Title */
+            title: string | null;
+            /** Value */
+            value: number;
         };
         /**
          * StreamParticipant
@@ -3518,6 +3862,19 @@ export interface components {
             /** Link Label */
             link_label: string;
         };
+        /** Ticket */
+        Ticket: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Numbers */
+            numbers: number[];
+            /** Won */
+            won: boolean;
+            /** Winning Cells */
+            winning_cells: number[];
+        };
         /** UserSuggestion */
         UserSuggestion: {
             /** Login */
@@ -3586,6 +3943,16 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** Video */
+        Video: {
+            /** Youtube Id */
+            youtube_id: string | null;
+        };
+        /** VideoInput */
+        VideoInput: {
+            /** Url */
+            url: string | null;
         };
         /** VipStealSettingsUpdate */
         VipStealSettingsUpdate: {
@@ -3664,6 +4031,25 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+        };
+        /** YearRecap */
+        YearRecap: {
+            /** Youtube Id */
+            youtube_id: string | null;
+            /** Streams */
+            streams: number;
+            /** Minutes */
+            minutes: number;
+            /** Peak */
+            peak: number | null;
+            /** Messages */
+            messages: number;
+            /** Chatters */
+            chatters: components["schemas"]["RankedItem"][];
+            /** Games */
+            games: components["schemas"]["RankedItem"][];
+            marathon: components["schemas"]["StreamAward"] | null;
+            loudest: components["schemas"]["StreamAward"] | null;
         };
         /** RecordingView */
         backend__schemas__media__RecordingView: {
@@ -4766,6 +5152,302 @@ export interface operations {
             };
         };
     };
+    get_lotto_api_v1_interactive_lotto_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LottoState"];
+                };
+            };
+            /** @description Раунд и призы не изменились */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    play_api_v1_interactive_lotto_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LottoAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LottoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_interactive_lotto_history_get: {
+        parameters: {
+            query: {
+                before: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LottoHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    prize_api_v1_interactive_lotto_vip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LottoPrize"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LottoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_prize_api_v1_interactive_lotto_vip_decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LottoVipDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LottoState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calendar_events_api_v1_calendar_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarEvent"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calendar_holidays_api_v1_calendar_holidays_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["CalendarHoliday"][];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recap_api_v1_events_ng2027_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearRecap"];
+                };
+            };
+        };
+    };
+    clips_api_v1_events_ng2027_clips_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClipAwards"];
+                };
+            };
+        };
+    };
+    update_video_api_v1_events_ng2027_video_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Video"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_media_filters_api_v1_media_filters_get: {
         parameters: {
             query: {
@@ -5628,6 +6310,7 @@ export interface operations {
     list_releases_api_v1_releases_get: {
         parameters: {
             query?: {
+                game_id?: number | null;
                 search?: string | null;
                 sort?: string | null;
                 direction?: string | null;
@@ -6234,12 +6917,33 @@ export interface operations {
             };
         };
     };
+    list_roles_api_v1_admin_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRoleView"][];
+                };
+            };
+        };
+    };
     list_users_api_v1_admin_users_get: {
         parameters: {
             query?: {
                 q?: string | null;
                 limit?: number;
                 offset?: number;
+                role?: components["schemas"]["Role"] | null;
             };
             header?: never;
             path?: never;
