@@ -394,7 +394,7 @@ ChatLogService (в процессе бота)
 |---|---|
 | **Pipeline как CLI** | Все оркестраторы — `python -m pipeline.orchestrator.*`. Нет встроенного планировщика |
 | **Резервная выгрузка в Sheets** | `sync_sheets.py` заменяет строки шести листов данными PostgreSQL. Синхронизация читает метаданные листов для записи и оформления |
-| **Sliding-window rate limiter** | `_SlidingWindowRateLimiter` в `ingest/igdb_api.py` (4 req/s для IGDB) |
+| **Sliding-window rate limiter** | `_SlidingWindowRateLimiter` в `pipeline/ingest/igdb_api.py`, [разделение лимита IGDB между процессами](DATA_SOURCES.md#igdb) |
 | **Debounced sheets sync** | `RecommendationSheetsSyncScheduler` (15s debounce после `!рек`) |
 | **Kill-switch** | `runtime.BOT_ENABLED` — блокирует все команды кроме `!старт` |
 | **VOD matching** | `streams_transform.py` — по дате ±1 день + пересечение title |
@@ -452,8 +452,9 @@ backend/
 - Админские операции проверяют capability через `services/authz_service.py`
   и пишут `moderation_audit`.
 - Фоновая задача в `lifespan` чистит истёкшие `web_sessions`.
-- Деплой: сервис `backend` в `docker-compose.yml` (порт 8001, healthcheck,
-  `alembic upgrade head` при старте).
+- В Compose API на порту 8001 и бот зависят от успешного завершения
+  `migrate`. Все три процесса используют один образ. Порядок обновления
+  описан в [инструкции по деплою](DEPLOYMENT.md).
 
 Контракт и примеры — [API.md](API.md).
 
@@ -495,3 +496,35 @@ poller ──► Twitch Helix VOD ──► edit_message_text/caption ──► 
 - Ручная правка поста стримером блокирует автоматику (`skipped`).
 
 Подробно — [TELEGRAM.md](TELEGRAM.md).
+
+## Совместная нагрузка на CPU, память и PostgreSQL
+
+Отдельный тест `tests/integration/benchmark_mixed.py` запускается вручную.
+Для него нужны тестовые зависимости, дополнительный пакет `psutil` и
+`TEST_PG_BIN` с путём к каталогу bin PostgreSQL. Запускать в чистой копии
+без рабочих секретов. Тест создаёт временный кластер и применяет миграции.
+
+```shell
+python -m tests.integration.benchmark_mixed --single-cpu
+python -m tests.integration.benchmark_mixed --two-cpus
+python -m pytest tests/integration/benchmark_mixed.py -s -q
+```
+
+Первые две команды ограничивают число доступных логических процессоров
+на системах с поддержкой CPU affinity. Третья использует доступные ядра.
+Три прогретых процесса обслуживают запросы к каталогу FastAPI через ASGI,
+вызовы сервисов команд игр и стримов, а также запись ETL. Тест не запускает
+бота, фоновые службы FastAPI и отправку сообщений. Сначала каждый компонент
+получает нагрузку отдельно, затем все вместе при обычном и удвоенном потоке.
+После пика повторяется обычный поток.
+
+В строках `LOAD` указаны среднее число занятых ядер (`cores`), максимум
+средней загрузки за интервалы от секунды (`peak`), пики памяти в МиБ
+(`mib`), время выполнения (`p95_ms`) и задержка планового старта (`lag_ms`).
+На Windows измеряются private bytes, на Linux сумма RSS повторно учитывает
+общие страницы. В `pg.sessions` входят свободные соединения всех трёх пулов,
+соединение наблюдателя исключено. `pool` показывает максимум одновременно
+выданных соединений конкретного процесса. Пики отдельных процессов могут
+приходиться на разное время. Опрос каждые ~50 мс может пропустить короткие
+запросы и блокировки. После каждой фазы проверяется возврат соединений
+и отсутствие незакрытых транзакций.
