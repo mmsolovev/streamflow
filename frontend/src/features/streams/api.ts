@@ -44,6 +44,7 @@ export interface StreamTags {
   stream_id: number
   stream_title: string
   tags: string[]
+  overrides: { name: string; decision: 'include' | 'exclude' | 'legacy' }[]
 }
 
 /** Доступные значения тегов, дат и участников — для меню фильтров. */
@@ -57,8 +58,10 @@ export function getStreamTags(streamId: number): Promise<StreamTags> {
   return api.get<StreamTags>(`/streams/${streamId}/tags`).then((response) => response.data)
 }
 
-export function updateStreamTags(streamId: number, tags: string[]): Promise<StreamTags> {
-  return api.patch<StreamTags>(`/streams/${streamId}/tags`, { tags }).then((response) => response.data)
+export function updateStreamTags(streamId: number, tags: string[], expected: string[], reset: string[]): Promise<StreamTags> {
+  return api.patch<StreamTags>(`/streams/${streamId}/tags`, {
+    tags, expected_tags: expected, reset_tags: reset,
+  }).then((response) => response.data)
 }
 
 export function listStreamTagOptions(): Promise<{ id: number; name: string; slug: string | null; abbreviation: string | null }[]> {

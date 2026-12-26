@@ -242,13 +242,12 @@ export function StreamsView() {
 
   const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [date, setDateState] = useState(() => searchParams.get('date') ?? '')
+  const date = searchParams.get('date') ?? ''
   const streamIdParam = Number(searchParams.get('stream_id'))
   const streamId =
     Number.isInteger(streamIdParam) && streamIdParam > 0 ? streamIdParam : undefined
 
   const setDate = useCallback((value: string) => {
-    setDateState(value)
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous)
       if (value) next.set('date', value)
@@ -257,9 +256,6 @@ export function StreamsView() {
       return next
     }, { replace: true })
   }, [setSearchParams])
-  useEffect(() => {
-    setDateState(searchParams.get('date') ?? '')
-  }, [searchParams])
   const [editMode, setEditMode] = useState(false)
   const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{

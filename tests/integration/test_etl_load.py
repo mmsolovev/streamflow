@@ -1,6 +1,6 @@
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -10,7 +10,7 @@ from database.models import (
     GameStats, Stream, StreamGame, Tag, game_tags,
 )
 from pipeline.ingest.twitchtracker_parser import (
-    StreamPageData, TitleChange, StreamGameEntry, TwitchTrackerGameRow, TwitchTrackerStreamRow,
+    StreamPageData, TitleChange, StreamGameEntry, TwitchTrackerGameRow, TwitchTrackerStreamRow, load_streams_json,
 )
 from pipeline.load import load_stream_page as pages
 from pipeline.load import load_game_meta as meta, load_game_stats as stats, load_games as games
@@ -222,3 +222,36 @@ async def test_summary_preserves_repeated_game_segments(pg_session):
     assert (await db.scalars(select(StreamGame.duration_minutes).order_by(StreamGame.position))).all() == [
         None, None, 15,
     ]
+
+
+async def test_tracker_same_day_midnight_and_incomplete_reimport(pg_session, monkeypatch, tmp_path):
+    db = pg_session
+    monkeypatch.setattr(streams, "tracker_to_utc", lambda dt: dt - timedelta(hours=3))
+    late = TwitchTrackerStreamRow(date=datetime(2026, 1, 1, 23, 30), duration_hours=2,
+                                  avg_viewers=15, max_viewers=22, followers=3, views=80,
+                                  title="Late", games=["Inside"])
+    early = replace(late, date=datetime(2026, 1, 1, 20, 30), title="Early", games=["Portal"])
+    after = replace(late, date=datetime(2026, 1, 2, 2, 30), title="After")
+    assert (await streams.sync_streams(db, [after, late, early], {})).added == 3
+    await db.commit()
+    db.expunge_all()
+    assert (await streams.sync_streams(db, [early, late, after], {})).unchanged == 3
+    rows = (await db.scalars(select(Stream).order_by(Stream.started_at))).all()
+    assert [(s.title, s.started_at) for s in rows] == [
+        (r.title, r.date - timedelta(hours=3)) for r in [early, late, after]
+    ]
+    middle = rows[1]
+    middle.title = "Manual"
+    segment = await db.scalar(select(StreamGame).where(StreamGame.stream_id == middle.id))
+    segment.duration_minutes = 91
+    await db.commit()
+    db.expunge_all()
+    path = tmp_path / "partial.json"
+    path.write_text('[{"date":"01/Jan/2026 23:30","title":" ","followers":0,"views":null}]', encoding="utf8")
+    assert (await streams.sync_streams(db, load_streams_json(path), {})).updated == 1
+    await db.commit()
+    db.expunge_all()
+    saved = (await db.execute(select(Stream, StreamGame).join(StreamGame)
+                              .where(Stream.external_id == late.date.isoformat()))).one()
+    assert (saved.Stream.title, saved.Stream.duration_minutes, saved.Stream.views_gained,
+            saved.Stream.followers_gained, saved.StreamGame.duration_minutes) == ("Manual", 120, 80, 0, 91)
