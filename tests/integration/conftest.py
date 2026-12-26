@@ -6,7 +6,9 @@ import socket
 import subprocess
 from tempfile import TemporaryDirectory
 
+import asyncpg
 import pytest
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from database.db import AsyncSessionLocal
@@ -51,6 +53,31 @@ def _run_cluster(root, binaries):
         yield url
     finally:
         subprocess.run([*ctl, "-m", "fast", "stop"], check=True)
+
+
+@pytest.fixture
+async def pg_sessions(pg_url, monkeypatch):
+    """Isolate real commits across HTTP requests, workers and service sessions."""
+    url = make_url(pg_url)
+    admin = await asyncpg.connect(
+        host=url.host, port=url.port, user=url.username, password=url.password, database="template1",
+    )
+    name = "case_" + secrets.token_hex(8)
+    try:
+        # Only the disposable cluster's postgres database has been migrated.
+        await admin.execute(f"CREATE DATABASE {name} TEMPLATE postgres")
+        engine = create_async_engine(
+            url.set(database=name), connect_args={"server_settings": {"lock_timeout": "3s"}},
+        )
+        try:
+            # All modules that imported the shared factory see this binding.
+            monkeypatch.setitem(AsyncSessionLocal.kw, "bind", engine)
+            yield AsyncSessionLocal
+        finally:
+            await engine.dispose()
+            await admin.execute(f"DROP DATABASE {name}")
+    finally:
+        await admin.close()
 
 
 @pytest.fixture
