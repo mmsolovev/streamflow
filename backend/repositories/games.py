@@ -3,9 +3,11 @@ from __future__ import annotations
 
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, literal, or_, select, true
+from sqlalchemy.dialects.postgresql import aggregate_order_by, insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataHLTB,
@@ -317,21 +319,6 @@ async def list_current_stream_games(session: AsyncSession) -> list[dict]:
     )
 
 
-async def _flags_map(session: AsyncSession, streamer_id: int, game_ids: list[int]) -> dict[int, tuple[bool, bool]]:
-    if not game_ids:
-        return {}
-    result = await session.execute(
-        select(streamer_games).where(
-            streamer_games.c.streamer_id == streamer_id,
-            streamer_games.c.game_id.in_(game_ids),
-        )
-    )
-    return {
-        row.game_id: (bool(row.liked), bool(row.completed))
-        for row in result.all()
-    }
-
-
 async def _game_streams(
     session: AsyncSession, game_id: int, *, limit: int | None = None, offset: int = 0
 ) -> tuple[list[dict], int]:
@@ -389,17 +376,6 @@ async def _game_streams(
     )
 
 
-async def _is_interested(session: AsyncSession, streamer_id: int, game_id: int) -> bool:
-    """Отметка «Интересно» из листа «РЕЛИЗЫ»."""
-    result = await session.execute(
-        select(streamer_games.c.interested).where(
-            streamer_games.c.streamer_id == streamer_id,
-            streamer_games.c.game_id == game_id,
-        )
-    )
-    return bool(result.scalar_one_or_none() or False)
-
-
 async def _user_recommendations_count(session: AsyncSession, game_id: int) -> int:
     """Число рекомендаций без псевдопользователя Twitch (как в листе «Советы»)."""
     twitch_ids = (
@@ -439,7 +415,7 @@ def _sheets_presence(
     * «Советы» — есть рекомендация (без псевдопользователя Twitch), а релиз
       уже состоялся.
     """
-    now = datetime.utcnow()
+    now = utc_now_naive()
     recent_cutoff = datetime.combine(
         now.date() - timedelta(days=RECENT_RELEASE_DAYS - 1), time.min
     )
@@ -455,60 +431,8 @@ def _sheets_presence(
     return in_games, in_releases, in_recommendations
 
 
-async def _tags_map(session: AsyncSession, game_ids: list[int]) -> dict[int, str]:
-    result = {}
-    if not game_ids:
-        return result
-    ids = list(game_ids)
-
-    genres_result = await session.execute(
-        select(game_tag_links.c.game_id, func.coalesce(Tag.abbreviation, Tag.name))
-        .join(Tag, Tag.id == game_tag_links.c.tag_id)
-        .where(game_tag_links.c.game_id.in_(ids), Tag.tag_type == "genre")
-    )
-    genres_by_game: dict[int, list[str]] = {gid: [] for gid in ids}
-    for game_id, value in genres_result.all():
-        if value:
-            genres_by_game.setdefault(game_id, []).append(value)
-
-    platforms_result = await session.execute(
-        select(game_tag_links.c.game_id, func.coalesce(Tag.abbreviation, Tag.name))
-        .join(Tag, Tag.id == game_tag_links.c.tag_id)
-        .where(
-            game_tag_links.c.game_id.in_(ids),
-            Tag.tag_type == "platform",
-            Tag.name.in_(_LIGHT_PLATFORMS),
-        )
-        .order_by(Tag.name)
-    )
-    platforms_by_game: dict[int, list[str]] = {gid: [] for gid in ids}
-    for game_id, value in platforms_result.all():
-        platforms_by_game.setdefault(game_id, []).append(value)
-
-    for game_id in ids:
-        parts = [
-            part for part in [", ".join(platforms_by_game.get(game_id, [])), ", ".join(genres_by_game.get(game_id, []))] if part
-        ]
-        result[game_id] = " | ".join(parts)
-    return result
-
-
-def _rank_and_order(items: list[dict]) -> list[dict]:
-    items.sort(key=lambda r: (-(r["duration_minutes"] or 0), r["name"].casefold()))
-    for rank, row in enumerate(items, start=1):
-        row["rank"] = rank
-    items.sort(
-        key=lambda r: (
-            r["last_stream"] is None,
-            -(r["last_stream"].timestamp()) if r["last_stream"] else 0,
-            r["name"].casefold(),
-        )
-    )
-    return items
-
-
-def _ranked_games_subquery():
-    """Все игры с рангом по суммарной длительности (как в разделе «Игры»)."""
+def _catalog_base():
+    """One row per game with statistics and at least one broadcast segment."""
     counts = (
         select(StreamGame.game_id, func.count().label("streams_count"))
         .group_by(StreamGame.game_id)
@@ -516,227 +440,155 @@ def _ranked_games_subquery():
     )
     return (
         select(
-            Game.id.label("id"),
-            Game.name.label("name"),
-            Game.review_links.label("review_links"),
-            GameStats.duration_minutes.label("duration_minutes"),
-            GameStats.last_stream.label("last_stream"),
-            (
-                select(StreamGame.stream_id)
-                .join(Stream, Stream.id == StreamGame.stream_id)
-                .where(StreamGame.game_id == Game.id)
-                .order_by(Stream.started_at.desc(), Stream.id.desc())
-                .limit(1)
-                .correlate(Game)
-                .scalar_subquery()
-                .label("last_stream_id")
-            ),
-            counts.c.streams_count.label("streams_count"),
-            GameMetadataIGDB.steam_url.label("steam_url"),
-            game_cover_url_expression(Game.id).label("cover_url"),
-            GameMetadataHLTB.hltb_all_styles.label("hltb_all_styles"),
-            func.row_number()
-            .over(
-                order_by=(
-                    GameStats.duration_minutes.desc().nulls_last(),
-                    func.lower(Game.name).asc(),
-                    Game.id.asc(),
-                )
-            )
-            .label("rank"),
+            Game.id, Game.name, GameStats.duration_minutes, GameStats.last_stream,
+            counts.c.streams_count,
+            func.row_number().over(order_by=(
+                GameStats.duration_minutes.desc().nulls_last(), func.lower(Game.name), Game.id,
+            )).label("rank"),
         )
         .join(counts, counts.c.game_id == Game.id)
         .join(GameStats, GameStats.game_id == Game.id)
-        .outerjoin(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
-        .outerjoin(GameMetadataHLTB, GameMetadataHLTB.game_id == Game.id)
-        .subquery()
     )
 
 
-async def get_game_list_views(
-    session: AsyncSession,
-    *,
-    streamer_id: int,
-    game_ids: list[int],
-) -> dict[int, dict]:
-    """Игровые строки для current-stream overlays вне текущей страницы списка."""
-    ids = list(dict.fromkeys(int(game_id) for game_id in game_ids))
-    if not ids:
-        return {}
+def _last_stream_id(source):
+    return (
+        select(StreamGame.stream_id)
+        .join(Stream, Stream.id == StreamGame.stream_id)
+        .where(StreamGame.game_id == source.c.id)
+        .order_by(Stream.started_at.desc(), Stream.id.desc())
+        .limit(1)
+        .correlate(source)
+        .scalar_subquery()
+        .label("last_stream_id")
+    )
 
-    ranked = _ranked_games_subquery()
-    rows = (
-        await session.execute(select(ranked).where(ranked.c.id.in_(ids)))
-    ).all()
-    flags = await _flags_map(session, streamer_id, [row.id for row in rows])
-    tags = await _tags_map(session, [row.id for row in rows])
 
+def _page_tags(page):
+    """Read both groups via the game_tags primary key, only for visible games."""
+    value = func.coalesce(Tag.abbreviation, Tag.name)
+    ordered = aggregate_order_by(literal(", "), Tag.name, Tag.id)
+    platforms = func.string_agg(value, ordered).filter(
+        Tag.tag_type == "platform", Tag.name.in_(_LIGHT_PLATFORMS),
+    )
+    genres = func.string_agg(value, ordered).filter(Tag.tag_type == "genre", value != "")
+    return (
+        select(func.concat_ws(literal(" | "), platforms, genres))
+        .select_from(game_tag_links)
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
+        .where(game_tag_links.c.game_id == page.c.id)
+        .correlate(page)
+        .scalar_subquery().label("tags")
+    )
+
+
+def _details(page):
+    return (
+        select(
+            page, Game.review_links, GameMetadataIGDB.steam_url,
+            GameMetadataHLTB.hltb_all_styles, game_cover_url_expression(page.c.id).label("cover_url"),
+            _last_stream_id(page), _page_tags(page),
+        )
+        .select_from(page)
+        .join(Game, Game.id == page.c.id)
+        .outerjoin(GameMetadataIGDB, GameMetadataIGDB.game_id == page.c.id)
+        .outerjoin(GameMetadataHLTB, GameMetadataHLTB.game_id == page.c.id)
+    )
+
+
+def _with_flags(streamer_id):
+    return _catalog_base().add_columns(streamer_games.c.liked, streamer_games.c.completed).outerjoin(
+        streamer_games,
+        (streamer_games.c.game_id == Game.id) & (streamer_games.c.streamer_id == streamer_id),
+    )
+
+
+def _catalog_item(row):
     return {
-        row.id: {
-            "id": row.id,
-            "name": row.name,
-            "rank": int(row.rank or 0),
-            "streams_count": int(row.streams_count or 0),
-            "duration_minutes": row.duration_minutes,
-            "last_stream": row.last_stream,
-            "last_stream_id": row.last_stream_id,
-            "hltb_all_styles": row.hltb_all_styles,
-            "steam_url": row.steam_url,
-            "cover_url": row.cover_url,
-            "liked": flags.get(row.id, (False, False))[0],
-            "completed": flags.get(row.id, (False, False))[1],
-            "tags": tags.get(row.id, ""),
-            "review_links": row.review_links or [],
-        }
-        for row in rows
+        "id": row.id, "name": row.name, "rank": int(row.rank),
+        "streams_count": int(row.streams_count), "duration_minutes": row.duration_minutes,
+        "last_stream": row.last_stream, "last_stream_id": row.last_stream_id,
+        "hltb_all_styles": row.hltb_all_styles, "steam_url": row.steam_url,
+        "cover_url": row.cover_url, "liked": bool(row.liked), "completed": bool(row.completed),
+        "tags": row.tags, "review_links": row.review_links or [],
     }
 
 
-async def list_games(
-    session: AsyncSession,
-    *,
-    streamer_id: int,
-    limit: int,
-    offset: int,
-    query: ListQuery | None = None,
-) -> tuple[list[dict], int, int, dict[str, int]]:
-    """Список игр: поиск, фильтры, сортировка и пагинация выполняются в БД.
+async def get_game_list_views(
+    session: AsyncSession, *, streamer_id: int, game_ids: list[int],
+) -> dict[int, dict]:
+    if not game_ids:
+        return {}
+    ranked = _with_flags(streamer_id).subquery()
+    page = select(ranked).where(ranked.c.id.in_(game_ids)).cte("visible_games")
+    rows = (await session.execute(_details(page))).all()
+    return {row.id: _catalog_item(row) for row in rows}
 
-    Возвращает `(items, total, total_all, aggregates)`.
-    """
-    query = query or ListQuery()
-    # Ранг считается по всем играм (до поиска и фильтров) — как в «Играх».
-    ranked = _ranked_games_subquery()
 
-    total_all = int(
-        (await session.execute(select(func.count()).select_from(ranked))).scalar_one()
-        or 0
-    )
-
-    q = select(ranked)
-    condition = query.text_condition((ranked.c.name,))
-    if condition is not None:
-        q = q.where(condition)
-
+def _catalog_query(streamer_id, query, limit, offset):
+    base = _with_flags(streamer_id)
+    conditions = []
+    search = query.text_condition((Game.name,))
+    if search is not None:
+        conditions.append(search)
     if query.has("steam"):
-        q = q.where(ranked.c.steam_url.is_not(None))
+        conditions.append(select(GameMetadataIGDB.game_id).where(
+            GameMetadataIGDB.game_id == Game.id, GameMetadataIGDB.steam_url.is_not(None)
+        ).exists())
     if query.has("review"):
-        q = q.where(func.jsonb_array_length(ranked.c.review_links) > 0)
+        conditions.append(func.jsonb_array_length(Game.review_links) > 0)
     if query.has("liked"):
-        q = q.where(
-            select(streamer_games.c.game_id)
-            .where(
-                streamer_games.c.streamer_id == streamer_id,
-                streamer_games.c.game_id == ranked.c.id,
-                streamer_games.c.liked.is_(True),
-            )
-            .exists()
-        )
+        conditions.append(streamer_games.c.liked.is_(True))
     if query.has("completed"):
-        q = q.where(
-            select(streamer_games.c.game_id)
-            .where(
-                streamer_games.c.streamer_id == streamer_id,
-                streamer_games.c.game_id == ranked.c.id,
-                streamer_games.c.completed.is_(True),
-            )
-            .exists()
-        )
-    tag_cond = tag_condition(ranked.c.id, query.tags)
-    if tag_cond is not None:
-        q = q.where(tag_cond)
-
-    total = int(
-        (await session.execute(select(func.count()).select_from(q.subquery()))).scalar_one()
-        or 0
-    )
-
-    sort_column = {
-        "last": ranked.c.last_stream,
-        "name": ranked.c.name,
-        "rank": ranked.c.rank,
-        "hours": ranked.c.duration_minutes,
-        "streams": ranked.c.streams_count,
-        "hltb": ranked.c.hltb_all_styles,
-    }.get(query.sort or "", ranked.c.last_stream)
-    q = q.order_by(
-        sort_column.is_(None),
-        sort_column.asc() if not query.is_desc else sort_column.desc(),
-        ranked.c.name.asc(),
-    ).offset(offset).limit(limit)
-
-    rows = (await session.execute(q)).all()
-    game_ids = [row.id for row in rows]
-    flags = await _flags_map(session, streamer_id, game_ids)
-    tags_map = await _tags_map(session, game_ids)
-
-    items = []
-    for row in rows:
-        liked, completed = flags.get(row.id, (False, False))
-        items.append(
-            {
-                "id": row.id,
-                "name": row.name,
-                "review_links": row.review_links or [],
-                "rank": int(row.rank or 0),
-                "streams_count": int(row.streams_count or 0),
-                "last_stream": row.last_stream,
-                "last_stream_id": row.last_stream_id,
-                "duration_minutes": row.duration_minutes,
-                "hltb_all_styles": row.hltb_all_styles,
-                "steam_url": row.steam_url,
-                "cover_url": row.cover_url,
-                "liked": liked,
-                "completed": completed,
-                "tags": tags_map.get(row.id, ""),
-            }
+        conditions.append(streamer_games.c.completed.is_(True))
+    tags = tag_condition(Game.id, query.tags)
+    if tags is not None:
+        conditions.append(tags)
+    if query.sort == "hltb":
+        base = base.outerjoin(GameMetadataHLTB, GameMetadataHLTB.game_id == Game.id).add_columns(
+            GameMetadataHLTB.hltb_all_styles.label("sort_hltb")
         )
 
-    aggregates = await _games_aggregates(session, streamer_id, ranked)
-    return items, total, total_all, aggregates
+    # Evaluate the predicate once without removing rows from the global rank.
+    if conditions:
+        base = base.add_columns(and_(*conditions).label("matches"))
+    catalog = base.cte("catalog")
+    count = func.count()
+    summary = select(
+        count.label("total_all"),
+        (count.filter(catalog.c.matches) if conditions else count).label("total"),
+        count.filter(catalog.c.liked).label("liked_count"),
+        count.filter(catalog.c.completed).label("completed_count"),
+    ).select_from(catalog).subquery()
+
+    def order(source):
+        key = {"rank": "rank", "name": "name", "hours": "duration_minutes",
+               "streams": "streams_count", "hltb": "sort_hltb"}.get(query.sort, "last_stream")
+        column = source.c[key]
+        return (column.desc().nulls_last() if query.is_desc else column.asc().nulls_last(),
+                source.c.name, source.c.id)
+
+    selected = select(catalog)
+    if conditions:
+        selected = selected.where(catalog.c.matches)
+    page = selected.order_by(*order(catalog)).offset(offset).limit(limit).cte("visible_games")
+    # Keep the summary even for empty searches and offsets beyond the end.
+    details = _details(page).subquery()
+    return select(summary, details).select_from(summary.outerjoin(details, true())).order_by(*order(details))
 
 
-async def _games_aggregates(
-    session: AsyncSession, streamer_id: int, ranked
-) -> dict[str, int]:
-    """Числа для шапки раздела «Игры» (по всем играм)."""
-    liked = int(
-        (
-            await session.execute(
-                select(func.count())
-                .select_from(ranked)
-                .where(
-                    select(streamer_games.c.game_id)
-                    .where(
-                        streamer_games.c.streamer_id == streamer_id,
-                        streamer_games.c.game_id == ranked.c.id,
-                        streamer_games.c.liked.is_(True),
-                    )
-                    .exists()
-                )
-            )
-        ).scalar_one()
-        or 0
+async def list_games(
+    session: AsyncSession, *, streamer_id: int, limit: int, offset: int, query: ListQuery | None = None,
+) -> tuple[list[dict], int, int, dict[str, int]]:
+    """Read counts and page in one PostgreSQL snapshot, including concurrent ETL."""
+    statement = _catalog_query(streamer_id, query or ListQuery(), limit, offset)
+    rows = (await session.execute(statement)).all()
+    summary = rows[0]
+    return (
+        [_catalog_item(row) for row in rows if row.id is not None],
+        summary.total, summary.total_all,
+        {"liked": summary.liked_count, "completed": summary.completed_count},
     )
-    completed = int(
-        (
-            await session.execute(
-                select(func.count())
-                .select_from(ranked)
-                .where(
-                    select(streamer_games.c.game_id)
-                    .where(
-                        streamer_games.c.streamer_id == streamer_id,
-                        streamer_games.c.game_id == ranked.c.id,
-                        streamer_games.c.completed.is_(True),
-                    )
-                    .exists()
-                )
-            )
-        ).scalar_one()
-        or 0
-    )
-    return {"liked": liked, "completed": completed}
 
 
 async def list_games_covers(session: AsyncSession) -> list[dict]:
@@ -752,98 +604,92 @@ async def list_games_covers(session: AsyncSession) -> list[dict]:
 
 async def list_games_filter_options(session: AsyncSession) -> dict[str, list[str]]:
     """Доступные значения тегов (жанры/платформы) — для меню фильтров."""
-    genres = (
-        await session.execute(
-            select(func.coalesce(Tag.abbreviation, Tag.name))
-            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-            .where(Tag.tag_type == "genre")
-            .distinct()
-        )
-    ).scalars().all()
-    platforms = (
-        await session.execute(
-            select(func.coalesce(Tag.abbreviation, Tag.name))
-            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-            .where(Tag.tag_type == "platform", Tag.name.in_(_LIGHT_PLATFORMS))
-            .distinct()
-        )
-    ).scalars().all()
-
-    tags = sorted({value for value in genres if value})
-    platform_names = sorted({value.lower() for value in platforms if value})
-    return {"tags": tags, "platforms": platform_names}
+    rows = (await session.execute(
+        select(Tag.tag_type, func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+        .where(or_(Tag.tag_type == "genre", and_(
+            Tag.tag_type == "platform", Tag.name.in_(_LIGHT_PLATFORMS),
+        )))
+        .distinct()
+    )).all()
+    return {
+        "tags": sorted({value for kind, value in rows if kind == "genre" and value}),
+        "platforms": sorted({value.lower() for kind, value in rows if kind == "platform" and value}),
+    }
 
 
 async def get_game_tags(session: AsyncSession, game_id: int) -> dict | None:
     game = await session.get(Game, game_id)
     if game is None:
         return None
-    genres = (
-        await session.execute(
-            select(Tag.name)
-            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-            .where(game_tag_links.c.game_id == game_id, Tag.tag_type == "genre")
-            .order_by(func.lower(Tag.name))
+    rows = await session.execute(
+        select(Tag.tag_type, Tag.name)
+        .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+        .where(game_tag_links.c.game_id == game_id)
+        .order_by(func.lower(Tag.name), Tag.id)
+    )
+    result = {"game_id": game.id, "game_name": game.name, "genres": [], "platforms": []}
+    for kind, name in rows:
+        if kind in ("genre", "platform"):
+            result[kind + "s"].append(name)
+    return result
+
+
+async def _resolve_game_tags(session, genres, platforms):
+    names = {}
+    for kind, values in (("genre", genres), ("platform", platforms)):
+        for value in values:
+            if name := value.strip():
+                names.setdefault((kind, name.casefold()), name)
+    if not names:
+        return set()
+
+    async def existing():
+        # The small taxonomy is shared by all games. Python also folds Cyrillic on C-locale DBs.
+        result = {}
+        rows = await session.execute(
+            select(Tag.tag_type, Tag.name, Tag.id)
+            .where(Tag.tag_type.in_(("genre", "platform"))).order_by(Tag.id)
         )
-    ).scalars().all()
-    platforms = (
-        await session.execute(
-            select(Tag.name)
-            .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-            .where(game_tag_links.c.game_id == game_id, Tag.tag_type == "platform")
-            .order_by(func.lower(Tag.name))
-        )
-    ).scalars().all()
-    return {
-        "game_id": game.id,
-        "game_name": game.name,
-        "genres": list(genres),
-        "platforms": list(platforms),
-    }
+        for kind, name, tag_id in rows:
+            result.setdefault((kind, name.casefold()), tag_id)
+        return result
+
+    known = await existing()
+    if not names.keys() <= known.keys():
+        # Only creators serialize. Recheck after waiting for a differently cased spelling.
+        await session.execute(select(func.pg_advisory_xact_lock(72401, 1)))
+        known = await existing()
+        missing = names.keys() - known.keys()
+        if missing:
+            await session.execute(
+                pg_insert(Tag).values([
+                    {"name": names[key], "tag_type": key[0], "created_at": utc_now_naive()}
+                    for key in sorted(missing)
+                ]).on_conflict_do_nothing(index_elements=[Tag.name, Tag.tag_type])
+            )
+            known = await existing()
+    return {known[key] for key in names}
 
 
 async def update_game_tags(
-    session: AsyncSession,
-    game_id: int,
-    *,
-    genres: list[str],
-    platforms: list[str],
+    session: AsyncSession, game_id: int, *, genres: list[str], platforms: list[str],
 ) -> dict | None:
-    game = await session.get(Game, game_id)
+    game = await session.get(Game, game_id, with_for_update={"key_share": True})
     if game is None:
         return None
-
-    await session.execute(game_tag_links.delete().where(game_tag_links.c.game_id == game_id))
-
-    async def resolve_ids(values: list[str], tag_type: str):
-        resolved: list[int] = []
-        for name in values:
-            item = (
-                await session.execute(
-                    select(Tag).where(
-                        func.lower(Tag.name) == name.casefold(),
-                        Tag.tag_type == tag_type,
-                    ).limit(1)
-                )
-            ).scalar_one_or_none()
-            if item is None:
-                item = Tag(name=name, tag_type=tag_type, created_at=datetime.utcnow())
-                session.add(item)
-                await session.flush()
-            resolved.append(int(item.id))
-        return resolved
-
-    genre_ids = await resolve_ids(genres, "genre")
-    platform_ids = await resolve_ids(platforms, "platform")
-    if genre_ids:
+    desired = await _resolve_game_tags(session, genres, platforms)
+    current = set(await session.scalars(
+        select(game_tag_links.c.tag_id).where(game_tag_links.c.game_id == game_id)
+    ))
+    if current - desired:
+        await session.execute(game_tag_links.delete().where(
+            game_tag_links.c.game_id == game_id, game_tag_links.c.tag_id.in_(current - desired)
+        ))
+    if desired - current:
         await session.execute(
-            game_tag_links.insert(),
-            [{"game_id": game_id, "tag_id": tag_id} for tag_id in genre_ids],
-        )
-    if platform_ids:
-        await session.execute(
-            game_tag_links.insert(),
-            [{"game_id": game_id, "tag_id": tag_id} for tag_id in platform_ids],
+            pg_insert(game_tag_links).on_conflict_do_nothing(),
+            [{"game_id": game_id, "tag_id": tag_id} for tag_id in sorted(desired - current)],
         )
     return await get_game_tags(session, game_id)
 
@@ -894,60 +740,38 @@ async def get_game(
     streamer_id: int,
 ) -> dict | None:
     result = await session.execute(
-        select(Game, GameStats)
+        select(Game, GameStats, GameMetadataIGDB, GameMetadataHLTB,
+               streamer_games.c.liked, streamer_games.c.completed, streamer_games.c.interested)
         .outerjoin(GameStats, GameStats.game_id == Game.id)
+        .outerjoin(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
+        .outerjoin(GameMetadataHLTB, GameMetadataHLTB.game_id == Game.id)
+        .outerjoin(streamer_games, (streamer_games.c.game_id == Game.id)
+                   & (streamer_games.c.streamer_id == streamer_id))
         .where(Game.id == game_id)
     )
     row = result.first()
     if not row:
         return None
-    game, stats = row.Game, row.GameStats
+    game, stats, igdb, hltb = row[:4]
+    liked, completed, interested = bool(row.liked), bool(row.completed), bool(row.interested)
 
-    igdb = (
-        await session.execute(
-            select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id)
-        )
-    ).scalar_one_or_none()
-    hltb = (
-        await session.execute(
-            select(GameMetadataHLTB).where(GameMetadataHLTB.game_id == game.id)
-        )
-    ).scalar_one_or_none()
+    tag_rows = (await session.execute(
+        select(Tag.tag_type, Tag.name, func.coalesce(Tag.abbreviation, Tag.name))
+        .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
+        .where(game_tag_links.c.game_id == game.id)
+        .order_by(Tag.name, Tag.id)
+    )).all()
+    genres = [value for kind, _, value in tag_rows if kind == "genre" and value]
+    platforms = [value for kind, _, value in tag_rows if kind == "platform" and value]
+    light = [value for kind, name, value in tag_rows if kind == "platform" and name in _LIGHT_PLATFORMS]
+    tags = " | ".join(group for group in (", ".join(light), ", ".join(genres)) if group)
 
-    flags = await _flags_map(session, streamer_id, [game.id])
-    liked, completed = flags.get(game.id, (False, False))
-    tags = (await _tags_map(session, [game.id])).get(game.id, "")
-
-    genres = [
-        r[0]
-        for r in (
-            await session.execute(
-                select(func.coalesce(Tag.abbreviation, Tag.name))
-                .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-                .where(game_tag_links.c.game_id == game.id, Tag.tag_type == "genre")
-            )
-        ).all()
-        if r[0]
-    ]
-    platforms = [
-        r[0]
-        for r in (
-            await session.execute(
-                select(func.coalesce(Tag.abbreviation, Tag.name))
-                .join(game_tag_links, game_tag_links.c.tag_id == Tag.id)
-                .where(game_tag_links.c.game_id == game.id, Tag.tag_type == "platform")
-            )
-        ).all()
-        if r[0]
-    ]
-
-    streams_count_row = await session.execute(
-        select(func.count()).where(StreamGame.game_id == game.id)
+    game_streams, streams_count = await _game_streams(
+        session, game.id, limit=GAME_STREAMS_PREVIEW, offset=0
     )
-    streams_count = int(streams_count_row.scalar_one() or 0)
     rank = 0
     if streams_count > 0:
-        ranked = _ranked_games_subquery()
+        ranked = _catalog_base().subquery()
         rank = int(
             (
                 await session.execute(
@@ -958,10 +782,6 @@ async def get_game(
         )
     recommenders = await game_recommenders(session, game.id)
     user_recommendations = await _user_recommendations_count(session, game.id)
-    game_streams, streams_total = await _game_streams(
-        session, game.id, limit=GAME_STREAMS_PREVIEW, offset=0
-    )
-    interested = await _is_interested(session, streamer_id, game.id)
     release_date = igdb.release_date if igdb else None
     cover_url = await get_game_cover_url(session, int(game.id))
     in_games, in_releases, in_recommendations = _sheets_presence(
@@ -1006,7 +826,7 @@ async def get_game(
         "hltb_coop": hltb.hltb_coop if hltb else None,
         "hltb_multiplayer": hltb.hltb_multiplayer if hltb else None,
         "streams": game_streams,
-        "streams_total": streams_total,
+        "streams_total": streams_count,
         "in_games": in_games,
         "in_releases": in_releases,
         "in_recommendations": in_recommendations,

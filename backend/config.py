@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class BackendSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
     # CORS: comma-separated origins (frontend). Empty = no CORS headers.
     backend_cors_origins: list[str] = []
@@ -27,6 +27,8 @@ class BackendSettings(BaseSettings):
     # uvicorn defaults for `backend.main:app`.
     backend_host: str = "127.0.0.1"
     backend_port: int = 8001
+    backend_catalog_read_limit: int = Field(default=3, ge=1, le=32)
+    backend_game_refresh_limit: int = Field(default=2, ge=1, le=16)
 
     # Twitch OAuth. Existing CLIENT_ID/CLIENT_SECRET values are accepted too.
     twitch_client_id: str | None = Field(

@@ -24,11 +24,8 @@ class FakeSession:
 
 
 class QueryResult:
-    def scalar_one(self):
-        return 0
-
     def all(self):
-        return []
+        return [SimpleNamespace(id=None, total=0, total_all=0, liked_count=0, completed_count=0)]
 
 
 class QuerySession:
@@ -82,7 +79,7 @@ def test_review_filter_adds_json_array_presence_condition():
         )
     )
     filtered_query = str(
-        session.statements[1].compile(dialect=postgresql.dialect())
+        session.statements[0].compile(dialect=postgresql.dialect())
     )
     assert "jsonb_array_length" in filtered_query
     assert "review_links" in filtered_query
