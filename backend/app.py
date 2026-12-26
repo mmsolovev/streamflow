@@ -17,6 +17,8 @@ from fastapi.responses import JSONResponse
 os.environ.setdefault("BOT_LOG_FILE", "backend.log")
 
 from backend.config import get_backend_settings
+from services import twitch_http
+from pipeline.ingest.igdb_api import igdb_pool
 from backend.routers import (
     admin,
     auth,
@@ -53,10 +55,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
     async def _handle_http_exception(request: Request, exc: HTTPException):
         detail = exc.detail
         if isinstance(detail, dict) and "code" in detail:
-            return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+            return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=exc.headers)
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body("error", detail),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -72,6 +75,11 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        async with twitch_http.pool(), igdb_pool(requests_per_second=2), workers(app):
+            yield
+
+    @asynccontextmanager
+    async def workers(app: FastAPI):
         cleanup_task = asyncio.create_task(cleanup_expired_sessions_loop())
         ban_sync_task = asyncio.create_task(sync_twitch_bans_loop())
         try:

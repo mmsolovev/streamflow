@@ -178,6 +178,7 @@ async def test_store_and_return_persists_enrichment_for_existing_game(monkeypatc
     apply_patch = AsyncMock()
     monkeypatch.setattr(hltb, "apply_hltb_patch", apply_patch)
     enrich = AsyncMock()
+    monkeypatch.setattr(hltb, "fetch_igdb_metadata", AsyncMock(return_value=None))
     monkeypatch.setattr(hltb, "_apply_igdb_enrichment", enrich)
     monkeypatch.setattr(hltb, "AsyncSessionLocal", Mock(return_value=session))
 
@@ -186,7 +187,7 @@ async def test_store_and_return_persists_enrichment_for_existing_game(monkeypatc
     assert error is None
     assert message.startswith("Прохождение Example Game")
     apply_patch.assert_awaited_once()
-    enrich.assert_awaited_once_with(session, 7, "Example Game")
+    enrich.assert_awaited_once_with(session, 7, None)
     assert session.committed is True
 
 
@@ -198,6 +199,7 @@ async def test_store_and_return_handles_missing_metadata_after_commit(monkeypatc
     monkeypatch.setattr(hltb, "_search_hltb_with_retries", AsyncMock(return_value=(entry, True)))
     monkeypatch.setattr(hltb, "_resolve_game", AsyncMock(return_value=game))
     monkeypatch.setattr(hltb, "apply_hltb_patch", AsyncMock())
+    monkeypatch.setattr(hltb, "fetch_igdb_metadata", AsyncMock(return_value=None))
     monkeypatch.setattr(hltb, "_apply_igdb_enrichment", AsyncMock())
     monkeypatch.setattr(hltb, "AsyncSessionLocal", Mock(return_value=session))
 

@@ -120,6 +120,7 @@ def test_reload_hltb_modules_success_and_failure(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_maybe_upgrade_hltb_lib_cooldown_and_failures(monkeypatch):
+    monkeypatch.setattr(hltb_service, "HLTB_AUTO_UPGRADE", True)
     monkeypatch.setattr(hltb_service, "HLTB_UPGRADE_COOLDOWN_SECONDS", 3600)
     monkeypatch.setattr(hltb_service.time, "monotonic", lambda: 100.0)
     monkeypatch.setattr(hltb_service, "_HLTB_LAST_UPGRADE_AT", 99.0)
@@ -156,7 +157,7 @@ async def test_find_game_returns_none_without_canonical_or_matches(monkeypatch):
 async def test_apply_igdb_enrichment_skips_or_writes(monkeypatch):
     monkeypatch.setattr(hltb_service, "fetch_igdb_metadata", AsyncMock(return_value=None))
     session = FakeSession()
-    await hltb_service._apply_igdb_enrichment(session, 1, "Game")
+    await hltb_service._apply_igdb_enrichment(session, 1, await hltb_service._fetch_enrichment("Game"))
 
     meta = SimpleNamespace(
         source_game_id=77,
@@ -173,7 +174,7 @@ async def test_apply_igdb_enrichment_skips_or_writes(monkeypatch):
     patch = AsyncMock()
     monkeypatch.setattr(hltb_service, "apply_igdb_patch", patch)
 
-    await hltb_service._apply_igdb_enrichment(session, 1, "Game")
+    await hltb_service._apply_igdb_enrichment(session, 1, await hltb_service._fetch_enrichment("Game"))
 
     kwargs = patch.await_args.kwargs
     assert kwargs["patch"]["igdb_id"] == "77"
@@ -183,7 +184,7 @@ async def test_apply_igdb_enrichment_skips_or_writes(monkeypatch):
     session = FakeSession([FakeResult(scalar=2)])
     patch = AsyncMock()
     monkeypatch.setattr(hltb_service, "apply_igdb_patch", patch)
-    await hltb_service._apply_igdb_enrichment(session, 1, "Game")
+    await hltb_service._apply_igdb_enrichment(session, 1, await hltb_service._fetch_enrichment("Game"))
     assert "igdb_id" not in patch.await_args.kwargs["patch"]
 
     # Битый JSON — остальные поля пишутся, score нет.
@@ -191,7 +192,7 @@ async def test_apply_igdb_enrichment_skips_or_writes(monkeypatch):
     session = FakeSession([FakeResult(scalar=None)])
     patch = AsyncMock()
     monkeypatch.setattr(hltb_service, "apply_igdb_patch", patch)
-    await hltb_service._apply_igdb_enrichment(session, 1, "Game")
+    await hltb_service._apply_igdb_enrichment(session, 1, await hltb_service._fetch_enrichment("Game"))
     assert "igdb_score" not in patch.await_args.kwargs["patch"]
 
 
@@ -243,6 +244,7 @@ async def test_store_and_return_meta_missing_and_message_none(monkeypatch):
     )
     game = SimpleNamespace(id=7, name="Unravel Two")
     monkeypatch.setattr(hltb_service, "_resolve_game", AsyncMock(return_value=game))
+    monkeypatch.setattr(hltb_service, "fetch_igdb_metadata", AsyncMock(return_value=None))
     monkeypatch.setattr(hltb_service, "_apply_igdb_enrichment", AsyncMock())
     monkeypatch.setattr(hltb_service, "apply_hltb_patch", AsyncMock())
     db = FakeSession(get_map={})
@@ -357,6 +359,7 @@ async def test_add_hltb_game_by_url_paths(monkeypatch):
     monkeypatch.setattr(hltb_service, "AsyncSessionLocal", lambda: db)
     patch = AsyncMock()
     monkeypatch.setattr(hltb_service, "apply_hltb_patch", patch)
+    monkeypatch.setattr(hltb_service, "fetch_igdb_metadata", AsyncMock(return_value=None))
     monkeypatch.setattr(hltb_service, "_apply_igdb_enrichment", AsyncMock())
     result = await hltb_service.add_hltb_game_by_url(
         "https://howlongtobeat.com/game/1", game_id=5

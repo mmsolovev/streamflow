@@ -1,17 +1,21 @@
 import asyncio
-import datetime
 import importlib
 import json
 import re
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 
 from howlongtobeatpy import HowLongToBeat, HowLongToBeatEntry
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, joinedload
 
-from database.db import AsyncSessionLocal
+from config.settings import HLTB_AUTO_UPGRADE
+from services import hltb_workers
+from services.shared_requests import shared_read
+from utils.time_utils import utc_now_naive
+from database.db import AsyncSessionLocal, limit_editor_lock_wait
 from database.models import Game, GameAlias, GameMetadataHLTB, GameMetadataIGDB
 from pipeline.ingest.igdb_api import fetch_igdb_metadata
 from pipeline.load.load_game_meta import apply_hltb_patch, apply_igdb_patch
@@ -209,6 +213,8 @@ def _reload_hltb_modules() -> bool:
 async def _maybe_upgrade_hltb_lib() -> bool:
     """Best-effort auto-upgrade on request failures, once per cooldown."""
     global _HLTB_LAST_UPGRADE_AT
+    if not HLTB_AUTO_UPGRADE:
+        return False
     now = time.monotonic()
     if now - _HLTB_LAST_UPGRADE_AT < HLTB_UPGRADE_COOLDOWN_SECONDS:
         return False
@@ -226,6 +232,11 @@ async def _maybe_upgrade_hltb_lib() -> bool:
 
 
 async def _search_hltb_with_retries(query: str) -> tuple[HowLongToBeatEntry | None, bool]:
+    key = " ".join(query.casefold().split())
+    return await shared_read("hltb-name", key, lambda: _search_with_retries(query))
+
+
+async def _search_with_retries(query: str) -> tuple[HowLongToBeatEntry | None, bool]:
     """
     Search HLTB with retries on connection errors.
 
@@ -236,12 +247,14 @@ async def _search_hltb_with_retries(query: str) -> tuple[HowLongToBeatEntry | No
     upgraded = False
     for attempt in range(1, 4):
         try:
-            entry = await asyncio.wait_for(
-                asyncio.to_thread(_search_hltb, query),
+            entry = await hltb_workers.lookup(
+                "name", query, lambda: _search_hltb(query),
                 timeout=HLTB_REQUEST_TIMEOUT_SECONDS,
             )
             return entry, True
-        except (ConnectionError, TimeoutError, asyncio.TimeoutError):
+        except TimeoutError:
+            return None, False
+        except ConnectionError:
             service_error = True
             if not upgraded:
                 upgraded = await _maybe_upgrade_hltb_lib()
@@ -289,13 +302,13 @@ def _canonicalize(value: str | None) -> str:
     return " ".join(tokens)
 
 
-async def _find_game(query: str) -> Game | None:
+async def _find_game(query: str, *, session=None) -> Game | None:
     canonical_query = _canonicalize(query)
 
-    async with AsyncSessionLocal() as session:
+    async with (nullcontext(session) if session is not None else AsyncSessionLocal()) as session:
         result = await session.execute(
             select(Game)
-            .options(selectinload(Game.hltb_metadata))
+            .options(joinedload(Game.hltb_metadata))
             .outerjoin(GameAlias, GameAlias.game_id == Game.id)
             .where(
                 (Game.name == query)
@@ -310,16 +323,19 @@ async def _find_game(query: str) -> Game | None:
         if not canonical_query:
             return None
 
-        all_games = (
-            await session.execute(
-                select(Game).options(selectinload(Game.hltb_metadata))
-            )
-        ).scalars().all()
-        matches = [game for game in all_games if _canonicalize(game.name) == canonical_query]
+        # Only the canonical name comparison needs the whole catalogue.
+        names = (await session.execute(select(Game.id, Game.name))).all()
+        matches = [game.id for game in names if _canonicalize(game.name) == canonical_query]
         if not matches:
             return None
-        matches.sort(key=lambda game: (game.hltb_metadata is None, game.id))
-        return matches[0]
+        result = await session.execute(
+            select(Game).outerjoin(Game.hltb_metadata)
+            .options(contains_eager(Game.hltb_metadata))
+            .where(Game.id.in_(matches))
+            .order_by(GameMetadataHLTB.game_id.is_(None), Game.id)
+            .limit(1)
+        )
+        return result.scalars().first()
 
 
 async def _resolve_game(
@@ -357,12 +373,14 @@ async def _resolve_game(
     return await create_game(session, name=query)
 
 
-async def _apply_igdb_enrichment(session, game_id: int, query: str) -> None:
-    """Обновляет IGDB-метаданные игры (обложка, описание, оценка, дата)."""
+async def _fetch_enrichment(query: str):
     try:
-        igdb_meta = await fetch_igdb_metadata(query)
+        return await fetch_igdb_metadata(query)
     except Exception:
-        igdb_meta = None
+        return None
+
+
+async def _apply_igdb_enrichment(session, game_id: int, igdb_meta) -> None:
     if igdb_meta is None:
         return
 
@@ -396,7 +414,7 @@ async def _apply_igdb_enrichment(session, game_id: int, query: str) -> None:
         "description_en": igdb_meta.description_short,
         "cover_url": igdb_meta.cover_url,
         "raw_payload": raw_payload_data,
-        "synced_at": datetime.datetime.utcnow(),
+        "synced_at": utc_now_naive(),
     }
     if holder_game_id is None:
         fields["igdb_id"] = igdb_id
@@ -425,20 +443,25 @@ async def _store_and_return(
 
     patch = _build_hltb_patch(entry)
 
-    async with AsyncSessionLocal() as session:
-        game = await _resolve_game(
-            session, query, entry, existing_game, allow_create=allow_create
-        )
-        if game is None:
+    # An unknown chat name must not trigger an IGDB query or create a row.
+    if existing_game is None and not allow_create:
+        async with AsyncSessionLocal() as session:
+            existing_game = await _resolve_game(session, query, entry, None, allow_create=False)
+        if existing_game is None:
             meta = GameMetadataHLTB(**patch)
             message = _build_message(meta.hltb_name or query, meta)
             if message is None:
                 return None, f"Не удалось найти информацию по игре «{query.strip()}»"
             return message, None
 
+    igdb_meta = await _fetch_enrichment(query)
+    async with AsyncSessionLocal() as session:
+        game = await _resolve_game(session, query, entry, existing_game, allow_create=allow_create)
+        if game is None:
+            return None, f"Не удалось найти информацию по игре «{query.strip()}»"
         game_id = int(game.id)
         await apply_hltb_patch(session, game_id=game_id, patch=patch)
-        await _apply_igdb_enrichment(session, game_id, query)
+        await _apply_igdb_enrichment(session, game_id, igdb_meta)
 
         await session.commit()
 
@@ -476,7 +499,7 @@ async def get_hltb_info(game: str | None, *, allow_create: bool = False) -> str:
     else:
         game = clean_user_query(game)
 
-    row = await _find_game(game)
+    row = await shared_read("hltb-catalog", game, lambda: _find_game(game))
     if row is not None and row.hltb_metadata is not None:
         message = _build_message(row.hltb_metadata.hltb_name or row.name, row.hltb_metadata)
         if message is not None:
@@ -535,18 +558,24 @@ async def _fetch_hltb_entry_by_id(hltb_id: int) -> HowLongToBeatEntry | None:
     Сайт HLTB периодически рвёт соединение при частых запросах, поэтому
     любая ошибка повторяется несколько раз.
     """
+    return await shared_read("hltb-id", hltb_id, lambda: _lookup_id(hltb_id))
+
+
+async def _lookup_id(hltb_id: int) -> HowLongToBeatEntry | None:
     for attempt in range(1, 4):
         try:
-            client = HowLongToBeat()
-            entry = await asyncio.wait_for(
-                asyncio.to_thread(client.search_from_id, hltb_id),
+            entry = await hltb_workers.lookup(
+                "id", str(hltb_id), lambda: HowLongToBeat().search_from_id(hltb_id),
                 timeout=HLTB_REQUEST_TIMEOUT_SECONDS,
             )
             if entry is not None:
                 return entry
+        except TimeoutError:
+            return None
         except Exception:  # noqa: BLE001 — сайт бывает капризен к клиенту
             pass
-        await asyncio.sleep(2.0 * attempt)
+        if attempt < 3:
+            await asyncio.sleep(2.0 * attempt)
     return None
 
 
@@ -582,7 +611,7 @@ async def lookup_hltb_by_url(url: str) -> dict | None:
     async with AsyncSessionLocal() as session:
         game = await _find_game_by_hltb_id(session, patch["hltb_id"])
         if game is None and name:
-            game = await _find_game(name)
+            game = await _find_game(name, session=session)
         game_id = int(game.id) if game is not None else None
         game_name = game.name if game is not None else name
 
@@ -620,6 +649,15 @@ async def add_hltb_game_by_url(url: str, game_id: int | None = None) -> dict | N
     patch = _build_hltb_patch(entry)
     name = (entry.game_name or "").strip()
 
+    lookup_name = name
+    if not lookup_name:
+        async with AsyncSessionLocal() as session:
+            known = await session.get(Game, game_id) if game_id is not None else None
+            known = known or await _find_game_by_hltb_id(session, patch["hltb_id"])
+            if known is None:
+                return None
+            lookup_name = known.name
+    igdb_meta = await _fetch_enrichment(lookup_name)
     async with AsyncSessionLocal() as session:
         game: Game | None = None
         if game_id is not None:
@@ -627,7 +665,7 @@ async def add_hltb_game_by_url(url: str, game_id: int | None = None) -> dict | N
         if game is None:
             game = await _find_game_by_hltb_id(session, patch["hltb_id"])
         if game is None and name:
-            game = await _find_game(name)
+            game = await _find_game(name, session=session)
         if game is None and name:
             from pipeline.load.load_recommendations import create_game
 
@@ -638,7 +676,7 @@ async def add_hltb_game_by_url(url: str, game_id: int | None = None) -> dict | N
 
         resolved_id = int(game.id)
         await apply_hltb_patch(session, game_id=resolved_id, patch=patch)
-        await _apply_igdb_enrichment(session, resolved_id, name or game.name)
+        await _apply_igdb_enrichment(session, resolved_id, igdb_meta)
         await session.commit()
 
         meta = await session.get(GameMetadataHLTB, resolved_id)
@@ -669,6 +707,7 @@ async def refresh_hltb_for_game(game_id: int) -> dict | None:
 
     patch = _build_hltb_patch(entry)
     async with AsyncSessionLocal() as session:
+        await limit_editor_lock_wait(session)
         if await session.get(Game, game_id) is None:
             return None
         await apply_hltb_patch(session, game_id=game_id, patch=patch)

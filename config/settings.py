@@ -10,6 +10,17 @@ TWITCH_REFRESH_TOKEN = os.getenv("TWITCH_REFRESH_TOKEN")
 TWITCH_NICK = os.getenv("TWITCH_NICK")
 TWITCH_CHANNEL = os.getenv("TWITCH_CHANNEL")
 
+
+def _chat_delay_multiplier(value: str) -> float:
+    try:
+        multiplier = float(value)
+    except ValueError:
+        return 0.4
+    return multiplier if 0 <= multiplier <= 1 else 0.4
+
+
+CHAT_DELAY_MULTIPLIER = _chat_delay_multiplier(os.getenv("CHAT_DELAY_MULTIPLIER", "0.4"))
+
 # Периодический список пользователей, подключённых к чату Tabula.
 # Для Helix используется основной токен бота (аккаунт mishgan_sol), который
 # должен быть авторизован со scope moderator:read:chatters.
@@ -82,6 +93,8 @@ def _parse_bool(value: str | None, default: bool = False) -> bool:
         return default
     return value.strip().casefold() in {"1", "true", "yes", "on", "y"}
 
+
+HLTB_AUTO_UPGRADE = _parse_bool(os.getenv("HLTB_AUTO_UPGRADE"), default=False)
 
 # Можно подключаться сразу к нескольким каналам (IRC). Первый в списке — основной:
 # для EventSub/статистики/анонсов. Второй и далее — только чат/команды.
