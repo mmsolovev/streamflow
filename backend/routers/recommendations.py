@@ -131,7 +131,7 @@ async def add_recommendation(
 
     if result.outcome == "forbidden":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=result.message)
-    if result.outcome == "already_streamed":
+    if result.outcome in {"already_streamed", "limit_exceeded"}:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=result.message)
     if result.outcome == "not_found":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result.message)

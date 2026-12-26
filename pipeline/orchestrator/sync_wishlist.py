@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 from database.db import AsyncSessionLocal
 from database.models import GameMetadataIGDB
 from sqlalchemy import select
+from pipeline.transform.igdb_transform import parse_igdb_score
 from pipeline.ingest.igdb_api import fetch_recommendation_metadata
 from pipeline.load.load_recommendations import (
     create_game_with_igdb,
@@ -113,7 +114,7 @@ async def _process_single_game(
         igdb_id=metadata.source_game_id,
         release_date=metadata.release_date,
         steam_url=metadata.steam_url,
-        igdb_score=_parse_igdb_score(metadata.rating_text),
+        igdb_score=parse_igdb_score(metadata.rating_text),
         description_en=metadata.description_short,
         cover_url=metadata.cover_url,
         raw_payload=metadata.source_payload,
@@ -128,15 +129,6 @@ async def _process_single_game(
         index, total, metadata.title, metadata.source_game_id,
     )
     return "added"
-
-
-def _parse_igdb_score(rating_text: str | None) -> float | None:
-    if not rating_text:
-        return None
-    match = re.search(r"(\d+(?:\.\d+)?)", rating_text)
-    if match:
-        return float(match.group(1))
-    return None
 
 
 async def _sync_all():

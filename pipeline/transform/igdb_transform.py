@@ -4,9 +4,19 @@ from __future__ import annotations
 Transform layer: parsing/normalization helpers for IGDB API payloads.
 """
 
+import re
 from datetime import datetime, timezone
 
 _STEAM_HOST_MARKERS = ("store.steampowered.com", "steamcommunity.com", "steam://")
+
+
+def parse_igdb_score(rating_text: str | None) -> float | None:
+    if not rating_text:
+        return None
+    match = re.search(r"(\d+(?:\.\d+)?)", rating_text)
+    if match:
+        return float(match.group(1))
+    return None
 
 
 def parse_release_date(value: int | str | None) -> tuple[datetime | None, str]:
@@ -117,6 +127,7 @@ __all__ = [
     "join_names",
     "normalize_cover_url",
     "normalize_genres_text",
+    "parse_igdb_score",
     "parse_release_date",
     "pick_best_match",
 ]

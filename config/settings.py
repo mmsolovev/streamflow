@@ -227,11 +227,7 @@ TWITCH_BAN_FAIL_OPEN = os.getenv("TWITCH_BAN_FAIL_OPEN", "true").strip().lower()
     "on",
 }
 
-# Legacy-списки. Используются только одноразовым database/seed_roles.py и
-# больше не участвуют в проверках прав. После seed их можно удалить из env.
-ADMINS = ["mishgan_sol", "tabula", "orfeylefontu"]
-ALLOWED_USERS = {"mishgan_sol", "tabula", "orfeylefontu", "eternalchilll", "wraith8", "kampacha", "angrys2l"}
-RECOMMENDATIONS_LIMIT = int(os.getenv("RECOMMENDATIONS_LIMIT", "10"))
+RECOMMENDATIONS_LIMIT = int(os.getenv("RECOMMENDATIONS_LIMIT", "0"))
 RECOMMENDATIONS_BANNED_USERS = {
     user.strip().casefold()
     for user in os.getenv("RECOMMENDATIONS_BANNED_USERS", "").split(",")

@@ -426,6 +426,31 @@ async def test_write_on_behalf_of_another_user(api, pg_sessions, role, ban, allo
     assert await votes(pg_sessions) == ([] if allowed else expected)
 
 
+async def test_recommendations_are_unlimited_until_cap_is_enabled(api, pg_sessions, monkeypatch):
+    client, game_id, _ = api
+    uid, issued = await account(pg_sessions)
+    monkeypatch.setattr(rec, "RECOMMENDATIONS_LIMIT", 0)
+    async with pg_sessions() as db:
+        games = [await create_game(db, f"Game {index}") for index in range(10)]
+        await db.execute(
+            game_recommendations.insert(),
+            [dict(user_id=uid, game_id=game.id) for game in games],
+        )
+        extra = await create_game(db, "Another World")
+        await db.commit()
+
+    result = await client.post("recommendations", headers=headers(issued), json={"query": "Celeste"})
+    check(result, 200)
+    saved = await votes(pg_sessions)
+    assert {row[1] for row in saved} == {game_id, *(game.id for game in games)}
+
+    monkeypatch.setattr(rec, "RECOMMENDATIONS_LIMIT", 5)
+    result = await client.post("recommendations", headers=headers(issued), json={"query": extra.name})
+    check(result, 409)
+    assert "при лимите 5" in result.json()["detail"]["message"]
+    assert await votes(pg_sessions) == saved
+
+
 async def test_late_duplicate_does_not_commit_quota_eviction(api, pg_sessions, monkeypatch):
     client, game_id, _ = api
     uid, issued = await account(pg_sessions)

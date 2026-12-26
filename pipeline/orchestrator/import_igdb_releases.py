@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from database.db import AsyncSessionLocal
 from database.models import Game
+from pipeline.transform.igdb_transform import parse_igdb_score
 from pipeline.ingest.igdb_api import ingest_top_upcoming_games
 from pipeline.load.load_recommendations import (
     create_game_with_igdb,
@@ -74,7 +75,7 @@ async def _import(reservation):
                             igdb_id=meta.source_game_id,
                             release_date=meta.release_date,
                             steam_url=meta.steam_url,
-                            igdb_score=_parse_igdb_score(meta.rating_text),
+                            igdb_score=parse_igdb_score(meta.rating_text),
                             description_en=meta.description_short,
                             cover_url=meta.cover_url,
                             raw_payload=meta.source_payload,
@@ -108,16 +109,6 @@ async def _import(reservation):
                 logger.info(f"Updated {updated_count} existing upcoming games from IGDB.")
         else:
             logger.info("No new upcoming games to import from IGDB.")
-
-
-def _parse_igdb_score(rating_text: str | None) -> float | None:
-    if not rating_text:
-        return None
-    import re
-    match = re.search(r"(\d+(?:\.\d+)?)", rating_text)
-    if match:
-        return float(match.group(1))
-    return None
 
 
 def import_igdb_releases():

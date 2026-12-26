@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from pipeline.transform.igdb_transform import parse_igdb_score
 import services.recommendations_service as recs
 from services.recommendations_service import (
     _as_naive_utc,
@@ -19,7 +20,6 @@ from services.recommendations_service import (
     _make_fake_add_result,
     _make_fake_delete_result,
     _make_result,
-    _parse_igdb_score,
     build_recommendations_help_message,
     normalize_recommendation_name,
 )
@@ -160,4 +160,4 @@ def test_make_fake_delete_result_without_query():
     ],
 )
 def test_parse_igdb_score(raw, expected):
-    assert _parse_igdb_score(raw) == expected
+    assert parse_igdb_score(raw) == expected
