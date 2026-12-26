@@ -4,7 +4,6 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { PlaceholderPage } from '@/pages/PlaceholderPage'
 import { PrivacyPage } from '@/pages/PrivacyPage'
 
 const AdminPage = lazy(() =>
@@ -19,6 +18,8 @@ const BotCommandDetailPage = lazy(() =>
 const GameDetailPage = lazy(() =>
   import('@/pages/GameDetailPage').then((module) => ({ default: module.GameDetailPage })),
 )
+const LottoPage = lazy(() => import('@/pages/LottoPage'))
+const RecapPage = lazy(() => import('@/pages/RecapPage'))
 const MediaPage = lazy(() =>
   import('@/pages/MediaPage').then((module) => ({ default: module.MediaPage })),
 )
@@ -35,6 +36,7 @@ export default function App() {
         <Route path="games/:gameId" element={<GameDetailPage />} />
         <Route path="games" element={<StatsPage section="games" />} />
         <Route path="streams" element={<StatsPage section="streams" />} />
+        <Route path="calendar" element={<StatsPage section="calendar" />} />
         <Route path="releases" element={<StatsPage section="releases" />} />
         <Route path="recommendations" element={<StatsPage section="recommendations" />} />
         <Route path="movies" element={<StatsPage section="movies" />} />
@@ -70,19 +72,10 @@ export default function App() {
             </ProtectedRoute>
           }
         />
-        <Route
-          path="events"
-          element={<PlaceholderPage title="Ивенты" note="Раздел в разработке." />}
-        />
-        <Route
-          path="interactive"
-          element={
-            <PlaceholderPage
-              title="Интерактив"
-              note="Миниигры: лото на билетах из чата и другие."
-            />
-          }
-        />
+        <Route path="events" element={<Navigate to="/events/ng2027" replace />} />
+        <Route path="events/ng2027" element={<RecapPage />} />
+        <Route path="interactive" element={<Navigate to="/interactive/lotto" replace />} />
+        <Route path="interactive/lotto" element={<LottoPage />} />
         <Route
           path="admin"
           element={

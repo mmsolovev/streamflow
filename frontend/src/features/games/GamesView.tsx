@@ -637,9 +637,7 @@ export function GamesView() {
         title="Игры"
         subtitle={
           query.isSuccess
-            ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}${
-                currentRows.length > 0 ? ' + игры стрима' : ''
-              }`
+            ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}`
             : 'Раздел статистики'
         }
         stats={

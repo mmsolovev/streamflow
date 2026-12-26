@@ -52,6 +52,17 @@
   --accent: #55c366;
 }
 
+[data-section='holidays'] {
+  --card-bg: #33212d;
+  --accent: #f18cb4;
+}
+
+[data-section='calendar'] {
+  --section-bg: #152123;
+  --card-bg: #1d2d30;
+  --accent: #63d7c2;
+}
+
 [data-section='streams'] {
   --section-bg: #1f1f23;
   --card-bg: #26262c;
