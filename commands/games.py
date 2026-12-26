@@ -3,7 +3,8 @@ from twitchio.ext import commands
 from services.command_registry import register_command
 from services.games_service import build_game_response, build_games_help_message
 from utils.cooldowns import check_cooldown, check_user_cooldown
-from utils.delays import custom_delay, human_delay
+from config.settings import CHAT_DELAY_MULTIPLIER
+from utils.delays import custom_delay, human_delay, with_reply_delay
 
 
 def setup(bot):
@@ -22,14 +23,13 @@ def setup(bot):
             # Без аргументов: глобальный кулдаун 20с + custom_delay
             if not check_cooldown(ctx, "игры", 20):
                 return
-            await custom_delay(1, 7.3, 8.2)
+            await custom_delay(CHAT_DELAY_MULTIPLIER, 7.3, 8.2)
             await ctx.send(build_games_help_message())
             return
 
         # С аргументами: per-user кулдаун 1с + human_delay
         if not check_user_cooldown(ctx, "игры_search", 1):
             return
-        await human_delay()
-        await ctx.send(await build_game_response(cleaned_game))
+        await ctx.send(await with_reply_delay(build_game_response(cleaned_game), human_delay))
 
     bot.add_command(games_command)

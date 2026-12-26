@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import re
-
-from g4f import ChatCompletion
+import threading
+import time
+from functools import wraps
 
 from services.gemini_service import CHAT_SYSTEM_PROMPT, DESCRIPTION_SYSTEM_PROMPT, ask_gemini
 from utils.logger import get_logger
@@ -32,68 +33,121 @@ def _valid_description(text: str | None) -> str | None:
     return normalized
 
 
-async def _ask_g4f(prompt: str) -> str | None:
-    def request() -> str:
-        return ChatCompletion.create(
-            model="",
-            messages=[
-                {"role": "system", "content": CHAT_SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-        )
+CHAT_TIMEOUT = 15.0
+GEMINI_CHAT_TIMEOUT = 6.0
+ROUTER_CHAT_TIMEOUT = 5.0
+LEGACY_CHAT_TIMEOUT = 4.0
+BACKGROUND_TIMEOUT = 90.0
+_legacy_slot = threading.BoundedSemaphore(1)
+_active_chats: set[asyncio.AbstractEventLoop] = set()
+
+
+class ChatBusy(RuntimeError):
+    pass
+
+
+def _legacy_create(*, deadline, **kwargs):
+    from g4f import ChatCompletion
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        return None
+    return ChatCompletion.create(timeout=remaining, **kwargs)
+
+
+async def _legacy(system: str, prompt: str, *, timeout: float = GPT_TIMEOUT) -> str | None:
+    deadline = time.monotonic() + timeout
+
+    def request():
+        # Cancellation cannot stop a running thread. Keep the slot until it returns.
+        if not _legacy_slot.acquire(blocking=False):
+            return None
+        try:
+            return _legacy_create(
+                deadline=deadline, model="",
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+        finally:
+            _legacy_slot.release()
 
     try:
-        answer = await asyncio.wait_for(asyncio.to_thread(request), timeout=GPT_TIMEOUT)
+        async with asyncio.timeout(timeout):
+            answer = await asyncio.to_thread(request)
+            return " ".join(answer.split()) if answer else None
     except Exception as exc:
-        logger.warning("g4f chat request failed: %s", exc)
+        logger.warning("g4f request failed: %s", type(exc).__name__)
         return None
-    return " ".join(answer.split()) if answer else None
+
+
+async def _router_chat(prompt, *, timeout):
+    from services.openrouter_service import ask_openrouter
+
+    return await ask_openrouter(prompt, timeout=timeout)
+
+
+async def _legacy_chat(prompt, *, timeout):
+    return await _legacy(CHAT_SYSTEM_PROMPT, prompt, timeout=timeout)
 
 
 async def ask_gpt(prompt: str) -> str:
-    """Get a chat reply; Gemini is primary and providers fall back in order."""
+    """Allow one interactive generation per bot loop, without a backlog."""
+    prompt = prompt.strip()
+    if not prompt:
+        raise ValueError("Empty prompt")
+    loop = asyncio.get_running_loop()
+    if loop in _active_chats:
+        raise ChatBusy("Chat generation in progress")
+    _active_chats.add(loop)
+    started = loop.time()
+    deadline = started + CHAT_TIMEOUT
     try:
-        answer = await ask_gemini(prompt)
-        if answer:
-            return answer
-    except Exception as exc:
-        logger.warning("Gemini chat request failed, trying OpenRouter: %s", exc)
+        for name, provider, cap in (
+            ("gemini", ask_gemini, GEMINI_CHAT_TIMEOUT),
+            ("openrouter", _router_chat, ROUTER_CHAT_TIMEOUT),
+            ("g4f", _legacy_chat, LEGACY_CHAT_TIMEOUT),
+        ):
+            budget = min(cap, deadline - loop.time())
+            if budget <= 0:
+                break
+            try:
+                async with asyncio.timeout(budget):
+                    answer = await provider(prompt, timeout=budget)
+                if answer and answer.strip():
+                    logger.info("GPT provider=%s elapsed_ms=%.0f", name, (loop.time() - started) * 1000)
+                    return answer.strip()
+            except Exception as exc:
+                logger.warning(
+                    "GPT provider=%s error=%s elapsed_ms=%.0f",
+                    name, type(exc).__name__, (loop.time() - started) * 1000,
+                )
+        raise RuntimeError("All AI providers failed")
+    finally:
+        _active_chats.discard(loop)
 
-    try:
-        from services.openrouter_service import ask_openrouter
-        answer = await ask_openrouter(prompt)
-        if answer:
-            return answer
-    except Exception as exc:
-        logger.warning("OpenRouter chat request failed, trying g4f: %s", exc)
 
-    answer = await _ask_g4f(prompt)
-    if answer:
-        return answer
-    raise RuntimeError("All AI providers failed")
+def _background_limit(func):
+    @wraps(func)
+    async def limited(*args, **kwargs):
+        try:
+            async with asyncio.timeout(BACKGROUND_TIMEOUT):
+                return await func(*args, **kwargs)
+        except TimeoutError:
+            logger.warning("Background generation timed out")
+            return None
+
+    return limited
 
 
 async def _generate_description_with_g4f(summary: str, title: str | None) -> str | None:
     game_title = title.strip() if isinstance(title, str) and title.strip() else "не указано"
     prompt = f"Название игры: {game_title}\nАнглийское описание: {summary.strip()}"
-
-    def request() -> str:
-        return ChatCompletion.create(
-            model="",
-            messages=[
-                {"role": "system", "content": DESCRIPTION_SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ],
-        )
-
-    try:
-        answer = await asyncio.wait_for(asyncio.to_thread(request), timeout=GPT_TIMEOUT)
-    except Exception as exc:
-        logger.warning("g4f description request failed: %s", exc)
-        return None
-    return _valid_description(answer)
+    return _valid_description(await _legacy(DESCRIPTION_SYSTEM_PROMPT, prompt))
 
 
+@_background_limit
 async def generate_short_description(text: str, game_title: str | None = None) -> str | None:
     """Generate a short Russian description: Gemini -> OpenRouter -> g4f."""
     if not isinstance(text, str) or len(text.strip()) < 10:
@@ -110,11 +164,12 @@ async def generate_short_description(text: str, game_title: str | None = None) -
         if answer:
             return answer
     except Exception as exc:
-        logger.warning("OpenRouter description generation failed, trying g4f: %s", exc)
+        logger.warning("OpenRouter description generation failed, trying g4f: %s", type(exc).__name__)
 
     return await _generate_description_with_g4f(text, game_title)
 
 
+@_background_limit
 async def translate_description_to_russian(text: str) -> str | None:
     """Translate the full English IGDB summary without the short-description limit."""
     if not isinstance(text, str) or len(text.strip()) < 2:
@@ -129,20 +184,10 @@ async def translate_description_to_russian(text: str) -> str | None:
         if answer:
             return answer
     except Exception as exc:
-        logger.warning("OpenRouter translation failed, trying g4f: %s", exc)
+        logger.warning("OpenRouter translation failed, trying g4f: %s", type(exc).__name__)
 
-    def request() -> str:
-        return ChatCompletion.create(
-            model="",
-            messages=[
-                {"role": "system", "content": "Переведи текст с английского на русский. Сохрани смысл и факты. Верни только перевод."},
-                {"role": "user", "content": text.strip()},
-            ],
-        )
-    try:
-        answer = await asyncio.wait_for(asyncio.to_thread(request), timeout=GPT_TIMEOUT)
-    except Exception as exc:
-        logger.warning("g4f translation request failed: %s", exc)
-        return None
-    normalized = " ".join(answer.split()) if answer else ""
-    return normalized if normalized and _is_likely_russian(normalized) else None
+    answer = await _legacy(
+        "Переведи текст с английского на русский. Сохрани смысл и факты. Верни только перевод.",
+        text.strip(),
+    )
+    return answer if answer and _is_likely_russian(answer) else None

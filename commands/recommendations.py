@@ -38,7 +38,6 @@ def setup(bot):
             await ctx.send(build_recommendations_help_message())
             return
 
-        await human_delay()
         user_login = ctx.author.name
         user_display_name = getattr(ctx.author, "display_name", None) or ctx.author.name
 
@@ -46,6 +45,7 @@ def setup(bot):
             result = await delete_own_last_recommendation(user_login=user_login)
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_last")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -60,6 +60,7 @@ def setup(bot):
             )
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_admin")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -86,6 +87,7 @@ def setup(bot):
                 )
                 return
 
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -96,6 +98,7 @@ def setup(bot):
             )
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_by_title")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -117,6 +120,7 @@ def setup(bot):
             )
             return
 
+        await human_delay()
         await ctx.send(result.message)
 
     bot.add_command(recommendations_command)

@@ -513,7 +513,9 @@ async def test_gpt_rejects_non_admin_without_calling_provider(
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
-        (None, "!вопрос"),
+        (None, "!gpt"),
+        ("   ", "!gpt"),
+        ("HTTPS://example.test", "Ссылки запрещены"),
         ("x" * 201, "слишком длинный"),
         ("https://example.test", "Ссылки запрещены"),
     ],

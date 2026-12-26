@@ -8,7 +8,7 @@ from database.db import AsyncSessionLocal
 from runtime import repository
 from services.command_registry import register_command
 from utils.cooldowns import check_cooldown
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 from utils.time_format import format_duration_compact
 
 
@@ -82,19 +82,16 @@ def setup(bot):
         if not check_cooldown(ctx, "время", 5):
             return
 
-        session = await _load_active_session()
+        session = await with_reply_delay(_load_active_session(), human_delay)
         if not session or session.get("status") != "active":
-            await human_delay()
             await ctx.send("Сейчас стрим не идет")
             return
 
         message = _build_time_message(session)
         if not message:
-            await human_delay()
             await ctx.send("Не смог посчитать время стрима damn")
             return
 
-        await human_delay()
         await ctx.send(message)
 
     bot.add_command(time_command)

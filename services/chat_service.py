@@ -26,7 +26,7 @@ async def queue_recommendation_chat_message(channel_key: str, user_display_name:
         raise RuntimeError("Recommendation chat batch is not initialized")
 
     batch.events.append(_BatchEvent(user_display_name=user_display_name, message=message, accepted=accepted))
-    await batch.task
+    await asyncio.shield(batch.task)
 
 
 def ensure_recommendation_batch(channel_key: str, send_func) -> None:
@@ -40,10 +40,12 @@ def ensure_recommendation_batch(channel_key: str, send_func) -> None:
 
 
 async def _flush_batch(channel_key: str, batch: _BatchState) -> None:
-    await asyncio.sleep(_BATCH_WINDOW_SECONDS)
-
+    try:
+        await asyncio.sleep(_BATCH_WINDOW_SECONDS)
+    finally:
+        if _batches.get(channel_key) is batch:
+            _batches.pop(channel_key)
     events = batch.events[:]
-    _batches.pop(channel_key, None)
     if not events:
         return
 

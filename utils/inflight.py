@@ -36,7 +36,7 @@ async def run_once(
     task = _inflight.get(key)
     if task is not None:
         try:
-            await task
+            await asyncio.shield(task)
         except Exception:
             logger.exception("shared in-flight task for %r failed", key)
         return False
@@ -52,6 +52,8 @@ async def run_once(
     finally:
         if _inflight.get(key) is task:
             _inflight.pop(key, None)
-        if ok:
+        if ok and cooldown > 0:
+            if len(_last_done) >= 1024:
+                _last_done.pop(next(iter(_last_done)))
             _last_done[key] = loop.time()
     return True

@@ -4,7 +4,7 @@ from twitchio.ext import commands
 from config.settings import GAMES_SHEET_URL
 from utils.args import split_command_args
 from utils.cooldowns import check_cooldown
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 
 from database.db import AsyncSessionLocal
 from database.models import BotCommand, BotCommandAlias
@@ -59,9 +59,7 @@ def setup(bot):
 
         args = split_command_args(ctx.message.text)
 
-        await human_delay()
-
-        rows, aliases = await _load_active_commands()
+        rows, aliases = await with_reply_delay(_load_active_commands(), human_delay)
 
         # 🔹 если указан аргумент → пытаемся найти команду
         if args:
