@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.repositories.list_query import ListQuery
@@ -46,6 +47,31 @@ def _page_info(name: str) -> dict:
     return COMMAND_PAGE_INFO.get(name, {})
 
 
+def _catalog_conditions(actor: Actor | None) -> list:
+    conditions = [BotCommand.access_level.in_(_allowed_levels(actor))]
+    if not _is_admin(actor):
+        conditions.extend([BotCommand.is_visible.is_(True), BotCommand.is_active.is_(True)])
+    return conditions
+
+
+async def public_command_catalog(session: AsyncSession) -> list[dict]:
+    """The guest export needs aliases and examples, but no usage statistics."""
+    alias = BotCommandAlias.alias
+    rows = await session.execute(
+        select(BotCommand.name, BotCommand.bot_name, BotCommand.description, BotCommand.examples,
+               func.array_agg(aggregate_order_by(alias, alias)).filter(alias.is_not(None)).label("aliases"))
+        .outerjoin(BotCommandAlias, BotCommandAlias.command_id == BotCommand.id)
+        .where(*_catalog_conditions(None))
+        .group_by(BotCommand.id)
+        .order_by(BotCommand.name, BotCommand.id)
+    )
+    return [
+        dict(name=row.name, bot_name=row.bot_name, description=row.description,
+             aliases=row.aliases or [], examples=row.examples or _page_info(row.name).get("examples") or [])
+        for row in rows
+    ]
+
+
 async def list_bot_commands(
     session: AsyncSession,
     *,
@@ -56,13 +82,7 @@ async def list_bot_commands(
 ) -> tuple[list[dict], int, int, dict[str, int]]:
     """Return active visible commands for the actor and admin-managed rows to admins."""
     query = query or ListQuery()
-    admin = _is_admin(actor)
-    allowed = _allowed_levels(actor)
-    conditions = [BotCommand.access_level.in_(allowed)]
-    if not admin:
-        conditions.extend(
-            [BotCommand.is_visible.is_(True), BotCommand.is_active.is_(True)]
-        )
+    conditions = _catalog_conditions(actor)
 
     condition = query.text_condition(
         (BotCommand.name, BotCommand.description, BotCommand.bot_name)

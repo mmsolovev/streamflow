@@ -7,28 +7,18 @@ Google Sheets delivery: Releases worksheet sync (upcoming + unknown release date
 
 from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
-from database.models import (
-    Game,
-    GameMetadataIGDB,
-    Tag,
-    User,
-    UserProfile,
-    game_tags,
-    game_recommendations,
-    streamer_games,
-)
+from pipeline.delivery.game_data import recommended_games
 from config.settings import RELEASES_SHEET_NAME
 from services.streamer_service import resolve_primary_streamer_id
 from pipeline.delivery.sheets_utils import (
     build_hyperlink_formula,
     build_recommenders_text,
     build_tags_text,
-    get_client,
+    open_spreadsheet,
     get_or_create_worksheet as _get_or_create_worksheet,
     protect_columns,
     replace_table_rows,
 )
-from sqlalchemy import select, func
 
 
 def _truncate_description(value: str | None, limit: int = 200) -> str:
@@ -168,105 +158,14 @@ def _build_release_row(data):
     ]
 
 
-async def _get_game_tags(session, game_id: int) -> tuple[str, str]:
-    genres_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(game_tags.c.game_id == game_id, Tag.tag_type == "genre")
-    )
-    genres_text = ", ".join(row[0] for row in genres_result.all())
-
-    from sqlalchemy import or_
-    platforms_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(
-            game_tags.c.game_id == game_id,
-            Tag.tag_type == "platform",
-            or_(
-                Tag.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
-                Tag.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
-        )
-        .order_by(Tag.name)
-    )
-    platforms_text = ", ".join(row[0] for row in platforms_result.all())
-
-    return platforms_text, genres_text
-
-
-async def _get_game_recommenders(session, game_id: int) -> list[dict]:
-    result = await session.execute(
-        select(UserProfile.login, UserProfile.display_name)
-        .join(User, User.id == UserProfile.user_id)
-        .join(game_recommendations, game_recommendations.c.user_id == User.id)
-        .where(
-            game_recommendations.c.game_id == game_id,
-            UserProfile.is_current.is_(True),
-        )
-    )
-    return [{"user_login": row[0], "display_name": row[1]} for row in result.all()]
-
-
-async def sync_releases_safe() -> None:
-    client = get_client()
-    sheet = _get_or_create_worksheet(client, RELEASES_SHEET_NAME)
+async def sync_releases_safe(*, spreadsheet=None) -> None:
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = _get_or_create_worksheet(spreadsheet, RELEASES_SHEET_NAME)
 
     async with AsyncSessionLocal() as session:
         streamer_id = await resolve_primary_streamer_id(session)
-
-        # Query upcoming games: release_date in future OR unknown, with at least one recommender
-        now = utc_now_naive()
-        subq = (
-            select(game_recommendations.c.game_id)
-            .group_by(game_recommendations.c.game_id)
-            .having(func.count() > 0)
-        )
-
-        games_result = await session.execute(
-            select(Game)
-            .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
-            .where(
-                Game.id.in_(subq),
-                (GameMetadataIGDB.release_date > now) | (GameMetadataIGDB.release_date.is_(None)),
-            )
-            .order_by(
-                GameMetadataIGDB.release_date.is_(None),
-                GameMetadataIGDB.release_date.asc(),
-                Game.name.asc(),
-            )
-        )
-        games = games_result.scalars().unique().all()
-
-        dataset_rows = []
-        for game in games:
-            igdb_result = await session.execute(
-                select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id).limit(1)
-            )
-            igdb = igdb_result.scalar_one_or_none()
-
-            sg_result = await session.execute(
-                select(streamer_games.c.interested)
-                .where(streamer_games.c.game_id == game.id, streamer_games.c.streamer_id == streamer_id)
-                .limit(1)
-            )
-            interested = sg_result.scalar_one_or_none() or False
-
-            platforms_text, genres_text = await _get_game_tags(session, game.id)
-            recommenders = await _get_game_recommenders(session, game.id)
-
-            dataset_rows.append({
-                "name": game.name,
-                "release_date": igdb.release_date if igdb else None,
-                "steam_url": igdb.steam_url if igdb else None,
-                "description_ru": igdb.description_ru if igdb else None,
-                "description_short": igdb.description_short if igdb else None,
-                "description_en": igdb.description_en if igdb else None,
-                "streamer_interested": interested,
-                "platforms_text": platforms_text,
-                "genres_text": genres_text,
-                "recommenders": recommenders,
-            })
+        dataset_rows = await recommended_games(session, utc_now_naive(), upcoming=True, streamer_id=streamer_id)
 
     rows = []
     for offset, data in enumerate(dataset_rows, start=9):

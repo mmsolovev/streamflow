@@ -4,8 +4,8 @@ from itertools import accumulate
 
 from gspread.exceptions import WorksheetNotFound
 
-from config.settings import RECOMMENDATIONS_SHEET_NAME, SPREADSHEET_NAME
-from pipeline.delivery.sheets_utils import get_client, replace_table_rows
+from config.settings import RECOMMENDATIONS_SHEET_NAME
+from pipeline.delivery.sheets_utils import open_spreadsheet, replace_table_rows
 
 
 def _rgb(hex_color: str) -> dict:
@@ -13,8 +13,7 @@ def _rgb(hex_color: str) -> dict:
             for name, i in (("red", 1), ("green", 3), ("blue", 5))}
 
 
-def _catalog_sheet(title: str):
-    spreadsheet = get_client().open(SPREADSHEET_NAME)
+def _catalog_sheet(spreadsheet, title: str):
     try:
         return spreadsheet.worksheet(title)
     except WorksheetNotFound:
@@ -27,6 +26,7 @@ def publish_catalog(
     headers: tuple[str, ...],
     rows: list[list],
     *,
+    spreadsheet=None,
     colors: tuple[str, str, str],
     column_spans: tuple[int, ...],
     date_column: bool = False,
@@ -35,7 +35,9 @@ def publish_catalog(
     banner_link_font_size: int | None = None,
     link_column: int | None = None,
 ) -> None:
-    sheet = _catalog_sheet(title)
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = _catalog_sheet(spreadsheet, title)
     accent, background, surface = map(_rgb, colors)
     edges = (0, *accumulate(column_spans))
     width = edges[-1]

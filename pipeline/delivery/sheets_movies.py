@@ -50,7 +50,7 @@ def _movie_row(movie: Movie) -> list:
     ]
 
 
-async def sync_movies() -> None:
+async def sync_movies(*, spreadsheet=None) -> None:
     async with AsyncSessionLocal() as session:
         movies = (await session.scalars(
             select(Movie)
@@ -62,7 +62,7 @@ async def sync_movies() -> None:
     publish_catalog(
         MOVIES_SHEET_NAME,
         ("ДАТА", "НАЗВАНИЕ", "ГОД", "КИНОПОИСК", "IMDb", "ЗАПИСИ", "ТЕГИ"),
-        rows, colors=("#ff5500", "#211a16", "#2d211b"),
+        rows, spreadsheet=spreadsheet, colors=("#ff5500", "#211a16", "#2d211b"),
         column_spans=(1, 2, 1, 1, 1, 4, 2),
         date_column=True,
         centered_columns=(1, 2, 3, 4),

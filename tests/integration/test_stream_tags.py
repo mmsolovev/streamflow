@@ -11,7 +11,7 @@ from backend.repositories.list_query import ListQuery
 from database.models import (
     Game, Stream, StreamRuntimeSession, Tag, User, UserProfile, game_tags, stream_tag_overrides, stream_tags,
 )
-from pipeline.delivery.sheets_streams import _build_stream_row
+from pipeline.delivery.sheets_streams import _build_stream_row, _stream_query
 from pipeline.ingest.twitchtracker_parser import TwitchTrackerStreamRow
 from pipeline.load.load_streams import sync_streams
 from pipeline.orchestrator.audit_stream_tags import discrepancies
@@ -53,7 +53,8 @@ async def test_import_editor_genres_and_finalization(pg_session):
         assert total == int(name in expected)
         if rows:
             assert set(rows[0]["tags"]) == expected
-    assert set((await _build_stream_row(db, stream))[10].split(", ")) == expected
+    export = (await db.execute(_stream_query().where(Stream.id == sid))).one()
+    assert set(_build_stream_row(export)[10].split(", ")) == expected
 
     runtime = StreamRuntimeSession(stream_id=sid, twitch_stream_id="123", started_at=stream.started_at)
     db.add(runtime)

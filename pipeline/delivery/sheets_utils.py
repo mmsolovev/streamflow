@@ -57,8 +57,11 @@ def upload_table(
     print(f"Uploaded {len(rows)} rows to '{sheet_name}'")
 
 
-def get_or_create_worksheet(client, sheet_name: str, *, rows: str = "1000", cols: str = "20"):
-    spreadsheet = client.open(SPREADSHEET_NAME)
+def open_spreadsheet():
+    return get_client().open(SPREADSHEET_NAME)
+
+
+def get_or_create_worksheet(spreadsheet, sheet_name: str, *, rows: str = "1000", cols: str = "20"):
     try:
         return spreadsheet.worksheet(sheet_name)
     except WorksheetNotFound:
@@ -298,6 +301,7 @@ __all__ = [
     "format_rating_value",
     "get_client",
     "get_or_create_worksheet",
+    "open_spreadsheet",
     "protect_columns",
     "upload_table",
 ]

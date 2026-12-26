@@ -11,18 +11,20 @@ from pipeline.delivery.sheets_movies import sync_movies
 from pipeline.delivery.sheets_recommendations import sync_recommendations_safe
 from pipeline.delivery.sheets_releases import sync_releases_safe
 from pipeline.delivery.sheets_streams import sync_streams
+from pipeline.delivery.sheets_utils import open_spreadsheet
 
 
 async def run_all_sheets_sync():
     """Publish all six PostgreSQL views to Google Sheets."""
     print("Starting Google Sheets synchronization...")
     errors = []
+    spreadsheet = open_spreadsheet()
     for sync in (
         sync_streams, sync_games, sync_releases_safe, sync_recommendations_safe,
         sync_movies, sync_commands,
     ):
         try:
-            await sync()
+            await sync(spreadsheet=spreadsheet)
         except Exception as exc:
             exc.add_note(f"Exporter: {sync.__name__}")
             errors.append(exc)

@@ -3,8 +3,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-import pytest
-
 from utils.time_utils import utc_now_naive
 from pipeline.delivery import (
     sheets_games,
@@ -15,31 +13,6 @@ from pipeline.delivery import (
     sheets_streams,
     sheets_utils,
 )
-
-
-class FakeResult:
-    def __init__(self, rows=(), scalar=None):
-        self.rows = list(rows)
-        self.scalar = scalar
-
-    def all(self):
-        return self.rows
-
-    def first(self):
-        return self.rows[0] if self.rows else None
-
-    def scalar_one_or_none(self):
-        return self.scalar
-
-
-class FakeSession:
-    def __init__(self, results):
-        self.results = iter(results)
-        self.statements = []
-
-    async def execute(self, statement):
-        self.statements.append(statement)
-        return next(self.results)
 
 
 class FakeSpreadsheet:
@@ -222,30 +195,16 @@ def test_release_format_applies_validation_to_interested_column():
     assert any(call[0] == "format" for call in sheet.calls)
 
 
-@pytest.mark.asyncio
-async def test_stream_row_builder_maps_games_participants_genres_vod_and_duration():
-    game_a = SimpleNamespace(id=1, name="Just Chatting")
-    game_b = SimpleNamespace(id=2, name="Hades")
-    stream = SimpleNamespace(
-        id=7,
+def test_stream_row_builder_maps_games_participants_genres_vod_and_duration():
+    row = sheets_streams._build_stream_row(SimpleNamespace(
         started_at=datetime(2026, 4, 1, 12),
         title="IRL stream",
         duration_minutes=90,
-        stream_games=[
-            SimpleNamespace(game=game_a),
-            SimpleNamespace(game=game_b),
-            SimpleNamespace(game=None),
-        ],
-    )
-    session = FakeSession(
-        [
-            FakeResult(rows=[("Alice",), (None,), ("Bob",)]),
-            FakeResult(rows=[("RPG", "Role-playing"), ("Кооп", "Кооп"), ("IRL", "IRL")]),
-            FakeResult(scalar="https://twitch.tv/videos/7"),
-        ]
-    )
-
-    row = await sheets_streams._build_stream_row(session, stream)
+        games="Just Chatting -> Hades",
+        participants="Alice Bob",
+        tags="RPG, Кооп, IRL",
+        url="https://twitch.tv/videos/7",
+    ))
 
     assert row[1] == 1.5
     assert row[2] == "IRL stream"

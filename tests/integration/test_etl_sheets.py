@@ -8,7 +8,7 @@ from gspread.exceptions import WorksheetNotFound
 
 from database.models import BotCommand, GameStats, Movie, Stream, StreamGame, User
 from pipeline.delivery import (
-    sheets_catalog, sheets_commands, sheets_games, sheets_movies, sheets_recommendations,
+    sheets_utils, sheets_commands, sheets_games, sheets_movies, sheets_recommendations,
     sheets_releases, sheets_streams,
 )
 from pipeline.load import load_recommendations as rec
@@ -27,14 +27,25 @@ async def spreadsheet(pg_session, monkeypatch):
     host = User(twitch_user_id="42")
     pg_session.add(host)
     await pg_session.flush()
-    for module in (sheets_catalog, sheets_games, sheets_streams, sheets_releases, sheets_recommendations):
-        monkeypatch.setattr(module, "get_client", lambda: client)
+    monkeypatch.setattr(sheets_utils, "get_client", lambda: client)
     for module in (sheets_commands, sheets_movies, sheets_games, sheets_releases,
                    sheets_recommendations, sheets_streams):
         monkeypatch.setattr(module, "AsyncSessionLocal", lambda: nullcontext(pg_session))
     for module in (sheets_games, sheets_releases):
         monkeypatch.setattr(module, "resolve_primary_streamer_id", AsyncMock(return_value=host.id))
     return book
+
+
+async def test_full_sync_opens_sheet_once(spreadsheet, monkeypatch):
+    from pipeline.orchestrator.sync_sheets import run_all_sheets_sync
+
+    client = sheets_utils.get_client()
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(sheets_utils, "get_client", factory)
+    await run_all_sheets_sync()
+    factory.assert_called_once_with()
+    client.open.assert_called_once()
+    assert spreadsheet.worksheet.call_count == 6
 
 
 def table(book):

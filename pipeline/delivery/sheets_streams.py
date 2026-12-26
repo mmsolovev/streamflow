@@ -6,74 +6,73 @@ Google Sheets delivery: Streams worksheet sync.
 
 from database.db import AsyncSessionLocal
 from database.models import (
-    Stream, StreamGame, User, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
+    Game, Stream, StreamGame, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
 )
-from config.settings import SPREADSHEET_NAME, STREAMS_SHEET_NAME
-from pipeline.delivery.sheets_utils import build_hyperlink_formula, get_client, replace_table_rows
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from config.settings import STREAMS_SHEET_NAME
+from pipeline.delivery.sheets_utils import build_hyperlink_formula, open_spreadsheet, replace_table_rows
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from utils.time_utils import utc_to_tracker
 
 
-def _stream_display_date(stream: Stream) -> str:
-    """Время в таблице — по часовому поясу канала, а не UTC."""
+def _stream_query():
+    # Aggregate each collection before joining. A stream may have several
+    # participants, categories and recordings at the same time.
+    games = (
+        select(StreamGame.stream_id, func.string_agg(
+            Game.name, aggregate_order_by(" -> ", StreamGame.position, StreamGame.id)
+        ).label("games"))
+        .join(Game, Game.id == StreamGame.game_id)
+        .group_by(StreamGame.stream_id).subquery()
+    )
+    members = streamers_on_stream.c
+    participants = (
+        select(members.stream_id, func.string_agg(
+            UserProfile.display_name, aggregate_order_by(" ", members.streamer_id)
+        ).label("participants"))
+        .join(UserProfile, UserProfile.user_id == members.streamer_id)
+        .where(UserProfile.is_current.is_(True), UserProfile.display_name != "")
+        .group_by(members.stream_id).subquery()
+    )
+    tags = (
+        select(stream_tags.c.stream_id, func.string_agg(
+            func.coalesce(func.nullif(Tag.abbreviation, ""), Tag.name), aggregate_order_by(", ", Tag.name)
+        ).label("tags"))
+        .join(Tag, Tag.id == stream_tags.c.tag_id)
+        .where(Tag.tag_type.in_(("genre", "stream")))
+        .group_by(stream_tags.c.stream_id).subquery()
+    )
+    recordings = (
+        select(StreamRecording.stream_id, StreamRecording.url)
+        .where(StreamRecording.source == "twitch", StreamRecording.is_available.is_(True))
+        .distinct(StreamRecording.stream_id)
+        .order_by(StreamRecording.stream_id, StreamRecording.recorded_at.asc().nulls_last(), StreamRecording.id)
+        .subquery()
+    )
+    return (
+        select(Stream.started_at, Stream.title, Stream.duration_minutes, games.c.games,
+               participants.c.participants, tags.c.tags, recordings.c.url)
+        .select_from(Stream)
+        .outerjoin(games, games.c.stream_id == Stream.id)
+        .outerjoin(participants, participants.c.stream_id == Stream.id)
+        .outerjoin(tags, tags.c.stream_id == Stream.id)
+        .outerjoin(recordings, recordings.c.stream_id == Stream.id)
+        .order_by(Stream.started_at.desc(), Stream.id.desc())
+    )
+
+
+def _build_stream_row(stream) -> list:
     started_at = utc_to_tracker(stream.started_at)
-    return started_at.strftime("%d.%m.%Y\n%H:%M") if started_at else ""
-
-
-async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
-    stream_games = [sg.game for sg in stream.stream_games if sg.game]
-    games = " -> ".join(game.name for game in stream_games)
-
-    result = await session.execute(
-        select(UserProfile.display_name)
-        .join(User, User.id == UserProfile.user_id)
-        .join(streamers_on_stream, streamers_on_stream.c.streamer_id == User.id)
-        .where(
-            streamers_on_stream.c.stream_id == stream.id,
-            UserProfile.is_current.is_(True),
-        )
-    )
-    participant_names = [row[0] for row in result.all() if row[0]]
-    participants = " ".join(participant_names)
-
-    tags_result = await session.execute(
-        select(Tag.abbreviation, Tag.name)
-        .join(stream_tags, stream_tags.c.tag_id == Tag.id)
-        .where(stream_tags.c.stream_id == stream.id, Tag.tag_type.in_(["genre", "stream"]))
-        .order_by(Tag.name)
-    )
-    tag_names = [abbreviation or name for abbreviation, name in tags_result.all() if abbreviation or name]
-    stream_tag_values = [", ".join(tag_names)] if tag_names else []
-
-    vod_result = await session.execute(
-        select(StreamRecording.url)
-        .where(
-            StreamRecording.stream_id == stream.id,
-            StreamRecording.source == "twitch",
-            StreamRecording.is_available.is_(True),
-        )
-        .limit(1)
-    )
-    vod_url = vod_result.scalar_one_or_none()
-
-    duration = round(stream.duration_minutes / 60, 1) if stream.duration_minutes is not None else ""
-
     return [
-        _stream_display_date(stream),
-        duration,
+        started_at.strftime("%d.%m.%Y\n%H:%M") if started_at else "",
+        round(stream.duration_minutes / 60, 1) if stream.duration_minutes is not None else "",
         stream.title or "",
-        games,
-        build_hyperlink_formula(vod_url, "Twitch") if vod_url else "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        ", ".join(stream_tag_values),
-        participants,
+        stream.games or "",
+        build_hyperlink_formula(stream.url, "Twitch") if stream.url else "",
+        "", "", "", "", "",
+        stream.tags or "",
+        stream.participants or "",
     ]
 
 
@@ -138,18 +137,13 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
     )
 
 
-async def sync_streams() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(STREAMS_SHEET_NAME)
+async def sync_streams(*, spreadsheet=None) -> None:
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = spreadsheet.worksheet(STREAMS_SHEET_NAME)
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Stream)
-            .options(selectinload(Stream.stream_games).selectinload(StreamGame.game))
-            .order_by(Stream.started_at.desc())
-        )
-        streams = result.scalars().unique().all()
-        rows = [await _build_stream_row(session, stream) for stream in streams]
+        rows = [_build_stream_row(row) for row in await session.execute(_stream_query())]
 
     recording_header = {
         "sheetId": sheet.id, "startRowIndex": 7, "endRowIndex": 8,
