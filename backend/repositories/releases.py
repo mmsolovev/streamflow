@@ -6,6 +6,7 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataIGDB,
@@ -205,7 +206,7 @@ async def _releases_aggregates(session: AsyncSession, sq) -> dict[str, int]:
                 .select_from(sq)
                 .where(
                     sq.c.release_date.is_not(None),
-                    sq.c.release_date <= datetime.utcnow(),
+                    sq.c.release_date <= utc_now_naive(),
                 )
             )
         ).scalar_one()

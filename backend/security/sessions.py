@@ -5,11 +5,12 @@ import hashlib
 import secrets
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from fastapi import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import WebSession
 from backend.config import get_backend_settings
 
@@ -30,7 +31,7 @@ class IssuedSession:
 
 async def create_session(session: AsyncSession, user_id: int) -> IssuedSession:
     settings = get_backend_settings()
-    now = datetime.utcnow()
+    now = utc_now_naive()
     token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     csrf_token = secrets.token_urlsafe(SESSION_TOKEN_BYTES)
     idle_delta = timedelta(minutes=max(1, settings.backend_session_idle_minutes))

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import Movie, MovieRecording, MovieTag
 
@@ -109,9 +110,9 @@ async def import_file(source: Path, lost_path: Path) -> tuple[int, int]:
                 current_urls = {recording.url for recording in movie.recordings}
                 for url in values.get("recordings", []):
                     if url not in current_urls:
-                        session.add(MovieRecording(movie_id=movie.id, url=url, created_at=datetime.utcnow()))
+                        session.add(MovieRecording(movie_id=movie.id, url=url, created_at=utc_now_naive()))
                 continue
-            now = datetime.utcnow()
+            now = utc_now_naive()
             recording_urls = values.pop("recordings", [])
             movie = Movie(**values, created_at=now, updated_at=now)
             session.add(movie)

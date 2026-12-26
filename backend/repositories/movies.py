@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import Movie, MovieRecording, MovieTag
 
 
@@ -126,7 +126,7 @@ async def list_tags(session: AsyncSession) -> list[str]:
 
 
 async def save_movie(session: AsyncSession, values: dict, movie: Movie | None = None) -> Movie:
-    now = datetime.utcnow()
+    now = utc_now_naive()
     values = dict(values)
     recordings = values.pop("recordings", None)
     custom_tags = values.pop("tags", None)

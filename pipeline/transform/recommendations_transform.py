@@ -11,6 +11,7 @@ AI short description generation is provided via `services.gpt_service` and may p
 import re
 from datetime import datetime, timedelta
 
+from utils.time_utils import utc_now_naive
 from services.gpt_service import generate_short_description
 
 
@@ -43,7 +44,7 @@ def determine_recommendation_status(
     if matched_game is not None:
         return STATUS_STREAMED
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     two_days_ago = now - timedelta(days=2)
     yesterday = now - timedelta(days=1)
 

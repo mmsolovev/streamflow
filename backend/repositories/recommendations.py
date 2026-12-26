@@ -1,11 +1,11 @@
 """Recommendations query layer — mirrors sheets_recommendations.py without Google Sheets."""
 from __future__ import annotations
 
-from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataIGDB,
@@ -56,7 +56,7 @@ def _visible_games(*columns):
         .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
         .where(
             Game.id.in_(subq),
-            GameMetadataIGDB.release_date <= datetime.utcnow(),
+            GameMetadataIGDB.release_date <= utc_now_naive(),
             ~select(StreamGame.stream_id).where(StreamGame.game_id == Game.id).exists(),
         )
     )

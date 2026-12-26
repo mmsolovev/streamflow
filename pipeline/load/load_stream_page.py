@@ -18,7 +18,7 @@ from pipeline.ingest.twitchtracker_parser import StreamPageData
 from pipeline.load.load_games import get_or_create_game
 from pipeline.load.load_stream_games import reserve_positions
 from services import stats_history
-from utils.time_utils import tracker_to_utc
+from utils.time_utils import tracker_to_utc, utc_now_naive
 
 _STARTED_AT_TOLERANCE_MINUTES = 30
 
@@ -105,7 +105,7 @@ async def upsert_stream_from_page(
             external_id=external_id,
             started_at=page.started_at,
             ended_at=page.ended_at,
-            created_at=datetime.utcnow(),
+            created_at=utc_now_naive(),
         )
         session.add(stream)
         await session.flush()
@@ -139,7 +139,7 @@ async def upsert_stream_from_page(
         for field, _old_value, new_value in changes:
             setattr(stream, field, new_value)
 
-    stream.updated_at = datetime.utcnow()
+    stream.updated_at = utc_now_naive()
 
     return stream, created
 
@@ -176,7 +176,7 @@ async def upsert_stream_titles(
             title=tc.title,
             started_at=title_time,
             is_initial=is_initial,
-            created_at=datetime.utcnow(),
+            created_at=utc_now_naive(),
         )
         session.add(st)
         existing_titles.add(key)

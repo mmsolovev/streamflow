@@ -17,6 +17,7 @@ from sqlalchemy.exc import NoInspectionAvailable
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from config.settings import OWNER_TWITCH_LOGIN, OWNER_TWITCH_USER_ID
 from database.db import AsyncSessionLocal
 from database.models import User, UserProfile, UserRestriction
@@ -154,7 +155,7 @@ def is_owner_identity(twitch_user_id: str | None, login: str | None) -> bool:
 
 
 def restrictions_from_rows(rows: list[UserRestriction], now: datetime | None = None) -> Restrictions:
-    now = now or datetime.utcnow()
+    now = now or utc_now_naive()
     twitch_banned = False
     service_banned = False
     for row in rows:

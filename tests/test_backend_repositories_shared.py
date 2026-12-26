@@ -1,6 +1,7 @@
 """Tests for web repository shared helpers (pure functions)."""
-from datetime import datetime, timedelta
+from datetime import timedelta
 
+from utils.time_utils import utc_now_naive
 from backend.repositories._shared import (
     build_recommenders_text,
     build_tags_text,
@@ -31,9 +32,9 @@ def test_build_recommenders_text_empty():
 
 def test_release_delta_days():
     assert release_delta_days(None) is None
-    future = datetime.utcnow() + timedelta(days=5)
+    future = utc_now_naive() + timedelta(days=5)
     assert release_delta_days(future) == 5
-    past = datetime.utcnow() - timedelta(days=1)
+    past = utc_now_naive() - timedelta(days=1)
     assert release_delta_days(past) is None
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 Google Sheets delivery: Releases worksheet sync (upcoming + unknown release date).
 """
 
-from datetime import datetime
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import (
     Game,
@@ -138,7 +138,7 @@ def _format_release_delta(release_date):
     if not release_date:
         return ""
 
-    today = datetime.utcnow().date()
+    today = utc_now_naive().date()
     release_day = release_date.date()
     days = (release_day - today).days
 
@@ -216,7 +216,7 @@ async def sync_releases_safe() -> None:
         streamer_id = await resolve_primary_streamer_id(session)
 
         # Query upcoming games: release_date in future OR unknown, with at least one recommender
-        now = datetime.utcnow()
+        now = utc_now_naive()
         subq = (
             select(game_recommendations.c.game_id)
             .group_by(game_recommendations.c.game_id)

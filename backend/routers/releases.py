@@ -1,11 +1,11 @@
 """Releases endpoints (upcoming + unknown date recommendations)."""
 from __future__ import annotations
 
-from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from utils.time_utils import utc_now_naive
 from database.models import Game, streamer_games
 from backend.deps import EditorDep, SessionDep, StreamerIdDep
 from backend.repositories import releases as repo
@@ -83,7 +83,7 @@ async def set_interested(
         streamer_id=streamer_id,
         game_id=game_id,
         interested=body.interested,
-        updated_at=datetime.utcnow(),
+        updated_at=utc_now_naive(),
     )
     stmt = stmt.on_conflict_do_update(
         index_elements=[streamer_games.c.streamer_id, streamer_games.c.game_id],

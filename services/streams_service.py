@@ -112,10 +112,9 @@ def _parse_date(value: str) -> datetime | None:
 
     for pattern in day_first_patterns:
         try:
-            parsed = datetime.strptime(normalized_value, pattern)
             if pattern == "%d.%m":
-                parsed = parsed.replace(year=datetime.now().year)
-            return parsed
+                return datetime.strptime(f"{normalized_value}.{datetime.now().year}", "%d.%m.%Y")
+            return datetime.strptime(normalized_value, pattern)
         except ValueError:
             continue
 

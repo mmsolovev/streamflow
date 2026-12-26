@@ -4,8 +4,8 @@ from __future__ import annotations
 Google Sheets delivery: Recommendations worksheet sync (released games list).
 """
 
-from datetime import datetime
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import (
     Game,
@@ -157,7 +157,7 @@ async def sync_recommendations_safe() -> None:
     client = get_client()
     sheet = _get_or_create_worksheet(client, RECOMMENDATIONS_SHEET_NAME)
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
 
     async with AsyncSessionLocal() as session:
         subq = (

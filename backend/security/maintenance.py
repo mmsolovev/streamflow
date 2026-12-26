@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
 
 from sqlalchemy import delete
 
+from utils.time_utils import utc_now_naive
 from config.settings import TWITCH_BAN_SYNC_INTERVAL_SECONDS
 from database.db import AsyncSessionLocal
 from database.models import WebSession
@@ -17,7 +17,7 @@ async def cleanup_expired_sessions() -> int:
     """Delete expired web sessions and return the number of removed rows."""
     async with AsyncSessionLocal() as session:
         result = await session.execute(
-            delete(WebSession).where(WebSession.expires_at <= datetime.utcnow())
+            delete(WebSession).where(WebSession.expires_at <= utc_now_naive())
         )
         await session.commit()
         return int(result.rowcount or 0)
