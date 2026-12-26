@@ -29,9 +29,11 @@ export function useRecommendationsFilterOptions() {
 
 export function useSearchRecommendationCandidates(query: string) {
   return useQuery({
-    queryKey: ['recommendations', 'search', query],
-    queryFn: () => searchRecommendationCandidates(query),
+    queryKey: ['igdb-suggestions', query.toLowerCase()],
+    queryFn: ({ signal }) => searchRecommendationCandidates(query, signal),
     enabled: query.trim().length > 1,
+    gcTime: 60_000,
+    retry: false,
     staleTime: 30_000,
   })
 }

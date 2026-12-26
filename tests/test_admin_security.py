@@ -12,6 +12,8 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 import backend.routers.admin as admin
+
+from utils.time_utils import utc_now_naive
 from backend.schemas.admin import RoleChangeBody, ServiceBanBody
 from database.models import (
     ModerationAudit,
@@ -246,7 +248,7 @@ async def test_service_ban_rejects_duplicate_active_ban():
         kind="service_ban",
         reason="existing",
         source="manual",
-        created_at=datetime.utcnow(),
+        created_at=utc_now_naive(),
     )
     session = FakeSession(target=_target(), results=[FakeResult(scalar=active)])
 

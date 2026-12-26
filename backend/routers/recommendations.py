@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query, status
 
-from pipeline.ingest.igdb_api import search_recommendation_candidates
+from pipeline.ingest.igdb_api import IGDBSearchBusy, IGDBSearchUnavailable, search_recommendation_candidates
 from pipeline.load.load_recommendations import (
     find_user_recommendation,
     remove_recommendation,
@@ -98,7 +98,7 @@ async def add_recommendation(
     if target_login != login.casefold() and not actor.can(Capability.EDIT_TABLES):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Добавлять рекомендации от чужого имени может только администратор.",
+            detail="Для добавления рекомендации от чужого имени нужны права редактора.",
         )
     result = await recommend_game(
         body.query,
@@ -136,7 +136,7 @@ async def add_recommendation(
     if result.outcome == "not_found":
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result.message)
     if result.outcome == "invalid":
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=result.message)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=result.message)
 
     return RecommendationActionOut(
         outcome=result.outcome,
@@ -167,7 +167,7 @@ async def delete_recommendation(
     if target_login != login and not actor.can(Capability.EDIT_TABLES):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Удалять чужие рекомендации может только администратор.",
+            detail="Для удаления чужой рекомендации нужны права редактора.",
         )
     user_rec = await find_user_recommendation(session, game_id, target_login)
     if not user_rec:
@@ -185,7 +185,19 @@ async def search_recommendations(
     query: str = Query(..., min_length=1, max_length=120),
 ) -> RecommendationSearchOut:
     """Поиск вариантов игр из IGDB для окна «Предложить игру»."""
-    candidates_meta = await search_recommendation_candidates(query)
+    try:
+        candidates_meta = await search_recommendation_candidates(query)
+    except IGDBSearchBusy as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "igdb_busy", "message": "Поиск игр занят. Повторите запрос через несколько секунд."},
+            headers={"Retry-After": "2"},
+        ) from exc
+    except IGDBSearchUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "igdb_unavailable", "message": "Сервис IGDB временно недоступен."},
+        ) from exc
     candidates = []
     for meta in candidates_meta:
         release_year = None

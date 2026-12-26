@@ -7,14 +7,17 @@ Load layer: writes targeting `games`, `game_metadata_igdb`, `game_recommendation
 
 from datetime import datetime
 
-from sqlalchemy import select, delete
+from sqlalchemy import delete, literal_column, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataIGDB,
     GameAlias,
+    User,
     game_recommendations,
     streamer_games,
 )
@@ -73,6 +76,12 @@ async def find_game_with_igdb(session: AsyncSession, normalized_name: str) -> Ga
     return result.scalar_one_or_none()
 
 
+async def lock_recommender(session: AsyncSession, user_login: str) -> None:
+    """Serialize duplicate and quota checks even when the user has no votes yet."""
+    user = await get_or_create_user_by_login(session, normalize_user_login(user_login))
+    await session.execute(select(User.id).where(User.id == user.id).with_for_update())
+
+
 async def add_recommendation(
     session: AsyncSession,
     game: Game,
@@ -86,25 +95,16 @@ async def add_recommendation(
 
     user = await get_or_create_user_by_login(session, normalized_login)
 
-    existing = await session.execute(
-        select(game_recommendations).where(
-            game_recommendations.c.user_id == user.id,
-            game_recommendations.c.game_id == game.id,
-        )
-    )
-    if existing.first():
-        return False
-
-    await session.execute(
-        game_recommendations.insert().values(
+    inserted = await session.scalar(
+        pg_insert(game_recommendations).values(
             user_id=user.id,
             game_id=game.id,
             recommendation_note=note,
-            created_at=datetime.utcnow(),
-        )
+            created_at=utc_now_naive(),
+        ).on_conflict_do_nothing(index_elements=["user_id", "game_id"])
+        .returning(game_recommendations.c.game_id)
     )
-    await session.flush()
-    return True
+    return inserted is not None
 
 
 async def create_game(
@@ -117,7 +117,7 @@ async def create_game(
     if not normalized:
         raise ValueError("Game name is empty")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     if not slug:
         slug = await make_unique_slug(session, name)
 
@@ -155,7 +155,7 @@ async def create_game_with_igdb(
     if not normalized:
         raise ValueError("Game name is empty")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     slug = await make_unique_slug(session, name)
 
     game = Game(name=name.strip(), slug=slug, created_at=now, updated_at=now)
@@ -228,7 +228,7 @@ async def add_upcoming_release_note(
                 user_id=user.id,
                 game_id=game_id,
                 recommendation_note=note,
-                created_at=datetime.utcnow(),
+                created_at=utc_now_naive(),
             )
         )
         await session.flush()
@@ -268,7 +268,7 @@ async def set_release_interest_recommendation(
                     user_id=user.id,
                     game_id=game_id,
                     recommendation_note=note,
-                    created_at=datetime.utcnow(),
+                    created_at=utc_now_naive(),
                 )
             )
             await session.flush()
@@ -333,7 +333,7 @@ async def find_user_recommendation(session: AsyncSession, game_id: int, user_log
 async def load_user_recommendations(session: AsyncSession, user_login: str) -> list[dict]:
     user = await get_or_create_user_by_login(session, normalize_user_login(user_login))
     result = await session.execute(
-        select(game_recommendations, Game)
+        select(game_recommendations, Game.name)
         .join(Game, Game.id == game_recommendations.c.game_id)
         .where(game_recommendations.c.user_id == user.id)
         .order_by(game_recommendations.c.created_at.asc())
@@ -352,20 +352,48 @@ async def remove_recommendation(session: AsyncSession, user_id: int, game_id: in
     await session.flush()
 
 
-async def iter_games_missing_descriptions(session: AsyncSession, *, limit: int = 0) -> list[Game]:
-    q = (
+def _missing_descriptions(limit: int):
+    meta = GameMetadataIGDB
+    query = (
         select(Game)
-        .outerjoin(GameMetadataIGDB, Game.id == GameMetadataIGDB.game_id)
+        .join(meta, Game.id == meta.game_id)
         .where(
-            GameMetadataIGDB.description_en.is_not(None),
-            ((GameMetadataIGDB.description_ru.is_(None)) | (GameMetadataIGDB.description_ru == "") |
-             (GameMetadataIGDB.description_short.is_(None)) | (GameMetadataIGDB.description_short == ""))
+            meta.description_en.is_not(None),
+            (meta.description_ru.is_(None) | (meta.description_ru == "") |
+             meta.description_short.is_(None) | (meta.description_short == "")),
         )
+        .order_by(Game.id)
     )
-    if int(limit) > 0:
-        q = q.limit(int(limit))
-    result = await session.execute(q)
+    return query.limit(int(limit)) if int(limit) > 0 else query
+
+
+async def iter_games_missing_descriptions(session: AsyncSession, *, limit: int = 0) -> list[Game]:
+    result = await session.execute(_missing_descriptions(limit))
     return list(result.scalars().all())
+
+
+# PostgreSQL row version for a short-lived optimistic check across an HTTP request.
+_metadata_version = literal_column("game_metadata_igdb.xmin::text")
+
+
+async def description_inputs(session: AsyncSession, limit: int):
+    meta = GameMetadataIGDB
+    query = _missing_descriptions(limit).with_only_columns(
+        Game.id, Game.name, meta.raw_payload["summary"].astext.label("summary"),
+        meta.description_en, meta.description_ru, meta.description_short,
+        _metadata_version.label("version"),
+    )
+    return (await session.execute(query)).all()
+
+
+async def save_generated_descriptions(session: AsyncSession, game_id: int, version: str, values: dict) -> bool:
+    result = await session.execute(
+        update(GameMetadataIGDB)
+        .where(GameMetadataIGDB.game_id == game_id, _metadata_version == version)
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 async def set_game_short_description(session: AsyncSession, game: Game, description_short: str) -> bool:
@@ -409,7 +437,7 @@ async def set_streamer_interested(session: AsyncSession, game_id: int, user_logi
         await session.execute(
             streamer_games.insert().values(
                 streamer_id=user.id, game_id=game_id, interested=interested,
-                updated_at=datetime.utcnow(),
+                updated_at=utc_now_naive(),
             )
         )
         await session.flush()
@@ -421,7 +449,7 @@ async def set_streamer_interested(session: AsyncSession, game_id: int, user_logi
                 streamer_games.c.streamer_id == user.id,
                 streamer_games.c.game_id == game_id,
             )
-            .values(interested=interested, updated_at=datetime.utcnow())
+            .values(interested=interested, updated_at=utc_now_naive())
         )
         await session.flush()
         return True
@@ -433,7 +461,7 @@ async def get_upcoming_games(session: AsyncSession) -> list[Game]:
         select(Game)
         .options(selectinload(Game.igdb_metadata))
         .join(GameMetadataIGDB, Game.id == GameMetadataIGDB.game_id)
-        .where(GameMetadataIGDB.release_date > datetime.utcnow())
+        .where(GameMetadataIGDB.release_date > utc_now_naive())
     )
     return list(result.scalars().all())
 
@@ -441,7 +469,7 @@ async def get_upcoming_games(session: AsyncSession) -> list[Game]:
 async def update_release_dates(session: AsyncSession, games_to_update: list[Game]) -> int:
     if not games_to_update:
         return 0
-    now = datetime.utcnow()
+    now = utc_now_naive()
     for game in games_to_update:
         game.updated_at = now
         session.add(game)

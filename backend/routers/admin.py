@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, or_, select
 
+from utils.time_utils import utc_now_naive
 from backend.deps import SessionDep, require_capability
 from backend.schemas.admin import (
     AdminUserPage,
@@ -65,7 +66,7 @@ def _user_view(
     profile: UserProfile | None,
     restrictions: list[UserRestriction],
 ) -> AdminUserView:
-    now = datetime.utcnow()
+    now = utc_now_naive()
     active = [
         row
         for row in restrictions
@@ -106,7 +107,7 @@ def _audit(
             reason=reason,
             ip=request.client.host if request.client else None,
             user_agent=request.headers.get("user-agent"),
-            created_at=datetime.utcnow(),
+            created_at=utc_now_naive(),
         )
     )
 
@@ -274,7 +275,7 @@ async def create_service_ban(
     if active is not None:
         raise _error(status.HTTP_409_CONFLICT, "already_banned", "Пользователь уже заблокирован.")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     row = UserRestriction(
         user_id=target.id,
         kind="service_ban",
@@ -320,7 +321,7 @@ async def lift_service_ban(
     if row.lifted_at is not None:
         return
 
-    row.lifted_at = datetime.utcnow()
+    row.lifted_at = utc_now_naive()
     _audit(
         session,
         request,

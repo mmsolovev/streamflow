@@ -14,6 +14,7 @@ import { goToLogin } from '@/features/auth/api'
 import type { GameCandidate, UserSuggestion, UsersPage } from '@/api/types'
 import { api } from '@/api/client'
 import { Modal } from '@/components/ui/Modal'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { cn } from '@/lib/cn'
 
 interface RecommendGameModalProps {
@@ -46,7 +47,7 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const [, setSearchParams] = useSearchParams()
-  const { isAuthenticated, user, isAdmin } = useAuth()
+  const { isAuthenticated, user, canEdit } = useAuth()
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<GameCandidate | null>(null)
   const [note, setNote] = useState('')
@@ -59,13 +60,17 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
   const [userText, setUserText] = useState<string | null>(null)
   const [userLoginOverride, setUserLoginOverride] = useState<string | null>(null)
 
-  const canEditUser = isAuthenticated && isAdmin
+  const canEditUser = isAuthenticated && canEdit
   const ownLogin = user?.login ?? ''
   const ownDisplay = user?.display_name || ownLogin
   const userQuery = userText ?? ownDisplay
 
-  const debounced = query.trim()
-  const { data, isLoading } = useSearchRecommendationCandidates(debounced)
+  const title = query.trim()
+  const debounced = useDebouncedValue(title, 300)
+  const waiting = title !== debounced
+  const { data, isLoading, error: searchError, refetch } = useSearchRecommendationCandidates(
+    open && !waiting ? debounced : '',
+  )
   const candidates = data?.candidates ?? []
 
   const { data: userCandidates = [], isLoading: isUsersLoading } = useQuery({
@@ -78,7 +83,7 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
   const mutation = useAddRecommendation()
 
   // Логин, который уйдёт на сервер: выбранный из подсказок, введённый вручную
-  // или собственный логин администратора.
+  // или собственный логин.
   const targetLogin = useMemo(() => {
     if (!isAuthenticated || !canEditUser) return undefined
     return userLoginOverride || (userText !== null ? userText.trim() : '') || ownLogin
@@ -124,6 +129,10 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
       },
       {
         onSuccess: (result) => {
+          if (result.outcome === 'duplicate_vote') {
+            toast.info(result.message)
+            return
+          }
           const target: TargetList =
             result.target_list === 'releases' ? 'releases' : 'recommendations'
           const gameId = result.recommendation?.id ?? null
@@ -270,7 +279,7 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
                     </div>
                     <button
                       type="submit"
-                      disabled={mutation.isPending || debounced.length === 0}
+                      disabled={mutation.isPending || title.length === 0}
                       className="rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {mutation.isPending ? 'Отправка…' : 'Предложить'}
@@ -300,7 +309,7 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
                   {activeField === 'user' ? (
                     !canEditUser ? (
                       <p className="py-2 text-xs text-[var(--text-muted)]">
-                        Выбирать пользователя может только администратор.
+                        Для выбора другого пользователя нужны права редактора.
                       </p>
                     ) : userQuery.trim().length < 2 ? (
                       <p className="py-2 text-xs text-[var(--text-muted)]">
@@ -331,14 +340,21 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
                         ))}
                       </div>
                     )
-                  ) : debounced.length < 2 ? (
+                  ) : title.length < 2 ? (
                     <p className="py-2 text-xs text-[var(--text-muted)]">
                       Введите название игры, чтобы увидеть варианты.
                     </p>
-                  ) : isLoading ? (
+                  ) : waiting || isLoading ? (
                     <p className="py-2 text-xs text-[var(--text-muted)]">
                       Поиск вариантов…
                     </p>
+                  ) : searchError ? (
+                    <div role="alert" className="py-2 text-xs text-amber-300">
+                      {searchError.message}{' '}
+                      <button type="button" className="underline" onClick={() => void refetch()}>
+                        Повторить поиск
+                      </button>
+                    </div>
                   ) : candidates.length === 0 ? (
                     <p className="py-2 text-xs text-[var(--text-muted)]">
                       Ничего не найдено.

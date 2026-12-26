@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from config.settings import (
     GAMES_SHEET_URL,
     RECOMMENDATIONS_LIMIT,
@@ -27,6 +28,7 @@ from pipeline.load.load_recommendations import (
     find_game_by_query as _db_find_game_by_query,
     find_user_recommendation as _db_find_user_recommendation,
     load_user_recommendations as _db_load_user_recommendations,
+    lock_recommender as _db_lock_recommender,
     remove_recommendation as _db_remove_recommendation,
     set_streamer_interested as _db_set_streamer_interested,
 )
@@ -252,6 +254,27 @@ def _format_add_message(title: str, removed_title: str | None = None, already_ex
     return prefix + _format_limit_suffix(removed_title)
 
 
+async def _vote_for_existing_game(
+    session: AsyncSession, game: Game, user_login: str, note: str | None,
+) -> RecommendationActionResult:
+    duplicate = f"Уже рекомендована «{game.name}»."
+    if await _db_find_user_recommendation(session, game.id, user_login):
+        return _make_result("duplicate_vote", duplicate)
+
+    removed_title = await _enforce_user_limit(session, user_login)
+    if not await _db_add_recommendation(session, game, user_login, note=note):
+        # Closing the uncommitted session also undoes any quota eviction.
+        return _make_result("duplicate_vote", duplicate)
+    await session.commit()
+    summary = await build_recommendation_summary(session, game)
+    return _make_result(
+        "voted",
+        _format_add_message(summary.title, removed_title=removed_title, already_existing=True),
+        recommendation=summary,
+        accepted=True,
+    )
+
+
 async def recommend_game(
     query: str,
     user_login: str,
@@ -274,53 +297,31 @@ async def recommend_game(
     async with AsyncSessionLocal() as session:
         existing = await _db_find_game_by_query(session, query)
         if existing:
-            user_rec = await _db_find_user_recommendation(session, existing.id, user_login)
-            if user_rec:
-                return _make_result("duplicate_vote", f"Уже рекомендована «{existing.name}».")
+            await _db_lock_recommender(session, user_login)
+            return await _vote_for_existing_game(session, existing, user_login, note)
 
-            removed_title = await _enforce_user_limit(session, user_login)
-            await _db_add_recommendation(session, existing, user_login, note=note)
-            await session.commit()
-            summary = await build_recommendation_summary(session, existing)
-            return _make_result(
-                "voted",
-                _format_add_message(summary.title, removed_title=removed_title, already_existing=True),
-                recommendation=summary,
-                accepted=True,
-            )
-
-        metadata = (
-            await fetch_igdb_metadata_by_id(igdb_id)
-            if igdb_id
-            else await fetch_recommendation_metadata(query)
+    metadata = (
+        await fetch_igdb_metadata_by_id(igdb_id)
+        if igdb_id
+        else await fetch_recommendation_metadata(query)
+    )
+    if metadata is None:
+        return _make_result(
+            "not_found",
+            f"Не удалось найти игру «{query}». Название лучше писать максимально точное.",
         )
-        if metadata is None:
-            return _make_result(
-                "not_found",
-                f"Не удалось найти игру «{query}». Название лучше писать максимально точное.",
-            )
 
-        metadata_streamed_match = await _find_streamed_game_match(metadata.title)
-        if metadata_streamed_match is not None and not streamer_mode:
-            return _make_result("already_streamed", f"Уже была на стримах {await build_game_response(query)}")
+    metadata_streamed_match = await _find_streamed_game_match(metadata.title)
+    if metadata_streamed_match is not None and not streamer_mode:
+        return _make_result("already_streamed", f"Уже была на стримах {await build_game_response(query)}")
 
+    async with AsyncSessionLocal() as session:
+        # Do not hold a row lock while waiting for IGDB.
+        await _db_lock_recommender(session, user_login)
         existing = await _db_find_game_by_query(session, metadata.title)
         if existing:
             await _db_adopt_game_name(session, existing, metadata.title, source="igdb")
-            user_rec = await _db_find_user_recommendation(session, existing.id, user_login)
-            if user_rec:
-                return _make_result("duplicate_vote", f"Уже рекомендована «{existing.name}».")
-
-            removed_title = await _enforce_user_limit(session, user_login)
-            await _db_add_recommendation(session, existing, user_login, note=note)
-            await session.commit()
-            summary = await build_recommendation_summary(session, existing)
-            return _make_result(
-                "voted",
-                _format_add_message(summary.title, removed_title=removed_title, already_existing=True),
-                recommendation=summary,
-                accepted=True,
-            )
+            return await _vote_for_existing_game(session, existing, user_login, note)
 
         removed_title = await _enforce_user_limit(session, user_login)
         game = await _db_create_game_with_igdb(
@@ -488,7 +489,7 @@ async def refresh_recommendation_lifecycle() -> int:
     В таком случае сама рекомендация удаляется, но игра в БД остаётся.
     Возвращает число удалённых рекомендаций.
     """
-    cutoff = datetime.utcnow() - timedelta(days=UPCOMING_RELEASE_WINDOW_DAYS)
+    cutoff = utc_now_naive() - timedelta(days=UPCOMING_RELEASE_WINDOW_DAYS)
 
     twitch_users = (
         select(User.id)
