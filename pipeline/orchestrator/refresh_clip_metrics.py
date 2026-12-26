@@ -14,7 +14,8 @@ import logging
 from sqlalchemy import select
 
 from database.db import AsyncSessionLocal
-from database.models import Clip, StreamRuntimeSession
+from database.models import Clip
+from runtime.queries import stream_is_live as _stream_is_live
 
 log = logging.getLogger("clips.full_metrics_refresh")
 
@@ -29,18 +30,8 @@ async def _clip_ids() -> list[str]:
         return [str(value) for (value,) in result.all() if value]
 
 
-async def _stream_is_live() -> bool:
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(StreamRuntimeSession.id)
-            .where(StreamRuntimeSession.status == "collecting")
-            .limit(1)
-        )
-        return result.scalar_one_or_none() is not None
-
-
 async def run(*, passes: int) -> None:
-    from database.sync_clips import purge_deleted_clips, refresh_clip_metrics
+    from services.clip_sync import purge_deleted_clips, refresh_clip_metrics
 
     if await _stream_is_live():
         log.warning("Full metrics refresh skipped: an active stream was detected")

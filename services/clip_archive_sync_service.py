@@ -15,11 +15,13 @@ from database.models import (
     StreamRuntimeSession,
 )
 from sqlalchemy import and_, or_, select
+from pipeline.load.load_clips import BACKFILL_STATE_KEY, backfill_cursor
+from utils.time_utils import utc_now_naive as _now
+from runtime.queries import current_live_stream_id
 from utils.logger import get_logger
 
 logger = get_logger("clips.archive_sync")
 RECENT_STATE_KEY = "recent_ingest"
-BACKFILL_STATE_KEY = "historical_backfill"
 METRICS_STATE_KEY = "metrics_refresh"
 LIVE_METRICS_STATE_KEY = "live_metrics_refresh"
 CLIP_CREATED_AT_OVERLAP = timedelta(minutes=15)
@@ -27,10 +29,6 @@ MAX_CLIP_QUERY_AGE = timedelta(days=6)
 BACKFILL_WINDOW = MAX_CLIP_QUERY_AGE
 BACKFILL_LAG = timedelta(hours=1)
 EVENT_RECOVERY_AGE = timedelta(days=3)
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _as_naive_utc(value: datetime | str | None) -> datetime | None:
@@ -189,16 +187,7 @@ class ClipArchiveSyncWorker:
                     len(stuck_jobs),
                 )
 
-    async def _current_live_stream_id(self) -> int | None:
-        async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                select(StreamRuntimeSession.stream_id)
-                .where(StreamRuntimeSession.status == "collecting")
-                .order_by(StreamRuntimeSession.started_at.desc())
-                .limit(1)
-            )
-            value = result.scalar_one_or_none()
-            return int(value) if value is not None else None
+    _current_live_stream_id = staticmethod(current_live_stream_id)
 
     async def _sync_recent_clips(self) -> None:
         now = _now()
@@ -227,7 +216,7 @@ class ClipArchiveSyncWorker:
 
         # This import is intentionally delayed: CLI sync remains usable without
         # starting the bot worker, and transient errors do not advance cursor_at.
-        from database.sync_clips import sync_clips_window
+        from services.clip_sync import sync_clips_window
 
         try:
             inserted = await sync_clips_window(started_at, window_end)
@@ -308,7 +297,7 @@ class ClipArchiveSyncWorker:
                 return
             window_end = min(target_until, cursor_at + BACKFILL_WINDOW)
 
-        from database.sync_clips import sync_clips_window
+        from services.clip_sync import sync_clips_window
 
         try:
             inserted = await sync_clips_window(cursor_at, window_end)
@@ -370,14 +359,7 @@ class ClipArchiveSyncWorker:
             int((_now() - started_at).total_seconds()),
         )
 
-    async def _backfill_cursor(self) -> datetime | None:
-        async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                select(ClipSyncState.cursor_at).where(
-                    ClipSyncState.state_key == BACKFILL_STATE_KEY
-                )
-            )
-            return result.scalar_one_or_none()
+    _backfill_cursor = staticmethod(backfill_cursor)
 
     async def _process_due_stream_jobs(self) -> None:
         now = _now()
@@ -413,7 +395,7 @@ class ClipArchiveSyncWorker:
                     start_at = stream.started_at
                     stream_id = int(stream.id)
 
-                from database.sync_clips import sync_clips_window
+                from services.clip_sync import sync_clips_window
 
                 await sync_clips_window(start_at, refresh_through)
                 async with AsyncSessionLocal() as session:
@@ -519,12 +501,12 @@ class ClipArchiveSyncWorker:
 
         try:
             if ids:
-                from database.sync_clips import refresh_clip_metrics
+                from services.clip_sync import refresh_clip_metrics
 
                 updated = await refresh_clip_metrics(ids)
             else:
                 updated = 0
-            from database.sync_clips import purge_deleted_clips
+            from services.clip_sync import purge_deleted_clips
 
             purged = await purge_deleted_clips(older_than_days=0)
         except Exception:
@@ -598,12 +580,12 @@ class ClipArchiveSyncWorker:
 
         try:
             if ids:
-                from database.sync_clips import refresh_clip_metrics
+                from services.clip_sync import refresh_clip_metrics
 
                 updated = await refresh_clip_metrics(ids)
             else:
                 updated = 0
-            from database.sync_clips import purge_deleted_clips
+            from services.clip_sync import purge_deleted_clips
 
             purged = await purge_deleted_clips(older_than_days=0)
         except Exception:

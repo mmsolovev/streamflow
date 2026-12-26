@@ -1,6 +1,5 @@
 """Offline checks of Twitch archive scheduling and cancellation."""
 import asyncio
-import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -12,7 +11,7 @@ from services import recording_archive_sync_service as recordings
 @pytest.fixture
 def sync_vods(monkeypatch):
     sync = AsyncMock(return_value=True)
-    monkeypatch.setitem(sys.modules, "pipeline.orchestrator.sync_vods", SimpleNamespace(run=sync))
+    monkeypatch.setattr(recordings, "sync_vods", sync)
     return sync
 
 

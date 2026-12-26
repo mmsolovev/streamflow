@@ -13,42 +13,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-from datetime import datetime, timezone
 
-from sqlalchemy import select
-
-from database.db import AsyncSessionLocal
-from database.models import ClipSyncState, StreamRuntimeSession
-from services.clip_archive_sync_service import (
-    BACKFILL_STATE_KEY,
-    ClipArchiveSyncWorker,
-)
+from pipeline.load.load_clips import backfill_cursor as _cursor
+from utils.time_utils import utc_now_naive as _now
+from runtime.queries import stream_is_live as _stream_is_live
+from services.clip_archive_sync_service import ClipArchiveSyncWorker
 
 log = logging.getLogger("clips.full_backfill")
-
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-async def _stream_is_live() -> bool:
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(StreamRuntimeSession.id)
-            .where(StreamRuntimeSession.status == "collecting")
-            .limit(1)
-        )
-        return result.scalar_one_or_none() is not None
-
-
-async def _cursor() -> datetime | None:
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(ClipSyncState.cursor_at).where(
-                ClipSyncState.state_key == BACKFILL_STATE_KEY
-            )
-        )
-        return result.scalar_one_or_none()
 
 
 async def run(*, max_windows: int | None = None) -> int:

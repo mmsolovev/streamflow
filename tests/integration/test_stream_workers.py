@@ -5,14 +5,15 @@ from unittest.mock import AsyncMock, Mock, call
 import pytest
 from sqlalchemy import select
 
-from database import sync_clips
+from services import clip_sync as sync_clips
 from database.db import AsyncSessionLocal
 from database.models import (
     ChannelChatterPresence, Clip, ClipSyncJob, Stream, StreamRuntimeSample, StreamRuntimeSession,
 )
 from services import chatter_presence_service as presence, clip_archive_sync_service as archive
 from services import recording_archive_sync_service as recordings
-from runtime import collector
+from runtime import collector, queries
+from pipeline.load import load_clips
 
 
 NOW = datetime(2026, 10, 12, 20)
@@ -23,7 +24,7 @@ def isolate(pg_session, monkeypatch):
     def session():
         return AsyncSessionLocal(bind=pg_session.bind, join_transaction_mode="create_savepoint")
 
-    for service in (presence, archive, collector, recordings):
+    for service in (presence, archive, collector, queries, load_clips):
         monkeypatch.setattr(service, "AsyncSessionLocal", session)
     for service in (presence, archive):
         monkeypatch.setattr(service, "logger", Mock())
