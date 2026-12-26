@@ -240,3 +240,17 @@ async def test_emote_worker_requires_configuration(pg_session, rewards, monkeypa
     with pytest.raises(tv.SevenTvError, match="SEVENTV_TOKEN"):
         await tv.set_seventv_enabled(pg_session, True)
     assert not (await tv.get_seventv_status(pg_session))["enabled"]
+
+
+async def test_timeout_confirmation_failure_never_repeats_penalty(pg_session, play, rewards):
+    await play("2")
+    rewards.update_redemption.reset_mock()
+    rewards.update_redemption.side_effect = [TimeoutError(), None]
+    task = await play("3", "steal_20", 95)
+    assert task.status == "retry_timeout"
+    settings = await pg_session.get(vip.VipStealSettings, task.settings_id)
+    retry = await vip._claim_attempt(pg_session, task.settings_id)
+    await vip._process_attempt(pg_session, settings, retry, rewards, "101")
+    assert retry.status == "failed_chance"
+    rewards.timeout.assert_awaited_once()
+    assert [c.args[-1] for c in rewards.update_redemption.await_args_list] == ["FULFILLED"] * 2

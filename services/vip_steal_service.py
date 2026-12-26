@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 import aiohttp
+from services import twitch_http
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ import config.settings as app_settings
 from backend.config import get_backend_settings
 from backend.security.twitch_tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
+from services.reward_queue import checkpoint, claim_reward, lock_claim, recover_failure
 from database.models import (
     TwitchReward,
     TwitchRewardRedemption,
@@ -92,13 +94,14 @@ class TwitchVipApi:
 
     async def _request(self, method: str, path: str, *, params=None, json=None, expected=(200,)):
         timeout = aiohttp.ClientTimeout(total=15)
-        async with aiohttp.ClientSession(timeout=timeout) as client:
+        async with twitch_http.client() as client:
             async with client.request(
                 method,
                 f"{self.base}/{path.lstrip('/')}",
                 headers=self._headers(),
                 params=params,
                 json=json,
+                timeout=timeout,
             ) as response:
                 body = await response.json(content_type=None)
                 if response.status not in expected:
@@ -406,24 +409,11 @@ async def _ingest_redemptions(
 
 
 async def _claim_attempt(session: AsyncSession, settings_id: int) -> VipStealAttempt | None:
-    attempt = (
-        await session.execute(
-            select(VipStealAttempt)
-            .where(
-                VipStealAttempt.settings_id == settings_id,
-                VipStealAttempt.status.in_(["queued", "awaiting_fulfillment"]),
-            )
-            .order_by(VipStealAttempt.queued_at, VipStealAttempt.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if attempt is None:
-        return None
-    attempt.status = "processing"
-    attempt.processing_started_at = _utcnow()
-    await session.commit()
-    return attempt
+    return await claim_reward(session, VipStealAttempt, settings_id, _utcnow())
+
+
+class RefundFailed(TwitchVipError):
+    """Helix rejected the cancellation before a reward was granted."""
 
 
 async def _refund(
@@ -441,8 +431,8 @@ async def _refund(
             redemption.twitch_redemption_id,
             "CANCELED",
         )
-    except TwitchVipError as exc:
-        raise TwitchVipError(f"{reason}; возврат баллов не выполнен: {exc}") from exc
+    except (TwitchVipError, TimeoutError, aiohttp.ClientError) as exc:
+        raise RefundFailed(f"{reason}; возврат баллов не выполнен: {exc}") from exc
     redemption.status = "CANCELED"
 
 
@@ -453,6 +443,22 @@ async def _fulfill(session: AsyncSession, api: TwitchVipApi, broadcaster_id: str
     redemption.fulfilled_at = _utcnow()
 
 
+async def _confirm_attempt(
+    session: AsyncSession, attempt: VipStealAttempt, api: TwitchVipApi,
+    broadcaster_id: str, redemption: TwitchRewardRedemption,
+) -> None:
+    timeout_applied = attempt.status == "confirming_timeout"
+    try:
+        await _fulfill(session, api, broadcaster_id, redemption)
+        attempt.status = "failed_chance" if timeout_applied else "completed"
+        attempt.error_message = None
+        attempt.processed_at = _utcnow()
+    except Exception as exc:
+        attempt.status = "retry_timeout" if timeout_applied else "awaiting_fulfillment"
+        attempt.error_message = str(exc)[:1000]
+    await session.commit()
+
+
 async def _process_attempt(
     session: AsyncSession,
     settings: VipStealSettings,
@@ -460,6 +466,8 @@ async def _process_attempt(
     api: TwitchVipApi,
     broadcaster_id: str,
 ) -> None:
+    if not await lock_claim(session, attempt):
+        return
     redemption = await session.get(TwitchRewardRedemption, attempt.redemption_id)
     user = await session.get(User, attempt.user_id)
     if redemption is None or user is None:
@@ -469,16 +477,8 @@ async def _process_attempt(
         await session.commit()
         return
 
-    if attempt.status == "processing" and attempt.pool_entry_id:
-        try:
-            await _fulfill(session, api, broadcaster_id, redemption)
-            attempt.status = "completed"
-            attempt.processed_at = _utcnow()
-            await session.commit()
-        except Exception as exc:
-            attempt.status = "awaiting_fulfillment"
-            attempt.error_message = str(exc)[:1000]
-            await session.commit()
+    if attempt.status == "confirming_timeout" or attempt.pool_entry_id:
+        await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
     reward = await session.get(TwitchReward, redemption.reward_id)
@@ -508,6 +508,7 @@ async def _process_attempt(
             attempt.processed_at = _utcnow()
             await session.commit()
             return
+        await checkpoint(session, attempt, "applying", _utcnow())
         try:
             await api.add_vip(broadcaster_id, str(user.twitch_user_id))
             entry = VipStealPoolEntry(
@@ -527,10 +528,6 @@ async def _process_attempt(
                     reason="vip_steal_pool",
                 )
             )
-            await _fulfill(session, api, broadcaster_id, redemption)
-            attempt.status = "completed"
-            attempt.processed_at = _utcnow()
-            await session.commit()
         except Exception as exc:
             if attempt.pool_entry_id:
                 attempt.status = "awaiting_fulfillment"
@@ -544,8 +541,13 @@ async def _process_attempt(
                     attempt.status = "queued"
                     attempt.error_message = str(refund_exc)[:1000]
             await session.commit()
+            return
+        await checkpoint(session, attempt, "processing", _utcnow())
+        await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
+    # Persist the phase before locking the pool entry so the lock survives the swap.
+    await checkpoint(session, attempt, "applying", _utcnow())
     pool_entry = (
         await session.execute(
             select(VipStealPoolEntry)
@@ -589,7 +591,6 @@ async def _process_attempt(
     if random.randint(1, 100) > attempt.chance_percent:
         try:
             await api.timeout(broadcaster_id, broadcaster_id, str(user.twitch_user_id), attempt.timeout_seconds)
-            await _fulfill(session, api, broadcaster_id, redemption)
         except Exception as exc:
             await _refund(session, api, broadcaster_id, redemption, reason=f"Не удалось применить штраф: {exc}")
             attempt.status = "refunded"
@@ -597,9 +598,8 @@ async def _process_attempt(
             attempt.processed_at = _utcnow()
             await session.commit()
             return
-        attempt.status = "failed_chance"
-        attempt.processed_at = _utcnow()
-        await session.commit()
+        await checkpoint(session, attempt, "confirming_timeout", _utcnow())
+        await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
     try:
@@ -645,10 +645,6 @@ async def _process_attempt(
         ).scalar_one_or_none()
         if old_history is not None:
             old_history.revoked_at = _utcnow()
-        await _fulfill(session, api, broadcaster_id, redemption)
-        attempt.status = "completed"
-        attempt.processed_at = _utcnow()
-        await session.commit()
     except Exception as exc:
         attempt.status = "awaiting_fulfillment" if attempt.pool_entry_id else "refunded"
         attempt.error_message = str(exc)[:1000]
@@ -660,6 +656,9 @@ async def _process_attempt(
                 attempt.status = "queued"
                 attempt.error_message = str(refund_exc)[:1000]
         await session.commit()
+        return
+    await checkpoint(session, attempt, "processing", _utcnow())
+    await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
 
 
 async def _worker_tick(logger) -> None:
@@ -683,16 +682,11 @@ async def _worker_tick(logger) -> None:
                     try:
                         await _process_attempt(work_session, settings, attempt, api, broadcaster_id)
                     except Exception as exc:
-                        # Не оставляем запись навсегда в processing, если
-                        # упал Helix-вызов возврата или транзакция. Следующий
-                        # тик повторит операцию и не потеряет redemption.
-                        await work_session.rollback()
-                        stuck = await work_session.get(VipStealAttempt, attempt_id)
-                        if stuck is not None and stuck.status == "processing":
-                            stuck.status = "queued"
-                            stuck.error_message = str(exc)[:1000]
-                            await work_session.commit()
-                        logger.warning("[VIP] attempt %s returned to queue: %s", attempt_id, exc)
+                        await recover_failure(
+                            work_session, VipStealAttempt, attempt_id, exc,
+                            refund_failed=isinstance(exc, RefundFailed),
+                        )
+                        logger.warning("[VIP] attempt %s interrupted: %s", attempt_id, exc)
                 if inserted:
                     logger.info("[VIP] queued %s new channel-points redemption(s)", inserted)
         except Exception:

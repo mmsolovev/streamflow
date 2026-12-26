@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import config.settings as app_settings
 from backend.security.twitch_tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
+from services.reward_queue import checkpoint, claim_reward, lock_claim, recover_failure
 from database.models import (
     SevenTvPoolEntry,
     SevenTvRedemption,
@@ -332,24 +333,7 @@ async def _ingest(
 
 
 async def _claim(session: AsyncSession, settings_id: int) -> SevenTvRedemption | None:
-    row = (
-        await session.execute(
-            select(SevenTvRedemption)
-            .where(
-                SevenTvRedemption.settings_id == settings_id,
-                SevenTvRedemption.status.in_(["queued", "awaiting_fulfillment"]),
-            )
-            .order_by(SevenTvRedemption.redeemed_at, SevenTvRedemption.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        return None
-    row.status = "processing"
-    row.processing_started_at = _utcnow()
-    await session.commit()
-    return row
+    return await claim_reward(session, SevenTvRedemption, settings_id, _utcnow())
 
 
 async def _update_redemption(
@@ -374,14 +358,10 @@ async def _process(
     seventv_api: SevenTvApi,
     broadcaster_id: str,
 ) -> None:
-    if redemption.status == "processing" and redemption.emote_id:
-        try:
-            await _update_redemption(session, twitch_api, broadcaster_id, reward.twitch_reward_id, redemption, "FULFILLED")
-            await session.commit()
-        except Exception as exc:
-            redemption.status = "awaiting_fulfillment"
-            redemption.error_message = str(exc)[:1000]
-            await session.commit()
+    if not await lock_claim(session, redemption):
+        return
+    if redemption.emote_id:
+        await _confirm_emote(session, twitch_api, broadcaster_id, reward, redemption)
         return
 
     emote_id = extract_emote_id(redemption.user_input)
@@ -422,6 +402,7 @@ async def _process(
         return
 
     evicted = active[0] if len(active) >= settings.pool_size else None
+    await checkpoint(session, redemption, "applying", _utcnow())
     if evicted is not None:
         await seventv_api.remove_emote(settings.emote_set_id, evicted.emote_id, evicted.alias)
     try:
@@ -454,8 +435,17 @@ async def _process(
         evicted.removed_at = now
     redemption.emote_id = emote_id
     redemption.alias = alias
+    await checkpoint(session, redemption, "processing", _utcnow())
+    await _confirm_emote(session, twitch_api, broadcaster_id, reward, redemption)
+
+
+async def _confirm_emote(
+    session: AsyncSession, twitch_api: TwitchVipApi, broadcaster_id: str,
+    reward: TwitchReward, redemption: SevenTvRedemption,
+) -> None:
     try:
         await _update_redemption(session, twitch_api, broadcaster_id, reward.twitch_reward_id, redemption, "FULFILLED")
+        redemption.error_message = None
     except Exception as exc:
         redemption.status = "awaiting_fulfillment"
         redemption.error_message = str(exc)[:1000]
@@ -486,13 +476,8 @@ async def _tick(logger) -> None:
                     try:
                         await _process(work_session, settings, redemption, reward, twitch_api, seventv_api, broadcaster_id)
                     except Exception as exc:
-                        await work_session.rollback()
-                        retry = await work_session.get(SevenTvRedemption, redemption_id)
-                        if retry is not None:
-                            retry.status = "queued"
-                            retry.error_message = str(exc)[:1000]
-                            await work_session.commit()
-                        logger.warning("[7TV] redemption %s returned to queue: %s", redemption_id, exc)
+                        await recover_failure(work_session, SevenTvRedemption, redemption_id, exc)
+                        logger.warning("[7TV] redemption %s interrupted: %s", redemption_id, exc)
                 if inserted:
                     logger.info("[7TV] queued %s new Channel Points redemption(s)", inserted)
         except Exception:
