@@ -1385,6 +1385,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/telegram/post-stream/version": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Post Stream Version */
+        get: operations["get_post_stream_version_api_v1_admin_telegram_post_stream_version_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/telegram/post-stream/preview": {
         parameters: {
             query?: never;
@@ -1501,6 +1518,23 @@ export interface paths {
         put?: never;
         /** Restore Original */
         post: operations["restore_original_api_v1_admin_telegram_post_stream_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/telegram/post-stream/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Edit */
+        post: operations["review_edit_api_v1_admin_telegram_post_stream_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2642,6 +2676,10 @@ export interface components {
             before_text?: string | null;
             /** After Text */
             after_text?: string | null;
+            /** Before Urls */
+            before_urls?: string[];
+            /** After Urls */
+            after_urls?: string[];
             /** Error */
             error?: string | null;
             /** Created At */
@@ -2881,6 +2919,8 @@ export interface components {
             last_error: string | null;
             /** Selected By Admin */
             selected_by_admin: boolean;
+            /** Activity Since */
+            activity_since?: string | null;
             /** Check At */
             check_at: string | null;
             /** Applied At */
@@ -2924,8 +2964,15 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
+        /** PostStreamVersion */
+        PostStreamVersion: {
+            /** Version */
+            version: string;
+        };
         /** PostStreamView */
         PostStreamView: {
+            /** Version */
+            version: string;
             settings: components["schemas"]["PostEditSettingsView"];
             target: components["schemas"]["PostEditRunView"] | null;
             /** Runs */
@@ -3194,6 +3241,18 @@ export interface components {
             /** Created By User Id */
             created_by_user_id?: number | null;
         };
+        /** ReviewIn */
+        ReviewIn: {
+            /** Run Id */
+            run_id: number;
+            /** Operation Id */
+            operation_id: number;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "applied" | "not_applied" | "manual";
+        };
         /** RoleChangeBody */
         RoleChangeBody: {
             /** Role */
@@ -3349,10 +3408,21 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** StreamTagOverride */
+        StreamTagOverride: {
+            /** Name */
+            name: string;
+            /** Decision */
+            decision: string;
+        };
         /** StreamTagsUpdateIn */
         StreamTagsUpdateIn: {
             /** Tags */
             tags: string[];
+            /** Expected Tags */
+            expected_tags?: string[] | null;
+            /** Reset Tags */
+            reset_tags?: string[] | null;
         };
         /** StreamTagsView */
         StreamTagsView: {
@@ -3362,6 +3432,8 @@ export interface components {
             stream_title: string;
             /** Tags */
             tags: string[];
+            /** Overrides */
+            overrides: components["schemas"]["StreamTagOverride"][];
         };
         /** StreamView */
         StreamView: {
@@ -6396,6 +6468,37 @@ export interface operations {
             };
         };
     };
+    get_post_stream_version_api_v1_admin_telegram_post_stream_version_get: {
+        parameters: {
+            query?: {
+                run_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostStreamVersion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_post_template_api_v1_admin_telegram_post_stream_preview_post: {
         parameters: {
             query?: never;
@@ -6591,6 +6694,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionAcceptedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_edit_api_v1_admin_telegram_post_stream_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
             };
         };
         responses: {

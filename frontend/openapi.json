@@ -227,6 +227,48 @@
         }
       }
     },
+    "/api/v1/games/{game_id}/refresh-hltb": {
+      "post": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Refresh Game Hltb",
+        "operationId": "refresh_game_hltb_api_v1_games__game_id__refresh_hltb_post",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameHLTBRefreshOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/{game_id}/cover/url": {
       "put": {
         "tags": [
@@ -422,6 +464,41 @@
         }
       }
     },
+    "/api/v1/games/{game_id}/hltb": {
+      "delete": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Delete Game Hltb",
+        "operationId": "delete_game_hltb_api_v1_games__game_id__hltb_delete",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/games/covers": {
       "get": {
         "tags": [
@@ -442,6 +519,190 @@
                   },
                   "type": "array",
                   "title": "Response Games Covers Api V1 Games Covers Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{game_id}/tags": {
+      "get": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Get Game Tags",
+        "operationId": "get_game_tags_api_v1_games__game_id__tags_get",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameTagsView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Update Game Tags",
+        "operationId": "update_game_tags_api_v1_games__game_id__tags_patch",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameTagsUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameTagsView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/games/{game_id}/description": {
+      "get": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Get Game Description",
+        "operationId": "get_game_description_api_v1_games__game_id__description_get",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDescriptionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "games"
+        ],
+        "summary": "Update Game Description",
+        "operationId": "update_game_description_api_v1_games__game_id__description_patch",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GameDescriptionUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GameDescriptionView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -933,6 +1194,58 @@
         }
       }
     },
+    "/api/v1/hltb/{game_id}/manual": {
+      "patch": {
+        "tags": [
+          "hltb"
+        ],
+        "summary": "Update Manual Hltb",
+        "operationId": "update_manual_hltb_api_v1_hltb__game_id__manual_patch",
+        "parameters": [
+          {
+            "name": "game_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Game Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HltbManualUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HltbManualUpdateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/streams/filters": {
       "get": {
         "tags": [
@@ -1206,6 +1519,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StreamView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/streams/{stream_id}/tags": {
+      "get": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Get Stream Tags",
+        "operationId": "get_stream_tags_api_v1_streams__stream_id__tags_get",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Stream Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTagsView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "streams"
+        ],
+        "summary": "Update Stream Tags",
+        "operationId": "update_stream_tags_api_v1_streams__stream_id__tags_patch",
+        "parameters": [
+          {
+            "name": "stream_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Stream Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StreamTagsUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTagsView"
                 }
               }
             }
@@ -1573,7 +1978,71 @@
         }
       }
     },
+    "/api/v1/media/recordings/streams": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "List Recording Streams",
+        "operationId": "list_recording_streams_api_v1_media_recordings_streams_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RecordingStreamOption"
+                  },
+                  "type": "array",
+                  "title": "Response List Recording Streams Api V1 Media Recordings Streams Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/media/recordings": {
+      "post": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Create Manual Recording",
+        "operationId": "create_manual_recording_api_v1_media_recordings_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingCreateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "media"
@@ -1641,7 +2110,7 @@
               "type": "integer",
               "maximum": 100,
               "minimum": 1,
-              "default": 24,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -1667,6 +2136,91 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/recordings/{recording_id}": {
+      "patch": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Update Manual Recording",
+        "operationId": "update_manual_recording_api_v1_media_recordings__recording_id__patch",
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Recording Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordingUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecordingCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Delete Manual Recording",
+        "operationId": "delete_manual_recording_api_v1_media_recordings__recording_id__delete",
+        "parameters": [
+          {
+            "name": "recording_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Recording Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -1760,7 +2314,7 @@
               "type": "integer",
               "maximum": 100,
               "minimum": 1,
-              "default": 24,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -1783,6 +2337,422 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Page_ClipView_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/clips/tags/options": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "List Clip Tag Options",
+        "operationId": "list_clip_tag_options_api_v1_media_clips_tags_options_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MediaFilterOption"
+                  },
+                  "type": "array",
+                  "title": "Response List Clip Tag Options Api V1 Media Clips Tags Options Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/media/clips/{clip_id}/tags": {
+      "get": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Get Clip Tags",
+        "operationId": "get_clip_tags_api_v1_media_clips__clip_id__tags_get",
+        "parameters": [
+          {
+            "name": "clip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Clip Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipTagsView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "media"
+        ],
+        "summary": "Update Clip Tags",
+        "operationId": "update_clip_tags_api_v1_media_clips__clip_id__tags_patch",
+        "parameters": [
+          {
+            "name": "clip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Clip Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClipTagsUpdateIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClipTagsView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/movies/filters": {
+      "get": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Movie Filters",
+        "operationId": "movie_filters_api_v1_movies_filters_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Movie Filters Api V1 Movies Filters Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/movies": {
+      "get": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "List Movies",
+        "operationId": "list_movies_api_v1_movies_get",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(movie|series)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 30
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(asc|desc)$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Direction"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MovieGroupView_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Create Movie",
+        "operationId": "create_movie_api_v1_movies_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/movies/{movie_id}": {
+      "patch": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Update Movie",
+        "operationId": "update_movie_api_v1_movies__movie_id__patch",
+        "parameters": [
+          {
+            "name": "movie_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movie Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "movies"
+        ],
+        "summary": "Delete Movie",
+        "operationId": "delete_movie_api_v1_movies__movie_id__delete",
+        "parameters": [
+          {
+            "name": "movie_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Movie Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Delete Movie Api V1 Movies  Movie Id  Delete"
                 }
               }
             }
@@ -2820,6 +3790,113 @@
         }
       }
     },
+    "/api/v1/chat-logs": {
+      "get": {
+        "tags": [
+          "chat-logs"
+        ],
+        "summary": "List Chat Logs",
+        "operationId": "list_chat_logs_api_v1_chat_logs_get",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "name": "user",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Text"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ChatLogView_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/meta/channel": {
       "get": {
         "tags": [
@@ -2881,6 +3958,29 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response List Platforms Api V1 Meta Platforms Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meta/stream-tags": {
+      "get": {
+        "tags": [
+          "meta"
+        ],
+        "summary": "List Stream Tags",
+        "operationId": "list_stream_tags_api_v1_meta_stream_tags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Stream Tags Api V1 Meta Stream Tags Get"
                 }
               }
             }
@@ -3422,6 +4522,69 @@
               ],
               "title": "Run Id"
             }
+          },
+          {
+            "name": "runs_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Runs Offset"
+            }
+          },
+          {
+            "name": "runs_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Runs Limit"
+            }
+          },
+          {
+            "name": "announcements_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Announcements Offset"
+            }
+          },
+          {
+            "name": "announcements_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Announcements Limit"
+            }
+          },
+          {
+            "name": "announcement_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Announcement Search"
+            }
           }
         ],
         "responses": {
@@ -3431,6 +4594,97 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PostStreamView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/telegram/post-stream/version": {
+      "get": {
+        "tags": [
+          "telegram-post-stream"
+        ],
+        "summary": "Get Post Stream Version",
+        "operationId": "get_post_stream_version_api_v1_admin_telegram_post_stream_version_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostStreamVersion"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/telegram/post-stream/preview": {
+      "post": {
+        "tags": [
+          "telegram-post-stream"
+        ],
+        "summary": "Preview Post Template",
+        "description": "Render a draft locally on the server without saving or calling Telegram.",
+        "operationId": "preview_post_template_api_v1_admin_telegram_post_stream_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplatePreviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewView"
                 }
               }
             }
@@ -3674,6 +4928,47 @@
         }
       }
     },
+    "/api/v1/admin/telegram/post-stream/review": {
+      "post": {
+        "tags": [
+          "telegram-post-stream"
+        ],
+        "summary": "Review Edit",
+        "operationId": "review_edit_api_v1_admin_telegram_post_stream_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionAcceptedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/telegram/post-stream/check-vod": {
       "post": {
         "tags": [
@@ -3714,6 +5009,208 @@
           }
         }
       }
+    },
+    "/api/v1/vip/status": {
+      "get": {
+        "tags": [
+          "vip"
+        ],
+        "summary": "Vip Status",
+        "operationId": "vip_status_api_v1_vip_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VipStealStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "vip"
+        ],
+        "summary": "Update Vip Status",
+        "operationId": "update_vip_status_api_v1_vip_status_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VipStealStateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VipStealStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vip/settings": {
+      "patch": {
+        "tags": [
+          "vip"
+        ],
+        "summary": "Update Vip Settings Route",
+        "operationId": "update_vip_settings_route_api_v1_vip_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VipStealSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VipStealStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/status": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Seventv Status",
+        "operationId": "seventv_status_api_v1_7tv_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Update Seventv Status",
+        "operationId": "update_seventv_status_api_v1_7tv_status_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SevenTvStateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/settings": {
+      "patch": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Update Seventv Settings Route",
+        "operationId": "update_seventv_settings_route_api_v1_7tv_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SevenTvSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3727,6 +5224,17 @@
           "message": {
             "type": "string",
             "title": "Message"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
           }
         },
         "type": "object",
@@ -3842,6 +5350,82 @@
         ],
         "title": "AdminUserView"
       },
+      "AnnouncementBindingView": {
+        "properties": {
+          "job_id": {
+            "type": "integer",
+            "title": "Job Id"
+          },
+          "stream_id": {
+            "type": "string",
+            "title": "Stream Id"
+          },
+          "stream_db_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Db Id"
+          },
+          "stream_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Title"
+          },
+          "stream_started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Started At"
+          },
+          "stream_ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Ended At"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "recordings": {
+            "items": {
+              "$ref": "#/components/schemas/backend__schemas__telegram_post_edit__RecordingView"
+            },
+            "type": "array",
+            "title": "Recordings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job_id",
+          "stream_id",
+          "status"
+        ],
+        "title": "AnnouncementBindingView"
+      },
       "AnnouncementOption": {
         "properties": {
           "id": {
@@ -3886,6 +5470,73 @@
             },
             "type": "array",
             "title": "Link Urls"
+          },
+          "original_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Text"
+          },
+          "current_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Text"
+          },
+          "original_html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Html"
+          },
+          "current_html": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Html"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "binding_count": {
+            "type": "integer",
+            "title": "Binding Count",
+            "default": 0
+          },
+          "bindings": {
+            "items": {
+              "$ref": "#/components/schemas/AnnouncementBindingView"
+            },
+            "type": "array",
+            "title": "Bindings"
           }
         },
         "type": "object",
@@ -4141,6 +5792,11 @@
             "title": "Usage Count",
             "default": 0
           },
+          "rank": {
+            "type": "integer",
+            "title": "Rank",
+            "default": 0
+          },
           "details": {
             "type": "string",
             "title": "Details"
@@ -4287,6 +5943,11 @@
             "type": "integer",
             "title": "Usage Count",
             "default": 0
+          },
+          "rank": {
+            "type": "integer",
+            "title": "Rank",
+            "default": 0
           }
         },
         "type": "object",
@@ -4346,6 +6007,81 @@
         ],
         "title": "ChannelInfo",
         "description": "Данные канала — для сайдбара (логин, имя, аватар)."
+      },
+      "ChatLogView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "login": {
+            "type": "string",
+            "title": "Login"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "login",
+          "message"
+        ],
+        "title": "ChatLogView"
+      },
+      "ClipTagsUpdateIn": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "title": "ClipTagsUpdateIn"
+      },
+      "ClipTagsView": {
+        "properties": {
+          "clip_id": {
+            "type": "integer",
+            "title": "Clip Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "clip_id",
+          "tags"
+        ],
+        "title": "ClipTagsView"
       },
       "ClipView": {
         "properties": {
@@ -4472,6 +6208,14 @@
               }
             ],
             "title": "Creator Display Name"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags",
+            "default": []
           }
         },
         "type": "object",
@@ -4710,6 +6454,76 @@
         "title": "GameCandidate",
         "description": "Вариант игры из IGDB для окна «Предложить игру»."
       },
+      "GameDescriptionUpdateIn": {
+        "properties": {
+          "description_ru": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ru"
+          },
+          "description_short": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Short"
+          }
+        },
+        "type": "object",
+        "title": "GameDescriptionUpdateIn"
+      },
+      "GameDescriptionView": {
+        "properties": {
+          "game_id": {
+            "type": "integer",
+            "title": "Game Id"
+          },
+          "game_name": {
+            "type": "string",
+            "title": "Game Name"
+          },
+          "description_ru": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Ru"
+          },
+          "description_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Short"
+          }
+        },
+        "type": "object",
+        "required": [
+          "game_id",
+          "game_name"
+        ],
+        "title": "GameDescriptionView"
+      },
       "GameDetail": {
         "properties": {
           "id": {
@@ -4899,6 +6713,17 @@
             ],
             "title": "Description Ru"
           },
+          "description_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Short"
+          },
           "description_en": {
             "anyOf": [
               {
@@ -5044,6 +6869,40 @@
           "game_type"
         ],
         "title": "GameDetail"
+      },
+      "GameHLTBRefreshOut": {
+        "properties": {
+          "game_id": {
+            "type": "integer",
+            "title": "Game Id"
+          },
+          "hltb_id": {
+            "type": "string",
+            "title": "Hltb Id"
+          },
+          "hltb_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hltb Name"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "game_id",
+          "hltb_id",
+          "message"
+        ],
+        "title": "GameHLTBRefreshOut"
       },
       "GameIGDBIdUpdateIn": {
         "properties": {
@@ -5306,6 +7165,60 @@
         ],
         "title": "GameStream",
         "description": "Стрим, на котором играли в игру (для страницы игры)."
+      },
+      "GameTagsUpdateIn": {
+        "properties": {
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Genres"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Platforms"
+          }
+        },
+        "type": "object",
+        "title": "GameTagsUpdateIn"
+      },
+      "GameTagsView": {
+        "properties": {
+          "game_id": {
+            "type": "integer",
+            "title": "Game Id"
+          },
+          "game_name": {
+            "type": "string",
+            "title": "Game Name"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Genres"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Platforms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "game_id",
+          "game_name"
+        ],
+        "title": "GameTagsView"
       },
       "GameView": {
         "properties": {
@@ -5659,6 +7572,97 @@
         "title": "HltbLookupOut",
         "description": "Предпросмотр найденной игры — до подтверждения добавления."
       },
+      "HltbManualUpdateIn": {
+        "properties": {
+          "all_styles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All Styles"
+          },
+          "main_story": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Story"
+          },
+          "main_extra": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Extra"
+          },
+          "completionist": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completionist"
+          },
+          "coop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coop"
+          },
+          "multiplayer": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multiplayer"
+          }
+        },
+        "type": "object",
+        "title": "HltbManualUpdateIn",
+        "description": "Ручные значения времени прохождения в часах."
+      },
+      "HltbManualUpdateOut": {
+        "properties": {
+          "game_id": {
+            "type": "integer",
+            "title": "Game Id"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "game_id",
+          "message"
+        ],
+        "title": "HltbManualUpdateOut"
+      },
       "HltbView": {
         "properties": {
           "id": {
@@ -5889,6 +7893,720 @@
         ],
         "title": "MediaUrlIn"
       },
+      "MovieGroupView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "viewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Viewed At"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "series_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Title"
+          },
+          "series_original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Original Title"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "kinopoisk_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinopoisk Rating"
+          },
+          "imdb_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Rating"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "recordings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recordings"
+          },
+          "group_key": {
+            "type": "string",
+            "title": "Group Key"
+          },
+          "episode_count": {
+            "type": "integer",
+            "title": "Episode Count"
+          },
+          "episodes": {
+            "items": {
+              "$ref": "#/components/schemas/MovieView"
+            },
+            "type": "array",
+            "title": "Episodes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "viewed_at",
+          "title",
+          "kind",
+          "group_key",
+          "episode_count"
+        ],
+        "title": "MovieGroupView",
+        "description": "A movie or a series grouped with all watched episodes."
+      },
+      "MovieIn": {
+        "properties": {
+          "viewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Viewed At"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2200.0,
+                "minimum": 1800.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^(movie|series)$",
+            "title": "Kind",
+            "default": "movie"
+          },
+          "series_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Title"
+          },
+          "series_original_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Original Title"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "kinopoisk_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinopoisk Rating"
+          },
+          "imdb_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Rating"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "recordings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Recordings"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "viewed_at",
+          "title"
+        ],
+        "title": "MovieIn"
+      },
+      "MovieUpdate": {
+        "properties": {
+          "viewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Viewed At"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2200.0,
+                "minimum": 1800.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^(movie|series)$",
+            "title": "Kind",
+            "default": "movie"
+          },
+          "series_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Title"
+          },
+          "series_original_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Original Title"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "kinopoisk_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinopoisk Rating"
+          },
+          "imdb_rating": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Rating"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "recordings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Recordings"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "viewed_at",
+          "title"
+        ],
+        "title": "MovieUpdate"
+      },
+      "MovieView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "viewed_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Viewed At"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Title"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "series_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Title"
+          },
+          "series_original_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Series Original Title"
+          },
+          "season_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Season Number"
+          },
+          "episode_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Episode Number"
+          },
+          "kinopoisk_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kinopoisk Rating"
+          },
+          "imdb_rating": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imdb Rating"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "recordings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recordings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "viewed_at",
+          "title",
+          "kind"
+        ],
+        "title": "MovieView"
+      },
+      "OperationView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "job_id": {
+            "type": "integer",
+            "title": "Job Id"
+          },
+          "announcement_id": {
+            "type": "integer",
+            "title": "Announcement Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "before_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Text"
+          },
+          "after_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Text"
+          },
+          "before_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Before Urls"
+          },
+          "after_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "After Urls"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "job_id",
+          "announcement_id",
+          "kind",
+          "status"
+        ],
+        "title": "OperationView"
+      },
       "Page_BotCommandView_": {
         "properties": {
           "items": {
@@ -5944,6 +8662,62 @@
           "offset"
         ],
         "title": "Page[BotCommandView]"
+      },
+      "Page_ChatLogView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatLogView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "total_all": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total All"
+          },
+          "aggregates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[ChatLogView]"
       },
       "Page_ClipView_": {
         "properties": {
@@ -6169,6 +8943,62 @@
         ],
         "title": "Page[HltbView]"
       },
+      "Page_MovieGroupView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MovieGroupView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          },
+          "total_all": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total All"
+          },
+          "aggregates": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aggregates"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "Page[MovieGroupView]"
+      },
       "Page_RecommendationView_": {
         "properties": {
           "items": {
@@ -6229,7 +9059,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/RecordingView"
+              "$ref": "#/components/schemas/backend__schemas__media__RecordingView"
             },
             "type": "array",
             "title": "Items"
@@ -6505,6 +9335,35 @@
             ],
             "title": "Announcement Id"
           },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          },
+          "twitch_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twitch Video Id"
+          },
+          "recordings": {
+            "items": {
+              "$ref": "#/components/schemas/backend__schemas__telegram_post_edit__RecordingView"
+            },
+            "type": "array",
+            "title": "Recordings"
+          },
           "status": {
             "type": "string",
             "title": "Status"
@@ -6534,6 +9393,18 @@
           "selected_by_admin": {
             "type": "boolean",
             "title": "Selected By Admin"
+          },
+          "activity_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity Since"
           },
           "check_at": {
             "anyOf": [
@@ -6580,6 +9451,8 @@
           "stream_started_at",
           "stream_ended_at",
           "announcement_id",
+          "recording_id",
+          "twitch_video_id",
           "status",
           "vod_url",
           "last_error",
@@ -6735,8 +9608,25 @@
         ],
         "title": "PostEditSettingsView"
       },
+      "PostStreamVersion": {
+        "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "title": "PostStreamVersion"
+      },
       "PostStreamView": {
         "properties": {
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
           "settings": {
             "$ref": "#/components/schemas/PostEditSettingsView"
           },
@@ -6766,10 +9656,59 @@
           },
           "preview": {
             "$ref": "#/components/schemas/PreviewView"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/OperationView"
+            },
+            "type": "array",
+            "title": "Operations"
+          },
+          "runs_total": {
+            "type": "integer",
+            "title": "Runs Total",
+            "default": 0
+          },
+          "announcements_total": {
+            "type": "integer",
+            "title": "Announcements Total",
+            "default": 0
+          },
+          "runs_offset": {
+            "type": "integer",
+            "title": "Runs Offset",
+            "default": 0
+          },
+          "runs_limit": {
+            "type": "integer",
+            "title": "Runs Limit",
+            "default": 30
+          },
+          "announcements_offset": {
+            "type": "integer",
+            "title": "Announcements Offset",
+            "default": 0
+          },
+          "announcements_limit": {
+            "type": "integer",
+            "title": "Announcements Limit",
+            "default": 50
+          },
+          "announcement_search": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announcement Search"
           }
         },
         "type": "object",
         "required": [
+          "version",
           "settings",
           "target",
           "runs",
@@ -6798,6 +9737,39 @@
               }
             ],
             "title": "Media Kind"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "character_count": {
+            "type": "integer",
+            "title": "Character Count",
+            "default": 0
+          },
+          "character_limit": {
+            "type": "integer",
+            "title": "Character Limit",
+            "default": 0
+          },
+          "is_sample": {
+            "type": "boolean",
+            "title": "Is Sample",
+            "default": false
+          },
+          "vod_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Vod Urls"
           }
         },
         "type": "object",
@@ -7002,6 +9974,17 @@
             ],
             "title": "Description Ru"
           },
+          "description_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Short"
+          },
           "description_en": {
             "anyOf": [
               {
@@ -7152,6 +10135,55 @@
         "type": "object",
         "title": "RecommenderEntry"
       },
+      "RecordingCreateIn": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Stream Id"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "url"
+        ],
+        "title": "RecordingCreateIn"
+      },
+      "RecordingCreateOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "url",
+          "stream_id"
+        ],
+        "title": "RecordingCreateOut"
+      },
       "RecordingPreviewOut": {
         "properties": {
           "recording_id": {
@@ -7182,122 +10214,50 @@
         ],
         "title": "RecordingPreviewOut"
       },
-      "RecordingView": {
+      "RecordingStreamOption": {
         "properties": {
           "id": {
             "type": "integer",
             "title": "Id"
           },
-          "twitch_video_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Twitch Video Id"
-          },
           "title": {
             "type": "string",
             "title": "Title"
           },
-          "url": {
+          "started_at": {
             "type": "string",
-            "title": "Url"
-          },
-          "thumbnail_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thumbnail Url"
-          },
-          "recorded_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recorded At"
-          },
-          "duration_minutes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Minutes"
-          },
-          "views_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Views Count"
-          },
-          "stream_id": {
-            "type": "integer",
-            "title": "Stream Id"
-          },
-          "stream_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stream Title"
-          },
-          "games": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Games"
-          },
-          "game_refs": {
-            "items": {
-              "$ref": "#/components/schemas/MediaGameRef"
-            },
-            "type": "array",
-            "title": "Game Refs"
+            "format": "date-time",
+            "title": "Started At"
           }
         },
         "type": "object",
         "required": [
           "id",
-          "twitch_video_id",
           "title",
-          "url",
-          "thumbnail_url",
-          "recorded_at",
-          "duration_minutes",
-          "views_count",
-          "stream_id",
-          "stream_title",
-          "games",
-          "game_refs"
+          "started_at"
         ],
-        "title": "RecordingView"
+        "title": "RecordingStreamOption"
+      },
+      "RecordingUpdateIn": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Stream Id"
+          },
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "url"
+        ],
+        "title": "RecordingUpdateIn"
       },
       "ReleaseView": {
         "properties": {
@@ -7353,6 +10313,17 @@
               }
             ],
             "title": "Description Ru"
+          },
+          "description_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description Short"
           },
           "description_en": {
             "anyOf": [
@@ -7503,6 +10474,34 @@
         ],
         "title": "RestrictionView"
       },
+      "ReviewIn": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "operation_id": {
+            "type": "integer",
+            "title": "Operation Id"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "not_applied",
+              "manual"
+            ],
+            "title": "Outcome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "operation_id",
+          "outcome"
+        ],
+        "title": "ReviewIn"
+      },
       "RoleChangeBody": {
         "properties": {
           "role": {
@@ -7589,6 +10588,117 @@
           "announcement_id"
         ],
         "title": "SetTargetIn"
+      },
+      "SevenTvSettingsUpdate": {
+        "properties": {
+          "emote_set_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emote Set Id"
+          },
+          "pool_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Size"
+          },
+          "reward_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reward Cost"
+          }
+        },
+        "type": "object",
+        "title": "SevenTvSettingsUpdate"
+      },
+      "SevenTvStateUpdate": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "SevenTvStateUpdate"
+      },
+      "SevenTvStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "seventv_token_connected": {
+            "type": "boolean",
+            "title": "Seventv Token Connected"
+          },
+          "streamer_token_connected": {
+            "type": "boolean",
+            "title": "Streamer Token Connected"
+          },
+          "emote_set_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emote Set Id"
+          },
+          "pool_size": {
+            "type": "integer",
+            "title": "Pool Size"
+          },
+          "pool_active": {
+            "type": "integer",
+            "title": "Pool Active"
+          },
+          "reward_cost": {
+            "type": "integer",
+            "title": "Reward Cost"
+          },
+          "reward_configured": {
+            "type": "boolean",
+            "title": "Reward Configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "seventv_token_connected",
+          "streamer_token_connected",
+          "pool_size",
+          "pool_active",
+          "reward_cost",
+          "reward_configured"
+        ],
+        "title": "SevenTvStatus"
       },
       "SocialLinkCreateIn": {
         "properties": {
@@ -7852,6 +10962,102 @@
         ],
         "title": "StreamParticipantDeleteOut"
       },
+      "StreamTagOverride": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "decision": {
+            "type": "string",
+            "title": "Decision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "decision"
+        ],
+        "title": "StreamTagOverride"
+      },
+      "StreamTagsUpdateIn": {
+        "properties": {
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "expected_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Tags"
+          },
+          "reset_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "title": "StreamTagsUpdateIn"
+      },
+      "StreamTagsView": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          },
+          "stream_title": {
+            "type": "string",
+            "title": "Stream Title"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/StreamTagOverride"
+            },
+            "type": "array",
+            "title": "Overrides"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "stream_title",
+          "tags",
+          "overrides"
+        ],
+        "title": "StreamTagsView"
+      },
       "StreamView": {
         "properties": {
           "id": {
@@ -8039,6 +11245,49 @@
         "title": "StreamerAuthorizationView",
         "description": "Статус «стримерского» токена для одного логина."
       },
+      "TemplatePreviewIn": {
+        "properties": {
+          "run_id": {
+            "type": "integer",
+            "title": "Run Id"
+          },
+          "header": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Header"
+          },
+          "item": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Item"
+          },
+          "separator": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Separator"
+          },
+          "footer": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Footer"
+          },
+          "link_label": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Link Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "header",
+          "item",
+          "separator",
+          "footer",
+          "link_label"
+        ],
+        "title": "TemplatePreviewIn"
+      },
       "UserSuggestion": {
         "properties": {
           "login": {
@@ -8185,11 +11434,259 @@
         ],
         "title": "ValidationError"
       },
+      "VipStealSettingsUpdate": {
+        "properties": {
+          "pool_size": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pool Size"
+          },
+          "base_reward_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Reward Cost"
+          },
+          "steal_20_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal 20 Cost"
+          },
+          "steal_40_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal 40 Cost"
+          },
+          "steal_60_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal 60 Cost"
+          },
+          "steal_80_cost": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1000000000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steal 80 Cost"
+          },
+          "timeout_20_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1209600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout 20 Seconds"
+          },
+          "timeout_40_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1209600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout 40 Seconds"
+          },
+          "timeout_60_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1209600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout 60 Seconds"
+          },
+          "timeout_80_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1209600.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout 80 Seconds"
+          }
+        },
+        "type": "object",
+        "title": "VipStealSettingsUpdate"
+      },
+      "VipStealStateUpdate": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Включить или выключить механику"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "VipStealStateUpdate"
+      },
+      "VipStealStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "token_connected": {
+            "type": "boolean",
+            "title": "Token Connected"
+          },
+          "pool_size": {
+            "type": "integer",
+            "title": "Pool Size"
+          },
+          "pool_active": {
+            "type": "integer",
+            "title": "Pool Active"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "base_reward_cost": {
+            "type": "integer",
+            "title": "Base Reward Cost"
+          },
+          "steal_costs": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Steal Costs"
+          },
+          "timeouts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Timeouts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "token_connected",
+          "pool_size",
+          "pool_active",
+          "mode",
+          "base_reward_cost",
+          "steal_costs",
+          "timeouts"
+        ],
+        "title": "VipStealStatus"
+      },
       "VodCheckOut": {
         "properties": {
           "available": {
             "type": "boolean",
             "title": "Available"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "stream_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Id"
+          },
+          "recording_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recording Id"
+          },
+          "twitch_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twitch Video Id"
           },
           "vod_url": {
             "anyOf": [
@@ -8236,6 +11733,207 @@
           "checked_at"
         ],
         "title": "VodCheckOut"
+      },
+      "backend__schemas__media__RecordingView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "twitch"
+          },
+          "twitch_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twitch Video Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "thumbnail_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail Url"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "views_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views Count"
+          },
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          },
+          "stream_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stream Title"
+          },
+          "games": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Games"
+          },
+          "game_refs": {
+            "items": {
+              "$ref": "#/components/schemas/MediaGameRef"
+            },
+            "type": "array",
+            "title": "Game Refs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "twitch_video_id",
+          "title",
+          "url",
+          "thumbnail_url",
+          "recorded_at",
+          "duration_minutes",
+          "views_count",
+          "stream_id",
+          "stream_title",
+          "games",
+          "game_refs"
+        ],
+        "title": "RecordingView"
+      },
+      "backend__schemas__telegram_post_edit__RecordingView": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "twitch_video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twitch Video Id"
+          },
+          "twitch_stream_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Twitch Stream Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded At"
+          },
+          "is_available": {
+            "type": "boolean",
+            "title": "Is Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "is_available"
+        ],
+        "title": "RecordingView"
       }
     }
   }
