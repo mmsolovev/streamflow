@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from utils.time_utils import utc_now_naive
 from database.models import Stream, StreamRuntimeSession, StreamStatsJob
 from runtime import repository
 from runtime import metrics as runtime_metrics
@@ -200,11 +201,11 @@ async def test_reopen_session_for_reconnect_checks_window_and_cancels_jobs():
     recent = SimpleNamespace(
         id=2,
         twitch_stream_id="old",
-        ended_at=datetime.utcnow(),
+        ended_at=utc_now_naive(),
         last_sample_at=None,
-        started_at=datetime.utcnow(),
+        started_at=utc_now_naive(),
         status="finalized",
-        finalized_at=datetime.utcnow(),
+        finalized_at=utc_now_naive(),
         finalize_reason="offline",
     )
     session = FakeSession([FakeResult()])
@@ -551,6 +552,8 @@ async def test_finalize_session_persists_stream_and_queues_aggregation(monkeypat
     monkeypatch.setattr(runtime_metrics, "recalculate_all_metrics", Mock())
     write_titles = AsyncMock()
     write_games = AsyncMock(return_value=[9])
+    sync_tags = AsyncMock()
+    monkeypatch.setattr("pipeline.load.load_stream_games.sync_stream_tags", sync_tags)
     mark_finalized = AsyncMock(return_value=SimpleNamespace(id=3))
     monkeypatch.setattr(repository, "_write_stream_titles", write_titles)
     monkeypatch.setattr(repository, "_write_stream_games", write_games)
@@ -570,6 +573,7 @@ async def test_finalize_session_persists_stream_and_queues_aggregation(monkeypat
     assert stream.title == "First title"
     write_titles.assert_awaited_once_with(db, stream_id=2, snapshot=snapshot)
     write_games.assert_awaited_once_with(db, stream_id=2, games_summary=snapshot["games_summary"])
+    sync_tags.assert_awaited_once_with(db, stream)
     mark_finalized.assert_awaited_once_with(
         db, session_row, ended_at=ended, reason="offline"
     )

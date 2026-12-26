@@ -12,8 +12,7 @@ user IDs. The importer therefore:
 
 Examples::
 
-    python -m pipeline.orchestrator.import_chat_logs \
-        --channel-alias tabula_russia=tabula
+    python -m pipeline.orchestrator.import_chat_logs --channel-alias tabula_russia=tabula
     python -m pipeline.orchestrator.import_chat_logs --dry-run
     python -m pipeline.orchestrator.import_chat_logs --timezone UTC
 

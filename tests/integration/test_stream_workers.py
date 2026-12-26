@@ -11,6 +11,7 @@ from database.models import (
     ChannelChatterPresence, Clip, ClipSyncJob, Stream, StreamRuntimeSample, StreamRuntimeSession,
 )
 from services import chatter_presence_service as presence, clip_archive_sync_service as archive
+from services import recording_archive_sync_service as recordings
 from runtime import collector
 
 
@@ -22,7 +23,7 @@ def isolate(pg_session, monkeypatch):
     def session():
         return AsyncSessionLocal(bind=pg_session.bind, join_transaction_mode="create_savepoint")
 
-    for service in (presence, archive, collector):
+    for service in (presence, archive, collector, recordings):
         monkeypatch.setattr(service, "AsyncSessionLocal", session)
     for service in (presence, archive):
         monkeypatch.setattr(service, "logger", Mock())
@@ -86,6 +87,18 @@ async def test_post_stream_retry_and_idempotency(pg_session, stream, monkeypatch
     await pg_session.refresh(job)
     assert job.status == "completed" and job.last_error is None
     assert sync.await_count == 2
+
+
+async def test_vod_sync_only_treats_collecting_session_as_live(pg_session, stream):
+    worker = recordings.RecordingArchiveSyncWorker()
+    assert not await worker._is_stream_live()
+    runtime = StreamRuntimeSession(stream_id=stream.id, twitch_stream_id="100", started_at=stream.started_at)
+    pg_session.add(runtime)
+    await pg_session.commit()
+    assert await worker._is_stream_live()
+    runtime.status = "finalized"
+    await pg_session.commit()
+    assert not await worker._is_stream_live()
 
 
 async def test_job_recovery(pg_session, stream):

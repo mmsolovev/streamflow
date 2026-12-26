@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from utils.time_utils import utc_now_naive
 from pipeline.ingest.twitchtracker_parser import (
     StreamGameEntry,
     StreamPageData,
@@ -219,7 +220,7 @@ def test_recommendation_normalization_and_status_rules():
     assert recommendations_transform.normalize_user_login("  MIXed   Name ") == "mixed name"
     assert recommendations_transform.normalize_recommendation_name("Hades: II!") == "hades ii"
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     assert recommendations_transform.determine_recommendation_status(
         release_date=None, source_name="igdb"
     ) == recommendations_transform.STATUS_UPCOMING

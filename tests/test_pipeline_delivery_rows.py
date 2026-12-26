@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from utils.time_utils import utc_now_naive
 from pipeline.delivery import (
     sheets_games,
     sheets_header,
@@ -178,7 +179,7 @@ def test_games_format_applies_validation_only_when_rows_exist():
 
 
 def test_release_rows_format_date_delta_tags_and_recommenders():
-    now = datetime.utcnow()
+    now = utc_now_naive()
     future = now + timedelta(days=4)
     data = {
         "name": "Upcoming",

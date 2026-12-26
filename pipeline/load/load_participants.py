@@ -5,13 +5,13 @@ Load layer: writes targeting `users` table (User) and `streamers_on_stream` M2M.
 """
 
 import re
-from datetime import datetime
 from typing import Iterable
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import User, UserProfile, Stream, streamers_on_stream
 from pipeline.load.load_stream_games import unique_in_order
 from services.user_service import get_or_create_user_by_login
@@ -36,6 +36,8 @@ async def sync_stream_participants_from_titles(
 ) -> bool:
     """Add title-mentioned participants without removing manual links."""
     desired_names = extract_participants_from_titles(titles)
+    if not desired_names:
+        return False
     changed = False
 
     result = await session.execute(
@@ -65,7 +67,7 @@ async def sync_stream_participants_from_titles(
                 stream_id=stream.id,
                 streamer_id=user.id,
                 role="guest",
-                created_at=datetime.utcnow(),
+                created_at=utc_now_naive(),
             )
             .on_conflict_do_nothing(
                 index_elements=["stream_id", "streamer_id"],

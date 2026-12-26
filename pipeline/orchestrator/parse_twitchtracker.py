@@ -15,8 +15,6 @@ Pipeline:
 """
 
 import asyncio
-import json
-import time
 from pathlib import Path
 
 import aiohttp
@@ -36,15 +34,9 @@ from pipeline.load.load_stream_page import (
     upsert_stream_games_from_page,
     upsert_stream_titles,
 )
-from pipeline.load.load_stream_games import sync_stream_tags
-from pipeline.load.load_game_meta import (
-    apply_igdb_patch,
-    apply_hltb_patch,
-    link_igdb_genres_and_platforms,
-    select_igdb_enrichment_candidates,
-)
-from pipeline.ingest.hltb_client import search_best
-from pipeline.ingest.igdb_api import fetch_igdb_metadata
+from services.stream_tags import sync_many as sync_stream_tags
+from pipeline.orchestrator.catalog_import import run_import
+from pipeline.orchestrator.catalog_enrichment import prepare
 from services.stats_aggregation_service import recompute_game_stats
 from sqlalchemy import select
 
@@ -64,10 +56,6 @@ def _pages_dir(root: Path) -> Path:
 def _find_stream_pages(pages_dir: Path) -> list[Path]:
     """Find stream detail files recursively, including ``streams_tt``."""
     return sorted(pages_dir.rglob("stream_*.html"))
-
-
-def _normalize_key(value: str) -> str:
-    return " ".join((value or "").casefold().split())
 
 
 async def _fetch_vods_data(
@@ -235,102 +223,15 @@ async def _sync_vod_recordings(
     return added
 
 
-async def _enrich_new_games(
-    db_session,
-    game_cache: dict[str, Game],
-    only_game_ids: set[int] | None = None,
-) -> tuple[int, int, int, int]:
-    """Enrich games with HLTB + IGDB. If only_game_ids is provided, only those games."""
-    HLTB_DELAY_SECONDS = 1.0
-    HLTB_REQUEST_TIMEOUT_SECONDS = 10.0
-    HLTB_MIN_SIMILARITY = 0.6
-
-    # Non-gaming categories that should not be enriched via IGDB/HLTB
-    SKIP_GAMES: set[str] = {
-        "irl", "just chatting", "asmr", "mukbang", "hot tub", "beach",
-        "pools", "talk shows", "science & technology", "food & drink",
-        "fitness", "travel", "outdoors", "art", "music", "dance",
-    }
-
-    candidates = await select_igdb_enrichment_candidates(db_session)
-    if only_game_ids is not None:
-        ids = {int(i) for i in only_game_ids if int(i) > 0}
-        candidates = [row for row in candidates if int(row.game_id) in ids]
-    if not candidates:
-        return (0, 0, 0, 0)
-
-    hltb_last_call_at = 0.0
-    updated_games = 0
-    updated_fields = 0
-    hltb_calls = 0
-    igdb_calls = 0
-
-    for idx, row in enumerate(candidates, start=1):
-        if idx == 1 or idx % 10 == 0 or idx == len(candidates):
-            _log(f"Games meta enrichment progress: {idx}/{len(candidates)}")
-        key = _normalize_key(row.game_name)
-        if not key or key in SKIP_GAMES:
-            continue
-
-        hltb_patch = {}
-        if not row.has_hltb:
-            since_last = time.time() - hltb_last_call_at
-            if since_last < HLTB_DELAY_SECONDS:
-                await asyncio.sleep(HLTB_DELAY_SECONDS - since_last)
-            try:
-                result = await asyncio.wait_for(
-                    asyncio.to_thread(search_best, row.game_name, min_similarity=HLTB_MIN_SIMILARITY),
-                    timeout=HLTB_REQUEST_TIMEOUT_SECONDS,
-                )
-            except asyncio.TimeoutError:
-                result = None
-            hltb_last_call_at = time.time()
-            hltb_calls += 1
-            if result is not None:
-                hltb_patch["hltb_all_styles"] = float(result.hltb_hours)
-
-        igdb_patch = {}
-        if not row.has_igdb:
-            meta = await fetch_igdb_metadata(row.game_name)
-            igdb_calls += 1
-            if meta is not None:
-                igdb_patch = {k: v for k, v in {
-                    "steam_url": getattr(meta, "steam_url", None),
-                    "description_en": getattr(meta, "description_short", None),
-                    "raw_payload": getattr(meta, "source_payload", None),
-                }.items() if v}
-
-        if hltb_patch:
-            if await apply_hltb_patch(db_session, game_id=row.game_id, patch=hltb_patch):
-                updated_games += 1
-                updated_fields += len(hltb_patch)
-        if igdb_patch:
-            if await apply_igdb_patch(db_session, game_id=row.game_id, patch=igdb_patch):
-                updated_games += 1
-                updated_fields += len(igdb_patch)
-            # Link genres/platforms from the stored raw_payload (e.g. game_genres).
-            raw = getattr(meta, "source_payload", None)
-            if raw:
-                try:
-                    payload = json.loads(raw)
-                except (ValueError, TypeError):
-                    payload = None
-                if payload:
-                    await link_igdb_genres_and_platforms(
-                        db_session,
-                        game_id=row.game_id,
-                        payload=payload,
-                    )
-
-    return (updated_games, updated_fields, hltb_calls, igdb_calls)
-
-
 async def run() -> int:
-    from services.token_service import ensure_valid_token
-
     if not settings.TWITCHTRACKER_IMPORT_ENABLED:
         _log("TwitchTracker import disabled by TWITCHTRACKER_IMPORT_ENABLED")
         return 0
+    return await run_import(_import)
+
+
+async def _import(reservation):
+    from services.token_service import ensure_valid_token
 
     try:
         new_token = await ensure_valid_token()
@@ -353,6 +254,7 @@ async def run() -> int:
     parsed_pages = []
     rejected_pages = []
     for path in page_files:
+        await reservation.renew_if_due()
         try:
             page = parse_stream_page_html(path)
         except ValueError as exc:
@@ -373,6 +275,10 @@ async def run() -> int:
 
     if not parsed_pages:
         return 1 if rejected_pages else 0
+
+    prepared = await prepare(
+        (entry.name for page in parsed_pages for entry in page.games), reservation=reservation,
+    )
 
     # Fetch VODs from Twitch API
     vods_by_date: dict = {}
@@ -400,9 +306,11 @@ async def run() -> int:
         _log("Skipping VOD fetch: missing Twitch credentials")
 
     async with AsyncSessionLocal() as session:
+        if not await reservation.begin_write(session):
+            _log("Another catalog import is running. Retry after it finishes.")
+            return 1
         # Pre-load game cache
-        from sqlalchemy import select as sa_select
-        game_result = await session.execute(sa_select(Game))
+        game_result = await session.execute(select(Game))
         all_games = game_result.scalars().all()
         game_cache = {game.name: game for game in all_games}
 
@@ -434,9 +342,6 @@ async def run() -> int:
                 if game:
                     processed_game_ids.add(int(game.id))
 
-        for stream in processed_streams:
-            await sync_stream_tags(session, stream)
-
         _log("\nSyncing VOD recordings...")
         vod_recordings_added = await _sync_vod_recordings(
             session, processed_streams, vods_by_date, vod_urls_all, raw_vods,
@@ -451,16 +356,12 @@ async def run() -> int:
         )
         stats_changes = getattr(stats_batch, "changes_count", 0)
 
-        _log("Enriching games (IGDB + HLTB)...")
-        games_enriched, fields_updated, hltb_calls, igdb_calls = await _enrich_new_games(
-            session, game_cache, only_game_ids=processed_game_ids,
+        games_enriched, fields_updated, hltb_calls, igdb_calls = await prepared.apply(
+            session, game_cache, processed_game_ids,
         )
 
-        # IGDB tags may arrive after the stream/game rows were created. Sync
-        # stream-level automatic tags once more so newly discovered games
-        # contribute their genres to the stream immediately.
-        for stream in processed_streams:
-            await sync_stream_tags(session, stream)
+        # Compute once, after newly discovered games have received their genres.
+        await sync_stream_tags(session, [stream.id for stream in processed_streams])
 
         _log("\nCommitting transaction...")
         await session.commit()

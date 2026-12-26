@@ -5,7 +5,6 @@ Orchestrates the import of upcoming game releases from IGDB into recommendations
 import asyncio
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -21,12 +20,16 @@ from pipeline.load.load_recommendations import (
     find_game_by_normalized_name,
 )
 from pipeline.load.load_games import adopt_game_name
-from pipeline.load.load_game_meta import link_igdb_genres_and_platforms
+from pipeline.orchestrator.catalog_import import run_import
 from pipeline.transform.recommendations_transform import normalize_recommendation_name
 from utils.logger import get_logger
 
 
 async def _run():
+    return await run_import(_import)
+
+
+async def _import(reservation):
     logger = get_logger("orchestrator.import_igdb_releases")
 
     logger.info("Starting IGDB upcoming games import...")
@@ -37,6 +40,9 @@ async def _run():
         return
 
     async with AsyncSessionLocal() as session:
+        if not await reservation.begin_write(session):
+            logger.warning("Another catalog import is running. Retry after it finishes.")
+            return 1
         added_count = 0
         updated_count = 0
 
@@ -58,63 +64,39 @@ async def _run():
                     )
                     existing = res.scalar_one_or_none()
 
-            if existing:
+            if not existing:
                 try:
-                    await adopt_game_name(session, existing, meta.title, source="igdb")
-                    updated_count += 1
+                    # A unique-key race rolls back only this release, preserving the import lock.
+                    async with session.begin_nested():
+                        game = await create_game_with_igdb(
+                            session,
+                            name=meta.title,
+                            igdb_id=meta.source_game_id,
+                            release_date=meta.release_date,
+                            steam_url=meta.steam_url,
+                            igdb_score=_parse_igdb_score(meta.rating_text),
+                            description_en=meta.description_short,
+                            cover_url=meta.cover_url,
+                            raw_payload=meta.source_payload,
+                        )
+                        # create_game_with_igdb already links genres and platforms.
+                        await add_upcoming_release_note(session, game.id)
+                    added_count += 1
                     continue
-                except Exception as e:
-                    logger.warning(f"Failed to adopt name for existing game {existing.name}: {e}")
-                    updated_count += 1
-                    continue
+                except IntegrityError:
+                    existing = await find_game_by_normalized_name(session, normalized)
+                    if not existing:
+                        existing = await session.scalar(select(Game).where(Game.name == meta.title))
+                    if not existing:
+                        logger.warning("Conflicting IGDB release skipped: %s", meta.title)
+                        continue
 
             try:
-                game = await create_game_with_igdb(
-                    session,
-                    name=meta.title,
-                    igdb_id=meta.source_game_id,
-                    release_date=meta.release_date,
-                    steam_url=meta.steam_url,
-                    igdb_score=_parse_igdb_score(meta.rating_text),
-                    description_en=meta.description_short,
-                    cover_url=meta.cover_url,
-                    raw_payload=meta.source_payload,
-                )
-
-                # Link genres and platforms from raw payload
-                try:
-                    import json as _json
-                    payload = _json.loads(meta.source_payload) if meta.source_payload else None
-                    if payload:
-                        await link_igdb_genres_and_platforms(
-                            session,
-                            game_id=game.id,
-                            payload=payload,
-                        )
-                except Exception as ex:
-                    logger.warning(f"Failed to link genres/platforms for {meta.title}: {ex}")
-
-                await add_upcoming_release_note(session, game.id)
-                added_count += 1
-            except IntegrityError as e:
-                logger.warning(f"Integrity error creating game '{meta.title}', trying to find existing: {e}")
-                await session.rollback()
-                # Try to find again after rollback
-                existing = await find_game_by_normalized_name(session, normalized)
-                if not existing:
-                    res = await session.execute(select(Game).where(Game.name == meta.title))
-                    existing = res.scalar_one_or_none()
-                if existing:
-                    try:
-                        await adopt_game_name(session, existing, meta.title, source="igdb")
-                        updated_count += 1
-                    except Exception as ex:
-                        logger.warning(f"Failed to adopt after rollback: {ex}")
-                        updated_count += 1
-                    continue
-                else:
-                    logger.error(f"Cannot create or find game for '{meta.title}': {e}")
-                    continue
+                async with session.begin_nested():
+                    await adopt_game_name(session, existing, meta.title, source="igdb")
+                updated_count += 1
+            except IntegrityError:
+                logger.warning("Conflicting game name skipped: %s", meta.title)
 
         if added_count > 0 or updated_count > 0:
             await session.commit()
@@ -139,8 +121,8 @@ def _parse_igdb_score(rating_text: str | None) -> float | None:
 
 
 def import_igdb_releases():
-    asyncio.run(_run())
+    return asyncio.run(_run())
 
 
 if __name__ == "__main__":
-    import_igdb_releases()
+    raise SystemExit(import_igdb_releases())

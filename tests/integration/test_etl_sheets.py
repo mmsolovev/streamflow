@@ -106,3 +106,37 @@ async def test_game_and_stream_exports(pg_session, spreadsheet, publish):
     await publish()
     row, = table(spreadsheet)
     assert {"stringValue": "Inside"} in row
+
+
+async def test_commands_retry_and_clear_stale_tail(pg_session, spreadsheet):
+    commands = [BotCommand(name=name, description="old") for name in ("first", "second")]
+    pg_session.add_all(commands)
+    await pg_session.commit()
+    spreadsheet.batch_update.side_effect = [TimeoutError("no response"), None]
+    with pytest.raises(TimeoutError, match="no response"):
+        await sheets_commands.sync_commands()
+    failed = spreadsheet.batch_update.call_args
+    await sheets_commands.sync_commands()
+    assert spreadsheet.batch_update.call_args == failed
+    assert len(table_from_last_batch(spreadsheet)) == 3
+
+    spreadsheet.batch_update.side_effect = None
+    for index, command in enumerate(commands):
+        command.is_active = False
+        await pg_session.commit()
+        await sheets_commands.sync_commands()
+        rows = table_from_last_batch(spreadsheet)
+        assert len(rows) == 2 - index
+        if index == 0:
+            assert rows[1]["values"][0]["userEnteredValue"] == {"stringValue": "!second"}
+
+
+def table_from_last_batch(book):
+    requests = book.batch_update.call_args.args[0]["requests"]
+    data, = [item["updateCells"] for item in requests
+             if {"rows", "range"} <= item.get("updateCells", {}).keys()]
+    # The range covers old rows even when only the header remains.
+    assert data["range"] == {"sheetId": 12, "startRowIndex": 7, "endRowIndex": 1000,
+                             "startColumnIndex": 0, "endColumnIndex": 12}
+    assert data["fields"] == "userEnteredValue,textFormatRuns"
+    return data["rows"]

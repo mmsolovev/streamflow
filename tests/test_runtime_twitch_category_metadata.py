@@ -57,7 +57,7 @@ async def test_helix_category_lookup_returns_igdb_id(monkeypatch):
     }
     monkeypatch.setattr(twitch_service, "_game_cache", {})
     monkeypatch.setattr(twitch_service, "get_app_access_token", _fake_token)
-    monkeypatch.setattr(twitch_service.aiohttp, "ClientSession", _FakeClientSession)
+    monkeypatch.setattr(twitch_service.twitch_http, "client", _FakeClientSession)
 
     result = await twitch_service.get_game_by_category_id("509658")
     cached = await twitch_service.get_game_by_category_id("509658")

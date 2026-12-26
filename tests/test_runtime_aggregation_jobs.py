@@ -179,53 +179,37 @@ async def test_process_job_handles_missing_runtime_session(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_process_due_jobs_once_processes_claimed_job(monkeypatch):
-    claimed = _job()
-    db_job = _job(status="processing")
-    claim_session = FakeSession(rows=[claimed])
-    process_session = FakeSession(get_map={(StreamStatsJob, 5): db_job})
-    sessions = iter([claim_session, process_session])
-    monkeypatch.setattr(aggregation_jobs, "AsyncSessionLocal", lambda: next(sessions))
-    process_job = AsyncMock()
-    monkeypatch.setattr(aggregation_jobs, "process_job", process_job)
+    from contextlib import nullcontext
 
+    job = _job()
+    session = FakeSession(rows=[job])
+    session.begin_nested = nullcontext
+    monkeypatch.setattr(aggregation_jobs, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(aggregation_jobs, "try_catalog_import", AsyncMock(return_value=True))
+    process = AsyncMock()
+    monkeypatch.setattr(aggregation_jobs, "process_job", process)
     assert await aggregation_jobs.process_due_jobs_once(limit=1) == 1
-    assert claim_session.commits == 1
-    assert process_session.commits == 1
-    process_job.assert_awaited_once_with(process_session, db_job)
+    assert session.commits == 1
+    process.assert_awaited_once_with(session, job)
 
 
 @pytest.mark.asyncio
-async def test_process_due_jobs_once_failure_rolls_back_and_marks_retry(monkeypatch):
-    claimed = _job()
-    db_job = _job(status="processing", attempts=2)
-    retry_job = _job(status="processing", attempts=2)
-    runtime_session = SimpleNamespace(status="aggregating", finalize_reason=None, updated_at=None)
-    claim_session = FakeSession(rows=[claimed])
-    process_session = FakeSession(get_map={(StreamStatsJob, 5): db_job})
-    failure_session = FakeSession(
-        get_map={
-            (StreamStatsJob, 5): retry_job,
-            (StreamRuntimeSession, 20): runtime_session,
-        }
-    )
-    sessions = iter([claim_session, process_session, failure_session])
-    monkeypatch.setattr(aggregation_jobs, "AsyncSessionLocal", lambda: next(sessions))
-    monkeypatch.setattr(
-        aggregation_jobs,
-        "process_job",
-        AsyncMock(side_effect=RuntimeError("recompute failed")),
-    )
-    mark_failed = AsyncMock()
-    monkeypatch.setattr(aggregation_jobs, "mark_failed", mark_failed)
+@pytest.mark.parametrize("terminal", [False, True])
+async def test_processing_failure_only_marks_terminal_runtime_failed(monkeypatch, terminal):
+    from contextlib import nullcontext
 
-    assert await aggregation_jobs.process_due_jobs_once() == 0
-    assert process_session.rollbacks == 1
-    mark_failed.assert_awaited_once_with(
-        failure_session, retry_job, "recompute failed"
-    )
-    assert runtime_session.status == "failed"
-    assert runtime_session.finalize_reason == "recompute failed"
-    assert failure_session.commits == 1
+    job = _job(attempts=aggregation_jobs.MAX_ATTEMPTS - 1 if terminal else 0)
+    runtime = SimpleNamespace(status="finalized", finalize_reason=None, updated_at=None)
+    session = FakeSession(rows=[job], get_map={(StreamRuntimeSession, 20): runtime})
+    session.begin_nested = nullcontext
+    session.refresh = AsyncMock()
+    monkeypatch.setattr(aggregation_jobs, "AsyncSessionLocal", lambda: session)
+    monkeypatch.setattr(aggregation_jobs, "try_catalog_import", AsyncMock(return_value=True))
+    monkeypatch.setattr(aggregation_jobs, "process_job", AsyncMock(side_effect=RuntimeError("failed")))
+    assert await aggregation_jobs.process_due_jobs_once(limit=1) == 0
+    assert job.status == ("failed" if terminal else "pending")
+    assert runtime.status == ("failed" if terminal else "finalized")
+    assert session.commits == 1
 
 
 @pytest.mark.asyncio

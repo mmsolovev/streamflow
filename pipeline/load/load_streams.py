@@ -14,7 +14,8 @@ from sqlalchemy.orm import selectinload
 from database.models import Game, Stream, StreamTitle
 from pipeline.ingest.twitchtracker_parser import TwitchTrackerStreamRow
 from pipeline.load.load_participants import sync_stream_participants_from_titles
-from pipeline.load.load_stream_games import sync_stream_games, sync_stream_tags
+from pipeline.load.load_stream_games import sync_stream_games
+from services.stream_tags import sync_many as sync_stream_tags
 from utils.time_utils import tracker_to_utc
 
 
@@ -48,13 +49,15 @@ async def sync_streams(
         for stream in all_streams
         if stream.started_at
     }
-    title_rows = await session.execute(select(StreamTitle.stream_id, StreamTitle.title))
     titles_by_stream: dict[int, list[str]] = {}
-    for stream_id, title in title_rows.all():
-        if title:
-            titles_by_stream.setdefault(int(stream_id), []).append(str(title))
+    if sync_participants_from_title:
+        title_rows = await session.execute(select(StreamTitle.stream_id, StreamTitle.title))
+        for stream_id, title in title_rows.all():
+            if title:
+                titles_by_stream.setdefault(int(stream_id), []).append(str(title))
 
     desired_external_ids: set[str] = set()
+    processed_ids = set()
     stats = SyncStats()
 
     for data in streams_data:
@@ -64,11 +67,11 @@ async def sync_streams(
         desired_external_ids.add(external_id)
         started_at_utc = tracker_to_utc(data.date) or data.date
 
-        stream = (
-            existing_by_external_id.get(external_id)
-            or existing_by_date.get(data.date)
-            or existing_by_date.get(started_at_utc)
-        )
+        stream = existing_by_external_id.get(external_id) or existing_by_date.get(started_at_utc)
+        # A local timestamp can equal a different broadcast's UTC start.
+        legacy = existing_by_date.get(data.date)
+        if stream is None and legacy is not None and not legacy.external_id:
+            stream = legacy
         created = False
 
         if stream is None:
@@ -83,38 +86,41 @@ async def sync_streams(
 
         if stream.external_id != external_id:
             stream.external_id = external_id
+            existing_by_external_id[external_id] = stream
             changed = True
 
         if stream.started_at != started_at_utc:
+            existing_by_date.pop(stream.started_at, None)
             stream.started_at = started_at_utc
+            existing_by_date[started_at_utc] = stream
             changed = True
 
-        if stream.title != data.title:
+        if (data.title or "").strip() and stream.title != data.title:
             stream.title = data.title
             changed = True
 
         duration_minutes = int(data.duration_hours * 60) if data.duration_hours else None
-        if stream.duration_minutes != duration_minutes:
+        if duration_minutes is not None and stream.duration_minutes != duration_minutes:
             stream.duration_minutes = duration_minutes
             changed = True
 
-        if stream.avg_viewers != data.avg_viewers:
+        if data.avg_viewers is not None and stream.avg_viewers != data.avg_viewers:
             stream.avg_viewers = data.avg_viewers
             changed = True
 
-        if stream.max_viewers != data.max_viewers:
+        if data.max_viewers is not None and stream.max_viewers != data.max_viewers:
             stream.max_viewers = data.max_viewers
             changed = True
 
-        if stream.followers_gained != data.followers:
+        if data.followers is not None and stream.followers_gained != data.followers:
             stream.followers_gained = data.followers
             changed = True
 
-        if stream.views_gained != data.views:
+        if data.views is not None and stream.views_gained != data.views:
             stream.views_gained = data.views
             changed = True
 
-        if await sync_stream_games(session, stream, data.games, game_cache):
+        if data.games and await sync_stream_games(session, stream, data.games, game_cache):
             changed = True
 
         if sync_participants_from_title:
@@ -125,7 +131,7 @@ async def sync_streams(
             ):
                 changed = True
 
-        await sync_stream_tags(session, stream)
+        processed_ids.add(stream.id)
 
         if created:
             stats = SyncStats(added=stats.added + 1, updated=stats.updated, unchanged=stats.unchanged, deleted=stats.deleted)
@@ -134,6 +140,7 @@ async def sync_streams(
         else:
             stats = SyncStats(added=stats.added, updated=stats.updated, unchanged=stats.unchanged + 1, deleted=stats.deleted)
 
+    await sync_stream_tags(session, processed_ids)
     if prune_missing:
         deleted = 0
         for stream in all_streams:

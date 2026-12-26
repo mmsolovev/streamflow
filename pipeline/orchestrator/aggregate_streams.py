@@ -19,6 +19,7 @@ import argparse
 import asyncio
 
 from database.db import AsyncSessionLocal
+from pipeline.load.load_game_meta import try_catalog_import
 from runtime import aggregation_jobs
 from services import stats_aggregation_service
 
@@ -35,6 +36,9 @@ async def run(args: argparse.Namespace) -> int:
 
     if args.stream is not None:
         async with AsyncSessionLocal() as session:
+            if not await try_catalog_import(session):
+                _log("Catalog import or aggregation running. Retry after it finishes.")
+                return 1
             batch = await stats_aggregation_service.recompute_stream_game_stats(
                 session,
                 stream_id=int(args.stream),
@@ -49,6 +53,9 @@ async def run(args: argparse.Namespace) -> int:
 
     if args.all:
         async with AsyncSessionLocal() as session:
+            if not await try_catalog_import(session):
+                _log("Catalog import or aggregation running. Retry after it finishes.")
+                return 1
             batch = await stats_aggregation_service.reconcile_game_stats(
                 session, reason="cli_all"
             )

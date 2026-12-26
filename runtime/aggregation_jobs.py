@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import StreamRuntimeSession, StreamStatsJob
 from database.db import AsyncSessionLocal
+from pipeline.load.load_game_meta import try_catalog_import
 from services import stats_aggregation_service
 from utils.logger import get_logger
 
@@ -52,17 +53,17 @@ async def claim_due(
 ) -> list[StreamStatsJob]:
     """Захватить готовые задачи, пометив их `processing`.
 
-    Вызывающий коммитит транзакцию сразу: блокировка строк живёт до коммита,
-    а сама агрегация идёт в отдельных транзакциях.
+    Блокировки задачи и сессии удерживаются до сохранения результата.
     """
     moment = now or _now()
     result = await session.execute(
         select(StreamStatsJob)
+        .join(StreamRuntimeSession, StreamRuntimeSession.id == StreamStatsJob.stream_session_id)
         .where(
             StreamStatsJob.status == "pending",
             StreamStatsJob.check_at <= moment,
         )
-        .order_by(StreamStatsJob.check_at.asc())
+        .order_by(StreamStatsJob.check_at, StreamStatsJob.id)
         .limit(limit)
         .with_for_update(skip_locked=True)
     )
@@ -132,41 +133,37 @@ async def process_job(session: AsyncSession, job: StreamStatsJob) -> None:
 
 
 async def process_due_jobs_once(*, limit: int = 10) -> int:
-    """Один проход воркера. Возвращает число обработанных задач."""
-    async with AsyncSessionLocal() as session:
-        jobs = await claim_due(session, limit=limit)
-        await session.commit()
-
+    """One transaction per job, including the claim. Cancellation releases it immediately."""
     processed = 0
-    for job in jobs:
+    for _ in range(max(0, limit)):
         async with AsyncSessionLocal() as session:
-            try:
-                db_job = await session.get(StreamStatsJob, int(job.id))
-                if db_job is None or db_job.status != "processing":
-                    continue
-                await process_job(session, db_job)
-                await session.commit()
-                processed += 1
-            except Exception as exc:  # noqa: BLE001
+            jobs = await claim_due(session, limit=1)
+            if not jobs:
+                break
+            if not await try_catalog_import(session):
+                # A bulk import or another aggregator is active. Do not spend a retry.
                 await session.rollback()
-                logger.exception(
-                    "Failed to aggregate stream %s (session %s)",
-                    job.stream_id,
-                    job.stream_session_id,
-                )
-                async with AsyncSessionLocal() as fail_session:
-                    fail_job = await fail_session.get(StreamStatsJob, int(job.id))
-                    if fail_job is not None:
-                        await mark_failed(fail_session, fail_job, str(exc))
-                    fail_session_db = await fail_session.get(
-                        StreamRuntimeSession, int(job.stream_session_id)
-                    )
-                    if fail_session_db is not None:
-                        fail_session_db.status = "failed"
-                        fail_session_db.finalize_reason = str(exc)[:1000]
-                        fail_session_db.updated_at = _now()
-                    await fail_session.commit()
-
+                break
+            job = jobs[0]
+            job_id, runtime_id = job.id, job.stream_session_id
+            try:
+                async with session.begin_nested():
+                    await process_job(session, job)
+            except Exception as exc:
+                # Roll back the aggregate and history together. The outer transaction
+                # still owns the job, so a retry cannot overwrite a later claim.
+                logger.exception("Aggregation failed for job %s (session %s)", job_id, runtime_id)
+                await session.refresh(job)
+                await mark_failed(session, job, str(exc))
+                if job.status == "failed":
+                    runtime = await session.get(StreamRuntimeSession, runtime_id)
+                    if runtime is not None:
+                        runtime.status = "failed"
+                        runtime.finalize_reason = str(exc)[:1000]
+                        runtime.updated_at = _now()
+            else:
+                processed += 1
+            await session.commit()
     return processed
 
 
@@ -203,6 +200,7 @@ class StatsAggregationWorker:
             return
         if self._task and not self._task.done():
             return
+        self._stopping = False
         try:
             await reset_stale_processing()
         except Exception:
