@@ -76,7 +76,7 @@ async def _fetch_vods(http: aiohttp.ClientSession) -> list[dict] | None:
     except TwitchTokenExpiredError:
         from services.token_service import try_refresh_token
 
-        new_token = await try_refresh_token()
+        new_token = await try_refresh_token(token)
         if not new_token:
             _log.error("Token refresh failed")
             return None

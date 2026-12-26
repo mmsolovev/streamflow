@@ -55,6 +55,18 @@ class FakeHttpClient:
 # --- token_service ---------------------------------------------------------
 
 
+@pytest.fixture(autouse=True)
+def isolate_bot_credentials(monkeypatch):
+    for name in ("BOT_TOKEN_FILE", "BOT_TOKEN_READ_ONLY"):
+        monkeypatch.delenv(name, raising=False)
+    for name in ("TWITCH_TOKEN", "TWITCH_REFRESH_TOKEN"):
+        monkeypatch.setenv(name, "")
+    for name in ("CURRENT_ACCESS_TOKEN", "CURRENT_REFRESH_TOKEN"):
+        monkeypatch.setattr(token_service, name, None)
+    for name in ("TWITCH_ACCESS_TOKEN", "TWITCH_REFRESH_TOKEN", "TWITCH_TOKEN"):
+        monkeypatch.setattr(token_service.settings, name, None)
+
+
 def test_load_env_tokens_and_update_env_file(tmp_path, monkeypatch):
     env_path = tmp_path / ".env"
     env_path.write_text(
@@ -97,15 +109,15 @@ def test_load_env_tokens_missing_file(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_validate_token_handles_success_failure_and_exception(monkeypatch):
     monkeypatch.setattr(
-        token_service.aiohttp,
-        "ClientSession",
+        token_service.twitch_http,
+        "client",
         lambda: FakeHttpClient(get_response=FakeResponse(status=200, payload={"login": "x"})),
     )
     assert await token_service.validate_token("t") == {"login": "x"}
 
     monkeypatch.setattr(
-        token_service.aiohttp,
-        "ClientSession",
+        token_service.twitch_http,
+        "client",
         lambda: FakeHttpClient(get_response=FakeResponse(status=401)),
     )
     assert await token_service.validate_token("t") is None
@@ -114,15 +126,16 @@ async def test_validate_token_handles_success_failure_and_exception(monkeypatch)
         def __init__(self):
             raise RuntimeError("network")
 
-    monkeypatch.setattr(token_service.aiohttp, "ClientSession", Boom)
-    assert await token_service.validate_token("t") is None
+    monkeypatch.setattr(token_service.twitch_http, "client", Boom)
+    with pytest.raises(RuntimeError, match="network"):
+        await token_service.validate_token("t")
 
 
 @pytest.mark.asyncio
 async def test_refresh_access_token_handles_success_failure_and_exception(monkeypatch):
     monkeypatch.setattr(
-        token_service.aiohttp,
-        "ClientSession",
+        token_service.twitch_http,
+        "client",
         lambda: FakeHttpClient(
             post_response=FakeResponse(status=200, payload={"access_token": "a"})
         ),
@@ -130,8 +143,8 @@ async def test_refresh_access_token_handles_success_failure_and_exception(monkey
     assert await token_service.refresh_access_token("r") == {"access_token": "a"}
 
     monkeypatch.setattr(
-        token_service.aiohttp,
-        "ClientSession",
+        token_service.twitch_http,
+        "client",
         lambda: FakeHttpClient(post_response=FakeResponse(status=400, text="bad")),
     )
     assert await token_service.refresh_access_token("r") is None
@@ -140,7 +153,7 @@ async def test_refresh_access_token_handles_success_failure_and_exception(monkey
         def __init__(self):
             raise RuntimeError("network")
 
-    monkeypatch.setattr(token_service.aiohttp, "ClientSession", Boom)
+    monkeypatch.setattr(token_service.twitch_http, "client", Boom)
     assert await token_service.refresh_access_token("r") is None
 
 
