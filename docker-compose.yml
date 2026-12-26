@@ -15,33 +15,67 @@ services:
       timeout: 5s
       retries: 5
 
-  bot:
+  migrate:
     build: .
-    container_name: mishgan-twitch-bot
-    restart: unless-stopped
+    image: ${COMPOSE_PROJECT_NAME}-app:${APP_REVISION:-local}
+    pull_policy: never
+    restart: "no"
     env_file:
       - .env
     depends_on:
       db:
         condition: service_healthy
+    command: ["alembic", "upgrade", "head"]
+
+  bot:
+    image: ${COMPOSE_PROJECT_NAME}-app:${APP_REVISION:-local}
+    pull_policy: never
+    container_name: mishgan-twitch-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BOT_TOKEN_FILE: /var/lib/streamflow/bot.enc
+      BOT_READY_FILE: /tmp/bot-ready
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/bot-ready"]
+      interval: 5s
+      timeout: 3s
+      start_period: 90s
+      retries: 6
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
+      - bot_tokens:/var/lib/streamflow
       - ./storage:/app/storage
       - ./config:/app/config:ro
     command: ["python", "bot.py"]
 
   backend:
-    build: .
+    image: ${COMPOSE_PROJECT_NAME}-app:${APP_REVISION:-local}
+    pull_policy: never
     container_name: mishgan-backend
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      BOT_TOKEN_FILE: /var/lib/streamflow/bot.enc
+      BOT_TOKEN_READ_ONLY: "1"
     volumes:
+      - bot_tokens:/var/lib/streamflow:ro
       - ./storage:/app/storage
       - ./config:/app/config:ro
     depends_on:
       db:
         condition: service_healthy
-    command: ["sh", "-c", "alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8001"]
+      migrate:
+        condition: service_completed_successfully
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8001"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8001/api/v1/health', timeout=5).status == 200 else 1)"]
       interval: 30s
@@ -54,8 +88,6 @@ services:
       context: ./frontend
     container_name: mishgan-frontend
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set}
     depends_on:
@@ -69,6 +101,7 @@ services:
       - caddy_config:/config
 
 volumes:
+  bot_tokens:
   postgres_data:
   caddy_data:
   caddy_config:

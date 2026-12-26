@@ -4,6 +4,7 @@
 
     # API must be handled separately from the SPA fallback. Keeping these
     # handlers mutually exclusive prevents /api/* from receiving index.html.
+    @api path /api /api/*
     handle @api {
         reverse_proxy backend:8001
     }
