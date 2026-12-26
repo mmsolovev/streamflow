@@ -441,7 +441,7 @@ backend/
 ├── repositories/      read/write-слой (games/streams/releases/recommendations/hltb/telegram)
 ├── routers/           health, auth, games, streams, releases, recommendations,
 │                      hltb, meta, users, admin, telegram_post_edit
-└── security/          Twitch OAuth, cookie-сессии, CSRF, ротация токенов, cleanup
+└── security/          cookie-сессии, CSRF, OAuth state, cleanup
 ```
 
 - API под префиксом `/api/v1`; документация — `/docs`.
@@ -528,3 +528,17 @@ python -m pytest tests/integration/benchmark_mixed.py -s -q
 приходиться на разное время. Опрос каждые ~50 мс может пропустить короткие
 запросы и блокировки. После каждой фазы проверяется возврат соединений
 и отсутствие незакрытых транзакций.
+
+## Границы сервисов и адаптеров
+
+- Роуты OAuth остаются в backend. Пакет `services/twitch/` содержит
+  клиент OAuth, шифрование и ротацию токенов, клиент Helix для VIP и наград.
+  Бот и API используют одни настройки из `config/web.py`. Старое имя
+  `backend.config` экспортирует тот же кешированный провайдер.
+- Сервисы не импортируют HTTP-приложение и CLI. Воркер VOD и команда
+  `pipeline.orchestrator.sync_vods` вызывают `services.vod_archive.run`.
+  Проверка активного эфира для фоновых задач находится в `runtime/queries.py`.
+- Репозиторий итогов года возвращает данные без сетевых запросов.
+  Маршрут освобождает сессию перед поиском аватаров и проверкой клипов.
+  При недоступности Twitch сохраняются локальные аватары. Для клипов API
+  возвращает 503, чтобы клиент мог повторить только этот запрос.

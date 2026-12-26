@@ -350,7 +350,18 @@ docker compose ps
 ```powershell
 $env:TEST_PG_BIN = 'C:\Program Files\PostgreSQL\16\bin'
 .venv\Scripts\python.exe -m pytest tests -q -ra --cov --cov-report=term --cov-report=xml
+.venv\Scripts\python.exe -m coverage report --format=total --fail-under=85
+.venv\Scripts\python.exe -m coverage report --fail-under=85 services/clip_sync.py services/vod_archive.py pipeline/ingest/twitch_clips.py pipeline/load/load_clips.py pipeline/orchestrator/catalog_import.py pipeline/orchestrator/catalog_enrichment.py
 ```
+
+Полный замер включает оркестраторы ETL, синхронизацию из `database/` и
+`core/bot.py`. Учитываются и модули без единого вызова. Исключения перечислены
+в `.coveragerc`. Без `TEST_PG_BIN` тесты PostgreSQL пропускаются, поэтому
+сравнивайте с CI только результаты полного прогона.
+
+Проверка [контракта API](docs/API.md#проверка-контракта-openapi) работает без
+сервера и БД. Из корня проекта выполните `python -m tests.openapi` и
+`npm --prefix frontend run check:api` после установки зависимостей.
 
 Для браузерных тестов нужен Chrome. Playwright запускает отдельный Vite
 с локальными ответами API. Запускать backend и бота не требуется.
@@ -378,9 +389,10 @@ npm run test:e2e
 
 В GitHub Actions для проверки без деплоя используйте **Checks**. Он запускается
 для pull request и вручную, хранит отчёт покрытия и диагностику упавших
-браузерных тестов семь дней. После замера на CI можно задать минимальный
-процент покрытия в переменной репозитория `PYTHON_COVERAGE_MIN`.
-Пока переменная пуста, покрытие выводится в сводке без порога.
+браузерных тестов семь дней. Минимум покрытия строк Python по умолчанию
+составляет 85%. Переменная репозитория `PYTHON_COVERAGE_MIN` переопределяет
+общий порог. Для шести модулей синхронизации клипов, VOD и импорта каталога
+отдельно проверяется суммарное покрытие не менее 85%.
 **Test and deploy** вызывает те же проверки
 перед деплоем при push в `main` или ручном запуске этого workflow на `main`.
 
