@@ -44,7 +44,7 @@ export function ParticipantsCell({
   })
 
   return (
-    <span className="flex flex-wrap items-center gap-1">
+    <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
       {orderedParticipants.map((participant) => {
         const label = participant.display_name || participant.login || '—'
         const login = (participant.login ?? '').toLowerCase()
@@ -52,7 +52,7 @@ export function ParticipantsCell({
         const removing = deletingUserId === participant.user_id
         const active = login !== '' && activeLogins.includes(login)
         const chipClass = cn(
-          'max-w-32 shrink-0 truncate rounded-full px-1.5 py-0.5 text-xs transition-colors',
+          'min-w-0 max-w-32 truncate rounded-full px-1.5 py-0.5 text-xs transition-colors',
           active
             ? 'bg-[var(--accent)] text-black'
             : 'bg-white/10 text-[#e5e7eb] hover:bg-white/20',
@@ -60,7 +60,7 @@ export function ParticipantsCell({
         return (
           <span
             key={participant.user_id}
-            className="inline-flex shrink-0 items-center gap-0.5"
+            className="inline-flex max-w-full shrink-0 items-center gap-0.5"
           >
             {onLoginClick && login ? (
               <button

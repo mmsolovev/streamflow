@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StreamParticipant(BaseModel):
@@ -62,6 +62,7 @@ class CurrentStreamView(BaseModel):
     duration_minutes: int
     channel_url: str
     mentioned_logins: list[str]
+    mentioned_display_names: dict[str, str] = Field(default_factory=dict)
     last_sample_at: Optional[datetime] = None
 
 

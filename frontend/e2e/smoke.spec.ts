@@ -38,6 +38,86 @@ test.describe('разделы «Статистики»', () => {
   }
 })
 
+test('в строке LIVE участники без @ отсортированы по длине отображаемого имени', async ({ page }) => {
+  await page.route('**/api/v1/streams/current', (route) =>
+    route.fulfill({
+      json: {
+        id: 76,
+        started_at: '2026-01-12T19:00:00',
+        title: 'Кооп @hyver @new_guest @ww @long_login',
+        games: [],
+        duration_minutes: 20,
+        channel_url: 'https://www.twitch.tv/demo',
+        mentioned_logins: ['hyver', 'new_guest', 'ww', 'long_login'],
+        mentioned_display_names: { hyver: 'HYVER', ww: 'WWWWWWWWWWWWWWWWWW', long_login: 'A' },
+      },
+    }),
+  )
+  await page.goto('/streams')
+
+  const row = visibleRows(page).filter({ hasText: 'LIVE' })
+  await expect(row.getByRole('link', { name: 'HYVER', exact: true })).toHaveAttribute(
+    'href',
+    'https://www.twitch.tv/hyver',
+  )
+  await expect(row.getByRole('link', { name: 'new_guest', exact: true })).toBeVisible()
+  await expect(row.getByRole('link', { name: /^@/ })).toHaveCount(0)
+  const links = row.getByRole('link', { name: /^(A|HYVER|new_guest|W+)$/ })
+  await expect(links).toHaveText(['A', 'HYVER', 'new_guest', 'WWWWWWWWWWWWWWWWWW'])
+  const tops = await links.evaluateAll((chips) => chips.map((chip) => chip.getBoundingClientRect().top))
+  expect(tops[1]).toBe(tops[0])
+  expect(tops[3]).toBeGreaterThan(tops[0])
+})
+
+test('в архивном стриме участники заполняют строку и переносятся целиком', async ({ page }) => {
+  const longest = 'WWWWWWWWWWWWWWWWWW'
+  await page.route(/\/api\/v1\/streams\?/, (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id: 75,
+            started_at: '2026-01-12T16:00:00',
+            ended_at: '2026-01-12T18:00:00',
+            title: 'Первый эфир',
+            games: [],
+            tags: [],
+            participants: [
+              { user_id: 1, login: 'long_name', display_name: longest },
+              { user_id: 2, login: 'bb', display_name: 'BB' },
+              { user_id: 3, login: 'a', display_name: 'A' },
+            ],
+            vod_url: null,
+            vod_urls: [],
+          },
+        ],
+        total: 1,
+        total_all: 1,
+        aggregates: {},
+        limit: 24,
+        offset: 0,
+      },
+    }),
+  )
+  await page.goto('/streams')
+
+  const row = visibleRows(page).filter({ hasText: 'Первый эфир' })
+  const labels = row.getByRole('button', { name: /^(A|BB|W+)$/ })
+  await expect(labels).toHaveText(['A', 'BB', longest])
+  const boxes = await labels.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const chip = button.parentElement!.getBoundingClientRect()
+      const cell = button.closest('[role="cell"]')!.getBoundingClientRect()
+      return { top: chip.top, left: chip.left, right: chip.right, cellRight: cell.right }
+    }),
+  )
+  expect(boxes[1].top).toBe(boxes[0].top)
+  expect(boxes[1].left).toBeGreaterThan(boxes[0].left)
+  expect(boxes[2].top).toBeGreaterThan(boxes[0].top)
+  expect(boxes[2].left).toBe(boxes[0].left)
+  expect(boxes[2].right).toBeLessThanOrEqual(boxes[2].cellRight)
+})
+
 test.describe('фильтры', () => {
   test('сортировка игр сохраняется вместе с поиском после перезагрузки', async ({ page }) => {
     await page.goto('/games?search=Hades')

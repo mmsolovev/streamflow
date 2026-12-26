@@ -1,4 +1,7 @@
+import logging
 import time
+
+import aiohttp
 
 from config.settings import TWITCH_PRIMARY_CHANNEL, CLIENT_ID, CLIENT_SECRET
 from services import twitch_http
@@ -6,9 +9,51 @@ from services import twitch_http
 TOKEN_URL = "https://id.twitch.tv/oauth2/token"
 GAMES_URL = "https://api.twitch.tv/helix/games"
 STREAMS_URL = "https://api.twitch.tv/helix/streams"
+USERS_URL = "https://api.twitch.tv/helix/users"
+
+logger = logging.getLogger(__name__)
 
 _app_token_cache: dict = {"token": None, "expires_at": 0.0}
 _game_cache: dict[str, tuple[float, dict | None]] = {}
+_display_name_cache: dict[str, tuple[float, str | None]] = {}
+
+
+async def get_user_display_name(login: str) -> str | None:
+    """Return the public Twitch display name for a login, when available."""
+    if not CLIENT_ID or not CLIENT_SECRET:
+        return None
+
+    cached = _display_name_cache.get(login)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+
+    try:
+        return await twitch_http.shared_read(
+            "user-display-name", login, lambda: _fetch_user_display_name(login)
+        )
+    except (aiohttp.ClientError, TimeoutError, RuntimeError, ValueError) as exc:
+        logger.warning("Twitch display name lookup failed for %s: %s", login, exc)
+        return None
+
+
+async def _fetch_user_display_name(login: str) -> str | None:
+    token = await get_app_access_token()
+    headers = {"Client-ID": CLIENT_ID, "Authorization": f"Bearer {token}"}
+    async with twitch_http.client() as session:
+        async with session.get(USERS_URL, headers=headers, params={"login": login}) as resp:
+            if resp.status == 401:
+                invalidate_app_token(token)
+            if resp.status != 200:
+                raise RuntimeError(f"Twitch Helix /users returned HTTP {resp.status}")
+            payload = await resp.json()
+
+    rows = payload.get("data") or []
+    display_name = rows[0].get("display_name") if rows else None
+    if len(_display_name_cache) >= 1024:
+        _display_name_cache.pop(next(iter(_display_name_cache)))
+    ttl = 6 * 60 * 60 if display_name else 300
+    _display_name_cache[login] = (time.monotonic() + ttl, display_name)
+    return display_name
 
 
 async def get_current_game():

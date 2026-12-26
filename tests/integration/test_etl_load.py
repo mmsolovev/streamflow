@@ -1,19 +1,21 @@
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
 
 from database.models import (
     Game, GameAlias, GameMediaAsset, GameMetadataIGDB, GameMetadataTwitchTracker,
-    GameStats, Stream, StreamGame, Tag, game_tags,
+    GameStats, Stream, StreamGame, Tag, UserProfile, game_tags, streamers_on_stream,
 )
 from pipeline.ingest.twitchtracker_parser import (
     StreamPageData, TitleChange, StreamGameEntry, TwitchTrackerGameRow, TwitchTrackerStreamRow, load_streams_json,
 )
 from pipeline.load import load_stream_page as pages
 from pipeline.load import load_game_meta as meta, load_game_stats as stats, load_games as games
+from pipeline.load import load_participants as participants
 from pipeline.load import load_recommendations as rec, load_streams as streams
 from services import recommendations_service
 from utils.time_utils import tracker_to_utc
@@ -165,6 +167,43 @@ async def test_tracker_stream_import_is_repeatable(pg_session):
     assert (await streams.sync_streams(db, [], {})).deleted == 0
     assert (await streams.sync_streams(db, [], {}, prune_missing=True)).deleted == 1
     assert await db.scalar(select(Stream.id)) is None
+
+
+async def test_title_participants_use_twitch_names_and_refresh_legacy_profiles(pg_session, monkeypatch):
+    db = pg_session
+    twitch_names = {"hellkoty": "HellKoty", "vetal_911": "VETAL_911"}
+    lookup = AsyncMock(side_effect=twitch_names.get)
+    monkeypatch.setattr(participants, "get_user_display_name", lookup)
+
+    stream = Stream(title="Co-op", started_at=datetime(2026, 12, 18))
+    db.add(stream)
+    legacy = await participants.get_or_create_user_by_login(db, "hellkoty")
+    await db.execute(
+        streamers_on_stream.insert().values(stream_id=stream.id, streamer_id=legacy.id, role="guest")
+    )
+
+    titles = ["With @hellkoty", "Later with @Vetal_911 and @HELLKOTY", "With @unknown_guest"]
+    assert await participants.sync_stream_participants_from_titles(db, stream, titles)
+    rows = (
+        await db.execute(
+            select(UserProfile.login, UserProfile.display_name, UserProfile.user_id)
+            .join(streamers_on_stream, streamers_on_stream.c.streamer_id == UserProfile.user_id)
+            .where(streamers_on_stream.c.stream_id == stream.id)
+        )
+    ).all()
+    assert {login: name for login, name, _ in rows} == {
+        **twitch_names,
+        "unknown_guest": "unknown_guest",
+    }
+    assert len(rows) == 3
+    assert next(user_id for login, _, user_id in rows if login == "hellkoty") == legacy.id
+    assert not await participants.sync_stream_participants_from_titles(db, stream, titles)
+
+    twitch_names["unknown_guest"] = "Unknown_Guest"
+    assert await participants.sync_stream_participants_from_titles(db, stream, titles)
+    assert await db.scalar(
+        select(UserProfile.display_name).where(UserProfile.login == "unknown_guest")
+    ) == "Unknown_Guest"
 
 
 async def test_tracker_stats_separate_source_from_aggregates(pg_session):

@@ -55,20 +55,28 @@ async def test_current_stream_uses_fresh_samples_for_title_games_and_duration(mo
     samples = [
         (started_at, "Заголовок при старте @WELOVEGAMES", "Hades", "10"),
         (now, "Текущий заголовок @WELOVEGAMES", "Just Chatting", None),
-        (now, "Текущий заголовок @WELOVEGAMES", "Hades", "10"),
+        (now, "Текущий заголовок @welovegames @unknown", "Hades", "10"),
     ]
     monkeypatch.setattr(streams.bot_settings, "TWITCH_PRIMARY_CHANNEL", "tabula")
-    session = FakeSession(FakeResult(row=(runtime_session, stream)), FakeResult(rows=samples))
+    participants = [
+        (7, 1, "welovegames", "WELOVEGAMES", None),
+        (7, 2, "unknown", "@unknown", None),
+        (7, 3, "previous_guest", "Previous_Guest", None),
+    ]
+    session = FakeSession(
+        FakeResult(row=(runtime_session, stream)), FakeResult(rows=samples), FakeResult(rows=participants)
+    )
 
     current = await streams.get_current_stream(session)
 
     assert current is not None
     assert current["started_at"] == started_at
-    assert current["title"] == "Текущий заголовок @WELOVEGAMES"
+    assert current["title"] == "Текущий заголовок @welovegames @unknown"
     assert current["games"] == ["Hades", "Just Chatting"]
     assert current["duration_minutes"] == 95
     assert current["channel_url"] == "https://www.twitch.tv/tabula"
-    assert current["mentioned_logins"] == ["WELOVEGAMES"]
+    assert current["mentioned_logins"] == ["welovegames", "unknown"]
+    assert current["mentioned_display_names"] == {"welovegames": "WELOVEGAMES"}
 
 
 @pytest.mark.asyncio
@@ -239,6 +247,7 @@ def test_current_stream_endpoint_returns_live_snapshot():
         "duration_minutes": 45,
         "channel_url": "https://www.twitch.tv/tabula",
         "mentioned_logins": ["WELOVEGAMES"],
+        "mentioned_display_names": {"welovegames": "WELOVEGAMES"},
         "last_sample_at": "2026-11-20T12:45:00",
     }
     try:

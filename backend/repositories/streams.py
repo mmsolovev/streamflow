@@ -330,6 +330,16 @@ async def get_current_stream(session: AsyncSession) -> dict | None:
     ).strip().lstrip("@").casefold()
     started_at = runtime_session.started_at
     duration_minutes = max(0, int((now - started_at).total_seconds() // 60))
+    mentioned_logins = extract_twitch_mentions(title)
+    mentioned_display_names: dict[str, str] = {}
+    if mentioned_logins:
+        participants = (await _participants_map(session, [stream.id])).get(stream.id, [])
+        logins = {login.casefold() for login in mentioned_logins}
+        for participant in participants:
+            login = (participant["login"] or "").casefold()
+            name = participant["display_name"]
+            if login in logins and name and not name.startswith("@"):
+                mentioned_display_names[login] = name
 
     return {
         "id": int(stream.id),
@@ -338,7 +348,8 @@ async def get_current_stream(session: AsyncSession) -> dict | None:
         "games": games,
         "duration_minutes": duration_minutes,
         "channel_url": f"https://www.twitch.tv/{channel_login}",
-        "mentioned_logins": extract_twitch_mentions(title),
+        "mentioned_logins": mentioned_logins,
+        "mentioned_display_names": mentioned_display_names,
         "last_sample_at": runtime_session.last_sample_at,
     }
 
