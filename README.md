@@ -186,8 +186,8 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
 
 Для веб-входа задайте в `.env` `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`,
 `TWITCH_REDIRECT_URI`, а также `BACKEND_CORS_ORIGINS`/`BACKEND_FRONTEND_URL`
-(см. [.env.example](.env.example)). Миграции применяются автоматически при
-старте сервиса `backend` (`alembic upgrade head`).
+(см. [.env.example](.env.example)). В Compose одноразовый сервис `migrate`
+выполняет `alembic upgrade head` перед запуском API и бота.
 
 ## Структура проекта
 
@@ -209,7 +209,7 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
 ## Конфигурация
 
 Основные настройки лежат в `.env`:
-- `TWITCH_TOKEN`, `TWITCH_NICK`, `TWITCH_CHANNEL` (или `TWITCH_CHANNELS`) для подключения к Twitch;
+- `TWITCH_TOKEN`, `TWITCH_REFRESH_TOKEN`, `BOT_ID`, `TWITCH_NICK`, `TWITCH_CHANNEL` (или `TWITCH_CHANNELS`) для подключения к Twitch;
 - `CLIENT_ID`, `CLIENT_SECRET` для Twitch API;
 - `DATABASE_URL` для подключения к PostgreSQL;
 - `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` (fallback на `CLIENT_ID`/`CLIENT_SECRET`);
@@ -236,6 +236,19 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
 - `storage/info_aliases.json` — алиасы и варианты запросов;
 - файлы в `storage/cache`, `storage/config`, `storage/pages`;
 - `storage/*.json` с рабочими данными.
+
+## Локальная Sandbox на Windows
+
+Для разработки на синтетических данных запустите из корня проекта
+`.\dev.ps1` и откройте [панель Sandbox](http://127.0.0.1:15174/dev).
+На ней видны состояние стенда и общий журнал. Для запуска всех
+[сценариев](docs/SANDBOX.md#панель-управления-dev) выберите администратора.
+В жёлтой панели можно сменить пользователя, открыть чат, запустить
+[тестовый эфир](docs/SANDBOX.md#эфир-и-события-eventsub) и проверить правки
+анонсов в [виртуальном Telegram](docs/SANDBOX.md#виртуальный-telegram).
+Кнопка [API](docs/SANDBOX.md#симуляция-внешних-api) позволяет проверить импорт,
+выгрузку и сбои пяти внешних сервисов. Рабочий `.env`, ключи
+и Docker не нужны. [Подготовка, профили и остановка](docs/SANDBOX.md).
 
 ## Запуск
 
@@ -265,7 +278,7 @@ npm run dev
 Через Docker (production-вариант, включая фронтенд и Caddy):
 
 ```bash
-# весь проект (db + bot + backend + frontend)
+# Первый запуск с настроенными интеграциями, включая реального бота
 docker compose up -d --build
 
 # после запуска проверьте состояние контейнеров
@@ -277,8 +290,8 @@ docker compose ps
 в backend. `npm run dev` запускает Vite с HMR только для локальной разработки
 и не должен использоваться как production-сервис. Для локальной разработки
 используйте отдельные процессы из раздела выше (`uvicorn` на `8001` и Vite на
-`5173`). При старте сервиса `backend` автоматически применяются миграции
-(`alembic upgrade head`).
+`5173`). Успешно завершённый контейнер `migrate` со статусом Exited (0)
+ожидаем. Для обновления работающего сервера используйте [инструкцию по деплою](docs/DEPLOYMENT.md).
 
 > Внутри Docker-сети `DATABASE_URL` должен указывать на `db:5432`, а не на
 > `localhost` (например,
@@ -287,6 +300,8 @@ docker compose ps
 
 Перед запуском нужно подготовить:
 - `.env` на основе [.env.example](.env.example);
+- постоянный `TOKEN_ENCRYPTION_KEY` и пару токенов Twitch для числового `BOT_ID`.
+  После ротации бот читает зашифрованную пару из тома `bot_tokens`, API имеет доступ только для чтения;
 - при необходимости `config/credentials.json`;
 - при необходимости локальные данные в `storage`.
 
@@ -327,25 +342,47 @@ docker compose ps
 
 ## Проверки
 
+Установите зависимости из `requirements.txt`. Для интеграционных тестов
+укажите каталог серверных утилит PostgreSQL 16, включая `initdb`, `pg_dump`
+и `pg_restore`. Без `TEST_PG_BIN` эти тесты пропускаются. Pytest создаёт
+временный кластер на свободном локальном порту и блокирует транспорт Telegram.
+
 ```powershell
-.venv\Scripts\python.exe -m pytest tests -q
-cd frontend
+$env:TEST_PG_BIN = 'C:\Program Files\PostgreSQL\16\bin'
+.venv\Scripts\python.exe -m pytest tests -q -ra --cov --cov-report=term --cov-report=xml
+```
+
+Для браузерных тестов нужен Chrome. Playwright запускает отдельный Vite
+с локальными ответами API. Запускать backend и бота не требуется.
+
+```powershell
+Set-Location frontend
+npm ci
 npm run lint
 npm run typecheck
 npm test
+npm run build
+npm run test:e2e
 ```
 
-Покрытие тестами (конфигурация — `.coveragerc`):
+Из корня проекта можно проверить изоляцию Compose без запуска контейнеров.
+Вторая команда требует работающего Docker и проверяет отказ миграции,
+успешный запуск, API и SPA через Caddy, повторный старт и восстановление дампа. Скрипт использует
+временный каталог, отдельную сеть без выхода наружу и новый том. После
+проверки он удаляет созданные контейнеры и том. Бот и фоновые задачи отключены.
 
 ```powershell
-.venv\Scripts\python.exe -m pytest tests -q --cov --cov-report=term
+.venv\Scripts\python.exe tests/compose_smoke.py --config-only
+.venv\Scripts\python.exe tests/compose_smoke.py
 ```
 
-План развития тестирования — `docs/plans/TEST_COVERAGE_PLAN.md`.
-
-Тесты покрывают backend API/схемы/репозитории, authz и Telegram. Для запуска
-`pytest` установите зависимости из `requirements.txt` (pytest и pytest-asyncio
-включены туда).
+В GitHub Actions для проверки без деплоя используйте **Checks**. Он запускается
+для pull request и вручную, хранит отчёт покрытия и диагностику упавших
+браузерных тестов семь дней. После замера на CI можно задать минимальный
+процент покрытия в переменной репозитория `PYTHON_COVERAGE_MIN`.
+Пока переменная пуста, покрытие выводится в сводке без порога.
+**Test and deploy** вызывает те же проверки
+перед деплоем при push в `main` или ручном запуске этого workflow на `main`.
 
 ## Планы развития
 

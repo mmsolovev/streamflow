@@ -1,0 +1,23 @@
+.ss-panel .sc-log { overflow-wrap: anywhere }
+.ss-panel h3 { font-size: 14px; font-weight: 650; margin: 16px 0 6px }
+.ss-panel small, .ss-panel p { color: #bdbdcd; font-size: 12px }
+.ss-panel a { color: #88cafc; text-decoration: underline }
+.ss-panel [role] { background: #42321c; color: #ffcf77; padding: 6px 16px }
+.ss-stats, .ss-row { display: flex; gap: 6px; align-items: end; margin: 7px 0 }
+.ss-stats { background: #26262e; padding: 10px 4px; border-radius: 10px; margin-bottom: 14px }
+.ss-stats span { text-align: center; flex: 1; font-weight: 650 }
+.ss-stats small { display: block; font-weight: 400 }
+.ss-panel fieldset, .ss-panel label, .ss-panel input { min-width: 0 }
+.ss-panel label { display: block; font-size: 12px; color: #c4c4d0; margin-top: 6px }
+.ss-panel input { display: block; width: 100%; background: #292931; color: white; padding: 8px; border-radius: 6px; font-size: 14px }
+.ss-row label:first-child { flex: 1 }
+.ss-row label:last-child, .ss-row input[type=number] { max-width: 98px }
+.ss-panel fieldset button { border-radius: 6px; background: #393942; padding: 9px; font-size: 13px; font-weight: 600; flex: auto; white-space: nowrap }
+.ss-panel button[type=submit] { background: #fcc75c; color: #221e18 }
+.ss-panel button.ss-end { background: #6c2e39 }
+.ss-panel button:hover { filter: brightness(1.18) }
+@media (max-width: 360px) {
+  .ss-panel fieldset button { padding: 8px 5px; font-size: 12px }
+  .ss-panel .sc-log { padding: 10px }
+  .sc-toggle { padding-inline: 7px }
+}
