@@ -40,12 +40,12 @@ from backend.security.sessions import (
     create_session,
     hash_secret,
 )
-from backend.security.token_crypto import (
+from services.twitch.token_crypto import (
     KEY_VERSION,
     decrypt_stored_token,
     encrypt_token,
 )
-from backend.security.twitch_oauth import build_authorize_url, exchange_code, fetch_twitch_user
+from services.twitch.oauth import build_authorize_url, exchange_code, fetch_twitch_user
 from services.authz_service import (
     Actor,
     Role,

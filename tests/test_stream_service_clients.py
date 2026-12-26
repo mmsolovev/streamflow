@@ -14,7 +14,8 @@ from services import seventv_service as tv, vip_steal_service as vip
 def client(monkeypatch):
     http = Mock()
     monkeypatch.setattr(vip.aiohttp, "ClientSession", Mock(return_value=nullcontext(http)))
-    monkeypatch.setattr(vip, "get_backend_settings", lambda: SimpleNamespace(twitch_client_id="client"))
+    from services.twitch import vip as vip_client
+    monkeypatch.setattr(vip_client, "get_backend_settings", lambda: SimpleNamespace(twitch_client_id="client"))
     monkeypatch.setattr(presence, "get_current_tokens", lambda: ("bot-token", None))
     monkeypatch.setattr(presence, "try_refresh_token", AsyncMock(return_value="fresh"))
     monkeypatch.setattr(presence.settings, "TWITCH_CHATTERS_MODERATOR_LOGIN", "bot")

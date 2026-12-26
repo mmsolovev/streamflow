@@ -1,4 +1,4 @@
-"""Тесты backend.security.twitch_tokens: ротация токенов из БД.
+"""Тесты services.twitch.tokens: ротация токенов из БД.
 
 Запуск:
     .venv\\Scripts\\python.exe -m pytest tests/test_twitch_tokens.py -q
@@ -11,10 +11,10 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 
-import backend.security.token_crypto as token_crypto
-import backend.security.twitch_tokens as twitch_tokens
-from backend.security.token_crypto import decrypt_token
-from backend.security.twitch_tokens import (
+import services.twitch.token_crypto as token_crypto
+import services.twitch.tokens as twitch_tokens
+from services.twitch.token_crypto import decrypt_token
+from services.twitch.tokens import (
     get_streamer_access_token,
     get_twitch_access_token,
     _rotate,
@@ -177,3 +177,8 @@ async def test_get_streamer_access_token_returns_rotated():
     session = FakeSession(authorization=auth)
 
     assert await get_streamer_access_token(session, user_id=1) == "old-access"
+
+
+def test_reads_existing_v1_ciphertext():
+    legacy = Fernet(VALID_KEY.encode()).encrypt(b"old-token").decode()
+    assert token_crypto.decrypt_stored_token("v1:" + legacy) == "old-token"

@@ -994,8 +994,7 @@ async def test_gpt_reports_empty_answer_and_provider_failure(
 def test_time_message_handles_missing_and_invalid_start(command_harness):
     module, _commands = command_harness("time_runtime")
 
-    assert module._parse_iso(None) is None
-    assert module._parse_iso("not a date") is None
+    assert module._build_time_message({"started_at": None}) is None
     assert module._build_time_message({"started_at": "not a date"}) is None
 
 

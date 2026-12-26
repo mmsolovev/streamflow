@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from backend.config import get_backend_settings
+from config.web import get_backend_settings
 
 
 CIPHER_PREFIX = "v1:"

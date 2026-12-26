@@ -16,7 +16,7 @@ from fastapi.responses import RedirectResponse
 
 import backend.routers.auth as auth
 import backend.security.sessions as sessions_mod
-import backend.security.token_crypto as token_crypto_mod
+import services.twitch.token_crypto as token_crypto_mod
 import services.twitch_ban_service as twitch_ban_service
 
 from utils.time_utils import utc_now_naive

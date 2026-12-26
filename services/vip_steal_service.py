@@ -9,17 +9,16 @@ from __future__ import annotations
 import asyncio
 import random
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 import aiohttp
-from services import twitch_http
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config.settings as app_settings
-from backend.config import get_backend_settings
-from backend.security.twitch_tokens import get_streamer_access_token
+from services.twitch.vip import TwitchVipApi, TwitchVipError
+from services.twitch.tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
+from utils.time_utils import parse_twitch_time, utc_now_naive
 from services.reward_queue import checkpoint, claim_reward, lock_claim, recover_failure
 from database.models import (
     TwitchReward,
@@ -33,12 +32,6 @@ from database.models import (
 )
 from services.streamer_service import resolve_primary_streamer_id
 from utils.logger import get_logger
-
-
-class TwitchVipError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None):
-        super().__init__(message)
-        self.status = status
 
 
 @dataclass(frozen=True)
@@ -58,167 +51,6 @@ REWARD_SPECS = (
     RewardSpec("steal_80", "Своровать випку (шанс 80%)", "steal_80_cost", 80, "timeout_80_seconds"),
 )
 REWARD_TITLES = {spec.title: spec for spec in REWARD_SPECS}
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def _parse_twitch_time(value: str | None) -> datetime:
-    if not value:
-        return _utcnow()
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return _utcnow()
-    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
-
-
-class TwitchVipApi:
-    """Small Helix client using only the broadcaster's streamer token."""
-
-    def __init__(self, token: str):
-        settings = get_backend_settings()
-        if not settings.twitch_client_id:
-            raise TwitchVipError("TWITCH_CLIENT_ID/CLIENT_ID is not configured")
-        self.client_id = settings.twitch_client_id
-        self.token = token
-        self.base = "https://api.twitch.tv/helix"
-
-    def _headers(self) -> dict[str, str]:
-        return {
-            "Client-Id": self.client_id,
-            "Authorization": f"Bearer {self.token}",
-            "Content-Type": "application/json",
-        }
-
-    async def _request(self, method: str, path: str, *, params=None, json=None, expected=(200,)):
-        timeout = aiohttp.ClientTimeout(total=15)
-        async with twitch_http.client() as client:
-            async with client.request(
-                method,
-                f"{self.base}/{path.lstrip('/')}",
-                headers=self._headers(),
-                params=params,
-                json=json,
-                timeout=timeout,
-            ) as response:
-                body = await response.json(content_type=None)
-                if response.status not in expected:
-                    raise TwitchVipError(
-                        f"Twitch {method} {path} returned HTTP {response.status}: {str(body)[:300]}",
-                        response.status,
-                    )
-                return body
-
-    async def list_rewards(self, broadcaster_id: str) -> list[dict]:
-        body = await self._request(
-            "GET",
-            "channel_points/custom_rewards",
-            params={"broadcaster_id": broadcaster_id, "only_manageable_rewards": "true"},
-        )
-        return body.get("data") or []
-
-    async def create_reward(
-        self,
-        broadcaster_id: str,
-        title: str,
-        cost: int,
-        *,
-        prompt: str | None = None,
-        user_input_required: bool = False,
-    ) -> dict:
-        body = await self._request(
-            "POST",
-            "channel_points/custom_rewards",
-            params={"broadcaster_id": broadcaster_id},
-            json={
-                "title": title,
-                "cost": cost,
-                "prompt": prompt or "Награда механики «Воровство випок».",
-                "is_enabled": True,
-                "is_user_input_required": user_input_required,
-                "should_redemptions_skip_request_queue": False,
-                "background_color": "#9147FF",
-            },
-        )
-        return (body.get("data") or [{}])[0]
-
-    async def update_reward(
-        self,
-        broadcaster_id: str,
-        reward_id: str,
-        *,
-        cost: int,
-        paused: bool,
-        prompt: str | None = None,
-        user_input_required: bool | None = None,
-    ) -> dict:
-        payload = {
-            "cost": cost,
-            "is_paused": paused,
-            "should_redemptions_skip_request_queue": False,
-        }
-        if prompt is not None:
-            payload["prompt"] = prompt
-        if user_input_required is not None:
-            payload["is_user_input_required"] = user_input_required
-        body = await self._request(
-            "PATCH",
-            "channel_points/custom_rewards",
-            params={"broadcaster_id": broadcaster_id, "id": reward_id},
-            json=payload,
-        )
-        return (body.get("data") or [{}])[0]
-
-    async def list_unfulfilled(self, broadcaster_id: str, reward_id: str) -> list[dict]:
-        body = await self._request(
-            "GET",
-            "channel_points/custom_rewards/redemptions",
-            params={
-                "broadcaster_id": broadcaster_id,
-                "reward_id": reward_id,
-                "status": "UNFULFILLED",
-                "first": "50",
-            },
-        )
-        return body.get("data") or []
-
-    async def update_redemption(self, broadcaster_id: str, reward_id: str, redemption_id: str, status: str):
-        await self._request(
-            "PATCH",
-            "channel_points/custom_rewards/redemptions",
-            params={
-                "broadcaster_id": broadcaster_id,
-                "reward_id": reward_id,
-                "id": redemption_id,
-            },
-            json={"status": status},
-        )
-
-    async def add_vip(self, broadcaster_id: str, user_id: str) -> None:
-        await self._request(
-            "POST",
-            "channels/vips",
-            params={"broadcaster_id": broadcaster_id, "user_id": user_id},
-            expected=(204,),
-        )
-
-    async def remove_vip(self, broadcaster_id: str, user_id: str) -> None:
-        await self._request(
-            "DELETE",
-            "channels/vips",
-            params={"broadcaster_id": broadcaster_id, "user_id": user_id},
-            expected=(204,),
-        )
-
-    async def timeout(self, broadcaster_id: str, moderator_id: str, user_id: str, seconds: int) -> None:
-        await self._request(
-            "POST",
-            "moderation/bans",
-            params={"broadcaster_id": broadcaster_id, "moderator_id": moderator_id},
-            json={"data": {"user_id": user_id, "duration": seconds, "reason": "Неудачная попытка украсть VIP"}},
-        )
 
 
 def _setting_defaults() -> dict:
@@ -241,7 +73,7 @@ async def get_or_create_settings(session: AsyncSession, streamer_id: int) -> Vip
         await session.execute(select(VipStealSettings).where(VipStealSettings.streamer_id == streamer_id))
     ).scalar_one_or_none()
     if row is None:
-        now = _utcnow()
+        now = utc_now_naive()
         row = VipStealSettings(streamer_id=streamer_id, created_at=now, updated_at=now, **_setting_defaults())
         session.add(row)
         await session.flush()
@@ -260,7 +92,7 @@ async def _context(session: AsyncSession):
 
 async def _ensure_user(session: AsyncSession, twitch_id: str, login: str, display_name: str) -> User:
     user = (await session.execute(select(User).where(User.twitch_user_id == twitch_id))).scalar_one_or_none()
-    now = _utcnow()
+    now = utc_now_naive()
     if user is None:
         user = User(twitch_user_id=twitch_id, created_at=now)
         session.add(user)
@@ -333,8 +165,8 @@ async def _sync_rewards(session: AsyncSession, settings: VipStealSettings, api: 
                 is_enabled=not paused,
                 is_paused=paused,
                 background_color="#9147FF",
-                synced_at=_utcnow(),
-                created_at=_utcnow(),
+                synced_at=utc_now_naive(),
+                created_at=utc_now_naive(),
             )
             session.add(db_reward)
         else:
@@ -342,7 +174,7 @@ async def _sync_rewards(session: AsyncSession, settings: VipStealSettings, api: 
             db_reward.cost = current_cost
             db_reward.is_enabled = not paused
             db_reward.is_paused = paused
-            db_reward.synced_at = _utcnow()
+            db_reward.synced_at = utc_now_naive()
         result[spec.key] = db_reward
     await session.flush()
     return result
@@ -378,7 +210,7 @@ async def _ingest_redemptions(
                 str(user_data.get("login") or "").strip().casefold(),
                 str(user_data.get("display_name") or user_data.get("login") or "").strip(),
             )
-            redeemed_at = _parse_twitch_time(remote.get("redeemed_at"))
+            redeemed_at = parse_twitch_time(remote.get("redeemed_at"))
             local = TwitchRewardRedemption(
                 reward_id=reward.id,
                 user_id=user.id,
@@ -409,7 +241,7 @@ async def _ingest_redemptions(
 
 
 async def _claim_attempt(session: AsyncSession, settings_id: int) -> VipStealAttempt | None:
-    return await claim_reward(session, VipStealAttempt, settings_id, _utcnow())
+    return await claim_reward(session, VipStealAttempt, settings_id, utc_now_naive())
 
 
 class RefundFailed(TwitchVipError):
@@ -440,7 +272,7 @@ async def _fulfill(session: AsyncSession, api: TwitchVipApi, broadcaster_id: str
     reward = await session.get(TwitchReward, redemption.reward_id)
     await api.update_redemption(broadcaster_id, reward.twitch_reward_id, redemption.twitch_redemption_id, "FULFILLED")
     redemption.status = "FULFILLED"
-    redemption.fulfilled_at = _utcnow()
+    redemption.fulfilled_at = utc_now_naive()
 
 
 async def _confirm_attempt(
@@ -452,7 +284,7 @@ async def _confirm_attempt(
         await _fulfill(session, api, broadcaster_id, redemption)
         attempt.status = "failed_chance" if timeout_applied else "completed"
         attempt.error_message = None
-        attempt.processed_at = _utcnow()
+        attempt.processed_at = utc_now_naive()
     except Exception as exc:
         attempt.status = "retry_timeout" if timeout_applied else "awaiting_fulfillment"
         attempt.error_message = str(exc)[:1000]
@@ -473,7 +305,7 @@ async def _process_attempt(
     if redemption is None or user is None:
         attempt.status = "failed"
         attempt.error_message = "Локальная запись награды не найдена"
-        attempt.processed_at = _utcnow()
+        attempt.processed_at = utc_now_naive()
         await session.commit()
         return
 
@@ -505,17 +337,17 @@ async def _process_attempt(
         if existing_entry is not None or active_count >= settings.pool_size or not user.twitch_user_id:
             await _refund(session, api, broadcaster_id, redemption, reason="Пул VIP уже заполнен или пользователь уже в пуле")
             attempt.status = "refunded"
-            attempt.processed_at = _utcnow()
+            attempt.processed_at = utc_now_naive()
             await session.commit()
             return
-        await checkpoint(session, attempt, "applying", _utcnow())
+        await checkpoint(session, attempt, "applying", utc_now_naive())
         try:
             await api.add_vip(broadcaster_id, str(user.twitch_user_id))
             entry = VipStealPoolEntry(
                 settings_id=settings.id,
                 user_id=user.id,
                 source_redemption_id=redemption.id,
-                granted_at=_utcnow(),
+                granted_at=utc_now_naive(),
             )
             session.add(entry)
             await session.flush()
@@ -536,18 +368,18 @@ async def _process_attempt(
                 try:
                     await _refund(session, api, broadcaster_id, redemption, reason="Не удалось выдать VIP")
                     attempt.status = "refunded"
-                    attempt.processed_at = _utcnow()
+                    attempt.processed_at = utc_now_naive()
                 except Exception as refund_exc:
                     attempt.status = "queued"
                     attempt.error_message = str(refund_exc)[:1000]
             await session.commit()
             return
-        await checkpoint(session, attempt, "processing", _utcnow())
+        await checkpoint(session, attempt, "processing", utc_now_naive())
         await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
     # Persist the phase before locking the pool entry so the lock survives the swap.
-    await checkpoint(session, attempt, "applying", _utcnow())
+    await checkpoint(session, attempt, "applying", utc_now_naive())
     pool_entry = (
         await session.execute(
             select(VipStealPoolEntry)
@@ -560,7 +392,7 @@ async def _process_attempt(
     if pool_entry is None:
         await _refund(session, api, broadcaster_id, redemption, reason="В пуле нет VIP для кражи")
         attempt.status = "refunded"
-        attempt.processed_at = _utcnow()
+        attempt.processed_at = utc_now_naive()
         await session.commit()
         return
 
@@ -568,7 +400,7 @@ async def _process_attempt(
     if old_user is None or not old_user.twitch_user_id or not user.twitch_user_id:
         await _refund(session, api, broadcaster_id, redemption, reason="Не найден Twitch ID участника пула")
         attempt.status = "refunded"
-        attempt.processed_at = _utcnow()
+        attempt.processed_at = utc_now_naive()
         await session.commit()
         return
 
@@ -584,7 +416,7 @@ async def _process_attempt(
     if already_in_pool is not None:
         await _refund(session, api, broadcaster_id, redemption, reason="Пользователь уже находится в VIP-пуле")
         attempt.status = "refunded"
-        attempt.processed_at = _utcnow()
+        attempt.processed_at = utc_now_naive()
         await session.commit()
         return
 
@@ -595,10 +427,10 @@ async def _process_attempt(
             await _refund(session, api, broadcaster_id, redemption, reason=f"Не удалось применить штраф: {exc}")
             attempt.status = "refunded"
             attempt.error_message = str(exc)[:1000]
-            attempt.processed_at = _utcnow()
+            attempt.processed_at = utc_now_naive()
             await session.commit()
             return
-        await checkpoint(session, attempt, "confirming_timeout", _utcnow())
+        await checkpoint(session, attempt, "confirming_timeout", utc_now_naive())
         await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
@@ -615,11 +447,11 @@ async def _process_attempt(
             settings_id=settings.id,
             user_id=user.id,
             source_redemption_id=redemption.id,
-            granted_at=_utcnow(),
+            granted_at=utc_now_naive(),
         )
         session.add(new_entry)
         await session.flush()
-        pool_entry.revoked_at = _utcnow()
+        pool_entry.revoked_at = utc_now_naive()
         pool_entry.revoke_reason = "stolen"
         attempt.pool_entry_id = new_entry.id
         session.add(
@@ -644,11 +476,11 @@ async def _process_attempt(
             )
         ).scalar_one_or_none()
         if old_history is not None:
-            old_history.revoked_at = _utcnow()
+            old_history.revoked_at = utc_now_naive()
     except Exception as exc:
         attempt.status = "awaiting_fulfillment" if attempt.pool_entry_id else "refunded"
         attempt.error_message = str(exc)[:1000]
-        attempt.processed_at = None if attempt.status == "awaiting_fulfillment" else _utcnow()
+        attempt.processed_at = None if attempt.status == "awaiting_fulfillment" else utc_now_naive()
         if attempt.status == "refunded":
             try:
                 await _refund(session, api, broadcaster_id, redemption, reason="Ошибка обработки кражи")
@@ -657,7 +489,7 @@ async def _process_attempt(
                 attempt.error_message = str(refund_exc)[:1000]
         await session.commit()
         return
-    await checkpoint(session, attempt, "processing", _utcnow())
+    await checkpoint(session, attempt, "processing", utc_now_naive())
     await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
 
 
@@ -762,7 +594,7 @@ async def set_vip_enabled(session: AsyncSession, enabled: bool) -> dict:
             _, broadcaster_id, token = await _context(session)
             api = TwitchVipApi(token)
             settings.enabled = True
-            settings.updated_at = _utcnow()
+            settings.updated_at = utc_now_naive()
             await session.flush()
             await _sync_rewards(session, settings, api, broadcaster_id)
         except Exception:
@@ -770,7 +602,7 @@ async def set_vip_enabled(session: AsyncSession, enabled: bool) -> dict:
             raise
     else:
         settings.enabled = False
-        settings.updated_at = _utcnow()
+        settings.updated_at = utc_now_naive()
         await session.flush()
         # Не оставляем созданные Twitch-награды доступными после выключения.
         # При уже удалённом токене локальный флаг всё равно выключается, а
@@ -804,7 +636,7 @@ async def update_vip_settings(session: AsyncSession, values: dict[str, int]) -> 
     for key, value in values.items():
         if key in allowed:
             setattr(settings, key, int(value))
-    settings.updated_at = _utcnow()
+    settings.updated_at = utc_now_naive()
     await session.flush()
 
     if settings.enabled:

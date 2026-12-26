@@ -8,13 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from utils.time_utils import utc_now_naive
 from database.models import TwitchAuthorization, TwitchStreamerAuthorization
-from backend.config import get_backend_settings
-from backend.security.token_crypto import (
+from config.web import get_backend_settings
+from services.twitch.token_crypto import (
     KEY_VERSION,
     decrypt_stored_token,
     encrypt_token,
 )
-from backend.security.twitch_oauth import refresh_access_token
+from services.twitch.oauth import refresh_access_token
 
 
 def _access_token(authorization) -> str | None:

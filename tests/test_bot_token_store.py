@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 import pytest
 from cryptography.fernet import Fernet
 
-from backend.security import token_crypto
+from services.twitch import token_crypto
 from backend.config import BackendSettings
 from services import bot_token_store as store, token_service as tokens
 

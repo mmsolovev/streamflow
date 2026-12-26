@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 
 from services import twitch_http
 
-from backend.config import get_backend_settings
+from config.web import get_backend_settings
 
 TWITCH_AUTHORIZE_URL = "https://id.twitch.tv/oauth2/authorize"
 TWITCH_TOKEN_URL = "https://id.twitch.tv/oauth2/token"

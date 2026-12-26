@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from utils.time_utils import utc_now_naive
-from backend.config import get_backend_settings
-from backend.security.twitch_tokens import get_streamer_access_token
+from config.web import get_backend_settings
+from services.twitch.tokens import get_streamer_access_token
 from config.settings import (
     RECOMMENDATIONS_STREAMER_LOGIN,
     TWITCH_BAN_CHECK_TTL_SECONDS,

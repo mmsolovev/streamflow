@@ -51,6 +51,16 @@ def utc_now_naive() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def parse_twitch_time(value: str | None) -> datetime:
+    if not value:
+        return utc_now_naive()
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return utc_now_naive()
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
+
+
 def tracker_to_utc(value: datetime | None) -> datetime | None:
     """Naive-время канала -> naive UTC. Aware-значение просто приводится к UTC."""
     if value is None:
@@ -74,6 +84,7 @@ def utc_to_tracker(value: datetime | None) -> datetime | None:
 __all__ = [
     "utc_now_naive",
     "tracker_timezone",
+    "parse_twitch_time",
     "tracker_to_utc",
     "utc_to_tracker",
 ]

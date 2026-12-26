@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from tempfile import mkstemp
 
-from backend.security.token_crypto import decrypt_token, encrypt_token
+from services.twitch.token_crypto import decrypt_token, encrypt_token
 
 
 def store_path() -> Path | None:
