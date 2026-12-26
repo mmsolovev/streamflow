@@ -49,40 +49,34 @@ export function DatePickerMenu({
 
   return (
     <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        aria-expanded={open}
+      <div
         className={cn(
-          'flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors',
+          'flex items-center rounded-md border text-sm transition-colors',
           value
             ? 'border-[var(--accent)] text-[var(--accent)] [background:color-mix(in_srgb,var(--accent)_15%,transparent)]'
             : 'border-white/15 text-[var(--text)] hover:bg-white/5',
         )}
       >
-        <CalendarDays className="h-4 w-4" />
-        {value ? keyToLabel(value) : 'Дата'}
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          className={cn('flex items-center gap-1.5 py-1.5 pl-3', value ? 'pr-1.5' : 'pr-3')}
+        >
+          <CalendarDays className="h-4 w-4" />
+          {value ? keyToLabel(value) : 'Дата'}
+        </button>
         {value ? (
-          <span
-            role="button"
-            tabIndex={0}
+          <button
+            type="button"
             aria-label="Сбросить дату"
-            onClick={(event) => {
-              event.stopPropagation()
-              select('')
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.stopPropagation()
-                select('')
-              }
-            }}
-            className="-mr-1 rounded p-0.5 transition-colors hover:bg-white/10"
+            onClick={() => select('')}
+            className="mr-2 rounded p-0.5 transition-colors hover:bg-white/10"
           >
             <X className="h-3 w-3" />
-          </span>
+          </button>
         ) : null}
-      </button>
+      </div>
 
       {open ? (
         <div className="absolute right-0 z-30 mt-2 flex max-h-96 w-44 flex-col overflow-y-auto rounded-lg border border-white/10 bg-[var(--card-bg)] p-1.5 shadow-xl shadow-black/40">

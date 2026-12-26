@@ -1,16 +1,30 @@
+import { lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 import { AppLayout } from '@/components/layout/AppLayout'
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute'
-import { AdminPage } from '@/pages/AdminPage'
-import { BotPage } from '@/pages/BotPage'
-import { BotCommandDetailPage } from '@/pages/BotCommandDetailPage'
-import { GameDetailPage } from '@/pages/GameDetailPage'
-import { MediaPage } from '@/pages/MediaPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PlaceholderPage } from '@/pages/PlaceholderPage'
 import { PrivacyPage } from '@/pages/PrivacyPage'
-import { StatsPage } from '@/pages/StatsPage'
+
+const AdminPage = lazy(() =>
+  import('@/pages/AdminPage').then((module) => ({ default: module.AdminPage })),
+)
+const BotPage = lazy(() =>
+  import('@/pages/BotPage').then((module) => ({ default: module.BotPage })),
+)
+const BotCommandDetailPage = lazy(() =>
+  import('@/pages/BotCommandDetailPage').then((module) => ({ default: module.BotCommandDetailPage })),
+)
+const GameDetailPage = lazy(() =>
+  import('@/pages/GameDetailPage').then((module) => ({ default: module.GameDetailPage })),
+)
+const MediaPage = lazy(() =>
+  import('@/pages/MediaPage').then((module) => ({ default: module.MediaPage })),
+)
+const StatsPage = lazy(() =>
+  import('@/pages/StatsPage').then((module) => ({ default: module.StatsPage })),
+)
 
 export default function App() {
   return (

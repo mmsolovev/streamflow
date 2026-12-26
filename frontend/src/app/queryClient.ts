@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryClient } from '@tanstack/react-query'
 
 import { ApiError } from '@/lib/apiError'
 
@@ -8,6 +8,14 @@ import { ApiError } from '@/lib/apiError'
  * - ошибки 4xx не ретраим, 5xx/сеть — до 2 раз.
  */
 export const queryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      // Сессия могла истечь, пока пользователь заполнял форму.
+      if (error instanceof ApiError && error.status === 401) {
+        void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] })
+      }
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

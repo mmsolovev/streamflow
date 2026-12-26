@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { Link, Outlet } from 'react-router-dom'
 
 import { TopBar } from '@/components/layout/TopBar'
@@ -10,7 +11,9 @@ export function AppLayout() {
     <div className="flex min-h-screen flex-col bg-[var(--page-bg)]">
       <TopBar />
       <main className="flex flex-1 flex-col">
-        <Outlet />
+        <Suspense fallback={<div role="status" className="p-4">Загрузка…</div>}>
+          <Outlet />
+        </Suspense>
       </main>
       {/* На узких экранах боковой панели нет — ссылка уходит в подвал. */}
       <footer className="border-t border-white/10 px-4 py-3 md:hidden">

@@ -33,7 +33,7 @@ export function TableSkeleton({
   rows?: number
 }) {
   return (
-    <div className="space-y-3 p-6">
+    <div role="status" aria-label="Загрузка таблицы" className="space-y-3 p-6">
       <div className="flex gap-3">
         {Array.from({ length: columns }).map((_, index) => (
           <Skeleton
