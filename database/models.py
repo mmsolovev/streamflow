@@ -263,6 +263,13 @@ class MovieRecording(Base):
     )
 
 
+class EventVideo(Base):
+    __tablename__ = "event_videos"
+
+    year = Column(Integer, primary_key=True, autoincrement=False)
+    youtube_id = Column(String(11), nullable=False)
+
+
 class Clip(Base):
     __tablename__ = "clips"
 

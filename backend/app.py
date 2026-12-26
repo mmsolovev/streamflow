@@ -29,6 +29,7 @@ from backend.routers import (
     health,
     hltb,
     meta,
+    events,
     media,
     movies,
     recommendations,
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(hltb.router, prefix=prefix)
     app.include_router(streams.router, prefix=prefix)
     app.include_router(calendar.router, prefix=prefix)
+    app.include_router(events.router, prefix=prefix)
     app.include_router(media.router, prefix=prefix)
     app.include_router(movies.router, prefix=prefix)
     app.include_router(social_links.router, prefix=prefix)
