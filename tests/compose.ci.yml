@@ -1,0 +1,34 @@
+services:
+  db:
+    container_name: ${COMPOSE_PROJECT_NAME}-db
+    restart: "no"
+    healthcheck:
+      interval: 2s
+      retries: 30
+  backend:
+    container_name: ${COMPOSE_PROJECT_NAME}-backend
+    restart: "no"
+    volumes: !reset []
+    command: ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "8001", "--lifespan", "off"]
+    healthcheck:
+      interval: 2s
+      retries: 30
+  bot:
+    profiles: [disabled]
+  frontend:
+    container_name: ${COMPOSE_PROJECT_NAME}-frontend
+    restart: "no"
+    volumes: !reset []
+    ports: !reset []
+    environment:
+      APP_DOMAIN: "http://:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/v1/health"]
+      interval: 2s
+      retries: 30
+  migrate:
+    container_name: ${COMPOSE_PROJECT_NAME}-migrate
+
+networks:
+  default:
+    internal: true
