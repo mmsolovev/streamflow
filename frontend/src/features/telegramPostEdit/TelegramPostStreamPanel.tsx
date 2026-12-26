@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -36,20 +36,13 @@ import {
 } from './api'
 import type {
   AnnouncementBinding,
-  PostEditSettings,
   PostStreamState,
   PostEditPreview,
 } from './types'
-
-interface Draft {
-  enabled: boolean
-  delay_minutes: string
-  header: string
-  item: string
-  separator: string
-  footer: string
-  link_label: string
-}
+import { Field, inputClass } from './Field'
+import { TemplateComposer } from './TemplateComposer'
+import { TelegramMessageMock } from './TelegramMessageMock'
+import { toDraft, type Draft } from './template'
 
 const REVIEW_LABELS: Record<ReviewOutcome, string> = {
   applied: 'Правка применена',
@@ -92,18 +85,6 @@ const STATUS_TONE: Record<string, string> = {
   undone: 'text-[var(--text-muted)] bg-white/5',
 }
 
-function toDraft(settings: PostEditSettings): Draft {
-  return {
-    enabled: settings.enabled,
-    delay_minutes: String(Math.round(settings.delay_seconds / 6) / 10),
-    header: settings.header,
-    item: settings.item,
-    separator: settings.separator,
-    footer: settings.footer,
-    link_label: settings.link_label,
-  }
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Не удалось выполнить действие.'
 }
@@ -126,236 +107,6 @@ function formatRecordingDuration(minutes: number | null): string {
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
   return hours ? `${hours} ч ${rest} мин` : `${rest} мин`
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string
-  hint?: string
-  children: ReactNode
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 flex items-baseline justify-between gap-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">
-        {label}
-        {hint ? (
-          <span className="normal-case tracking-normal opacity-70">{hint}</span>
-        ) : null}
-      </span>
-      {children}
-    </label>
-  )
-}
-
-const inputClass =
-  'w-full rounded-md border border-white/10 bg-black/20 px-2.5 py-1.5 text-sm text-[var(--text)] outline-none transition-colors focus:border-[var(--accent)]'
-
-type TemplateSegment =
-  | { id: string; kind: 'text'; value: string }
-  | { id: string; kind: 'vod' }
-
-function initialTemplateSegments(draft: Draft): TemplateSegment[] {
-  return [
-    { id: 'text-before', kind: 'text', value: draft.header },
-    { id: 'vod', kind: 'vod' },
-    { id: 'text-after', kind: 'text', value: draft.footer },
-  ]
-}
-
-function draftFromSegments(segments: TemplateSegment[], draft: Draft): Draft {
-  const blockIndex = segments.findIndex((segment) => segment.kind === 'vod')
-  return {
-    ...draft,
-    header: segments
-      .slice(0, blockIndex)
-      .filter((segment): segment is Extract<TemplateSegment, { kind: 'text' }> => segment.kind === 'text')
-      .map((segment) => segment.value)
-      .join(''),
-    footer: segments
-      .slice(blockIndex + 1)
-      .filter((segment): segment is Extract<TemplateSegment, { kind: 'text' }> => segment.kind === 'text')
-      .map((segment) => segment.value)
-      .join(''),
-  }
-}
-
-function TemplateComposer({
-  draft,
-  setDraft,
-}: {
-  draft: Draft
-  setDraft: (next: Draft) => void
-}) {
-  const [segments, setSegments] = useState<TemplateSegment[]>(() => initialTemplateSegments(draft))
-  const [dragOver, setDragOver] = useState<number | null>(null)
-  const [selectedBlock, setSelectedBlock] = useState<'vod'>('vod')
-
-  const updateSegments = (next: TemplateSegment[]) => {
-    setSegments(next)
-    setDraft(draftFromSegments(next, draft))
-  }
-
-  const moveBlock = (targetIndex: number) => {
-    const blockIndex = segments.findIndex((segment) => segment.kind === 'vod')
-    if (blockIndex < 0) return
-    const next = [...segments]
-    const [block] = next.splice(blockIndex, 1)
-    next.splice(Math.min(targetIndex, next.length), 0, block)
-    updateSegments(next)
-    setDragOver(null)
-  }
-
-  return (
-    <div className="space-y-3">
-      <div>
-        <div className="mb-1 flex items-baseline justify-between gap-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">
-          <span>Конструктор текста поста</span>
-          <span className="normal-case tracking-normal opacity-70">перетащите блок</span>
-        </div>
-        <div
-          className="min-h-36 rounded-md border border-[var(--accent)]/35 bg-[#17212b] p-3 text-[15px] leading-relaxed text-white"
-          onDragLeave={() => setDragOver(null)}
-        >
-          {Array.from({ length: segments.length + 1 }).map((_, index) => (
-            <div key={`drop-${index}`}>
-              <div
-                className={cn(
-                  'h-2 rounded transition-colors',
-                  dragOver === index ? 'bg-[var(--accent)]/60' : 'bg-transparent',
-                )}
-                onDragOver={(event) => {
-                  event.preventDefault()
-                  setDragOver(index)
-                }}
-                onDrop={(event) => {
-                  event.preventDefault()
-                  moveBlock(index)
-                }}
-              />
-              {segments[index] ? (
-                segments[index].kind === 'text' ? (
-                  <textarea
-                    value={segments[index].value}
-                    onChange={(event) => {
-                      const next = [...segments]
-                      next[index] = { id: segments[index].id, kind: 'text', value: event.target.value }
-                      updateSegments(next)
-                    }}
-                    rows={Math.max(2, Math.min(7, segments[index].value.split('\n').length + 1))}
-                    aria-label="Постоянный текст шаблона"
-                    className="block w-full resize-y border-0 bg-transparent p-0 font-mono text-sm leading-relaxed text-white outline-none placeholder:text-white/35"
-                    placeholder="Постоянный текст поста"
-                  />
-                ) : (
-                  <button
-                    type="button"
-                    draggable
-                    onDragStart={(event) => {
-                      event.dataTransfer.effectAllowed = 'move'
-                      event.dataTransfer.setData('text/plain', 'vod')
-                    }}
-                    onClick={() => setSelectedBlock('vod')}
-                    className={cn(
-                      'my-1 inline-flex cursor-grab items-center rounded border px-2 py-1 text-sm font-medium active:cursor-grabbing',
-                      selectedBlock === 'vod'
-                        ? 'border-[var(--accent)] bg-[var(--accent)]/20 text-white'
-                        : 'border-white/20 bg-white/10 text-white/80',
-                    )}
-                    title="Перетащить блок ссылок на VOD"
-                  >
-                    🔗 Ссылки на VOD
-                  </button>
-                )
-              ) : null}
-            </div>
-          ))}
-        </div>
-        <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-          Синие зоны показывают, куда можно переместить переменный блок. Текст внутри поля остаётся постоянным.
-        </div>
-      </div>
-
-      <div className="rounded-md border border-white/10 bg-black/10 p-3">
-        <div className="mb-2 text-xs uppercase tracking-wide text-[var(--text-muted)]">Блоки</div>
-        <button
-          type="button"
-          draggable
-          onDragStart={(event) => {
-            event.dataTransfer.effectAllowed = 'move'
-            event.dataTransfer.setData('text/plain', 'vod')
-          }}
-          onClick={() => setSelectedBlock('vod')}
-          className="rounded border border-[var(--accent)]/50 bg-[var(--accent)]/10 px-2.5 py-1.5 text-sm text-[var(--text)] hover:bg-[var(--accent)]/20"
-        >
-          🔗 Ссылки на VOD
-        </button>
-        {selectedBlock === 'vod' ? (
-          <div className="mt-3 space-y-3 border-t border-white/10 pt-3 text-xs text-[var(--text-muted)]">
-            <div>
-              <div className="font-medium text-[var(--text)]">Ссылки на VOD</div>
-              <div className="mt-1 leading-relaxed">
-                Этот блок повторяется для каждой найденной записи. Внутри можно использовать токен <code className="rounded bg-white/10 px-1">{'{{link}}'}</code> — он станет кликабельной ссылкой.
-              </div>
-              <div className="mt-1 text-[11px] opacity-80">Пример: 🎥{'{{link}}'}~</div>
-            </div>
-            <Field label="Содержимое блока" hint="{{link}} обязателен">
-              <textarea
-                rows={3}
-                value={draft.item}
-                onChange={(event) => setDraft({ ...draft, item: event.target.value })}
-                className={cn(inputClass, 'resize-y font-mono')}
-              />
-            </Field>
-            <Field label="Разделитель" hint="между VOD">
-              <textarea
-                rows={2}
-                value={draft.separator}
-                onChange={(event) => setDraft({ ...draft, separator: event.target.value })}
-                className={cn(inputClass, 'resize-y font-mono')}
-              />
-            </Field>
-            <Field label="Текст ссылки" hint="виден в Telegram">
-              <input
-                value={draft.link_label}
-                onChange={(event) => setDraft({ ...draft, link_label: event.target.value })}
-                className={inputClass}
-              />
-            </Field>
-          </div>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
-function TelegramMessageMock({
-  label,
-  status,
-  imageUrl,
-  html,
-  fallback,
-}: {
-  label: string
-  status: string
-  imageUrl: string | null
-  html: string
-  fallback: string
-}) {
-  return (
-    <div className="mx-auto w-full max-w-md overflow-hidden rounded-lg border border-white/10 bg-[#17212b] shadow-lg shadow-black/20">
-      <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-xs">
-        <span className="font-medium text-white">{label}</span>
-        <span className="text-white/55">{status}</span>
-      </div>
-      {imageUrl ? <img src={imageUrl} alt="" className="block h-auto w-full object-contain" /> : null}
-      <div className="min-h-20 whitespace-pre-wrap break-words px-3 py-3 text-[15px] leading-relaxed text-white [&_a]:text-[#6ab3f3] [&_a]:underline">
-        {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : fallback}
-      </div>
-    </div>
-  )
 }
 
 export function TelegramPostStreamPanel() {
