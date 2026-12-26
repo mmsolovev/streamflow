@@ -15,6 +15,28 @@ from backend.schemas.telegram_post_edit import PostEditSettingsPatch, RunActionI
 from services.authz_service import Role
 
 
+@pytest.mark.asyncio
+async def test_default_vod_lookup_uses_configured_twitch_client(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    http = object()
+
+    @asynccontextmanager
+    async def client():
+        yield http
+
+    lookup = AsyncMock(return_value={"id": "demo"})
+    monkeypatch.setattr(post_edit_router.twitch_http, "client", client)
+    monkeypatch.setattr(post_edit_router, "fetch_vod_for_stream", lookup)
+    monkeypatch.setattr(post_edit_router.settings, "TWITCH_PRIMARY_CHANNEL", "example")
+    monkeypatch.setattr(post_edit_router.settings, "CLIENT_ID", "")
+    assert await post_edit_router.vod_lookup() is None
+    monkeypatch.setattr(post_edit_router.settings, "CLIENT_ID", "test")
+    fetch = await post_edit_router.vod_lookup()
+    assert await fetch("42") == {"id": "demo"}
+    lookup.assert_awaited_once_with(session=http, channel_login="example", stream_id="42", client_id="test")
+
+
 class FakeSession:
     def __init__(self):
         self.committed = False
@@ -60,7 +82,7 @@ async def test_update_settings_rejects_invalid_template_without_commit(monkeypat
         await post_edit_router.update_settings(
             PostEditSettingsPatch(item="{{link}} {{title}}"),
             session,
-            SimpleNamespace(id=5),
+            SimpleNamespace(user_id=5),
         )
 
     assert exc_info.value.status_code == 422
@@ -89,7 +111,7 @@ async def test_update_settings_persists_valid_template_and_reschedules_delay(
     result = await post_edit_router.update_settings(
         PostEditSettingsPatch(delay_seconds=120, header="Updated"),
         session,
-        SimpleNamespace(id=9),
+        SimpleNamespace(user_id=9),
     )
 
     assert result.delay_seconds == 120
@@ -119,7 +141,7 @@ async def test_update_settings_does_not_reschedule_when_delay_is_omitted(monkeyp
     await post_edit_router.update_settings(
         PostEditSettingsPatch(header="Updated"),
         session,
-        SimpleNamespace(id=9),
+        SimpleNamespace(user_id=9),
     )
 
     reschedule.assert_not_awaited()

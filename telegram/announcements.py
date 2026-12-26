@@ -210,10 +210,12 @@ def original_of(announcement: TelegramAnnouncement) -> tuple[str | None, list[di
 async def get_by_id(
     session: AsyncSession,
     announcement_id: int,
+    *, lock: bool = False,
 ) -> TelegramAnnouncement | None:
-    result = await session.execute(
-        select(TelegramAnnouncement).where(TelegramAnnouncement.id == announcement_id)
-    )
+    query = select(TelegramAnnouncement).where(TelegramAnnouncement.id == announcement_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await session.execute(query)
     return result.scalar_one_or_none()
 
 

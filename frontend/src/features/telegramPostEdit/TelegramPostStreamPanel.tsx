@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
@@ -16,15 +16,20 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ErrorState } from '@/components/ui/ErrorState'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { ApiError } from '@/lib/apiError'
 import { cn } from '@/lib/cn'
 import { formatDateTime } from '@/lib/format'
 import {
   checkVod,
   getPostStream,
+  getPostStreamVersion,
   previewTemplate,
   publishNow,
   resetSettings,
   restoreOriginal,
+  reviewEdit,
+  type ReviewOutcome,
   selectTarget,
   undoEdit,
   updateSettings,
@@ -32,6 +37,7 @@ import {
 import type {
   AnnouncementBinding,
   PostEditSettings,
+  PostStreamState,
   PostEditPreview,
 } from './types'
 
@@ -45,7 +51,16 @@ interface Draft {
   link_label: string
 }
 
+const REVIEW_LABELS: Record<ReviewOutcome, string> = {
+  applied: 'Правка применена',
+  not_applied: 'Правка не применена',
+  manual: 'Оставить пост на ручном управлении',
+}
+
 const STATUS_LABELS: Record<string, string> = {
+  queued: 'В очереди',
+  needs_review: 'Нужна сверка',
+  reviewed: 'Ручное управление',
   observed: 'Наблюдается',
   skipped: 'Пропущен',
   pending_selection: 'Нужен пост',
@@ -61,6 +76,8 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 const STATUS_TONE: Record<string, string> = {
+  queued: 'text-sky-300 bg-sky-400/10',
+  needs_review: 'text-amber-300 bg-amber-400/10',
   observed: 'text-[var(--text-muted)] bg-white/5',
   skipped: 'text-[var(--text-muted)] bg-white/5',
   pending_selection: 'text-amber-300 bg-amber-400/10',
@@ -344,84 +361,69 @@ function TelegramMessageMock({
 export function TelegramPostStreamPanel() {
   const queryClient = useQueryClient()
   const [runId, setRunId] = useState<number | null>(null)
-  const [announcementOffset, setAnnouncementOffset] = useState(0)
+  const [decision, setDecision] = useState<Parameters<typeof reviewEdit>[0] | null>(null)
+  const [page, setPage] = useState({ search: '', offset: 0 })
   const [announcementSearch, setAnnouncementSearch] = useState('')
   const [draftState, setDraftState] = useState<{ key: string; draft: Draft } | null>(null)
   const [confirmAction, setConfirmAction] = useState<
     'reset' | 'publish' | 'undo' | 'restore' | null
   >(null)
 
+  const search = useDebouncedValue(announcementSearch.trim())
+  const offset = page.search === search ? page.offset : 0
+  const changePage = (offset: number) => setPage({ search, offset })
   const query = useQuery({
-    queryKey: [
-      'telegram-post-edit',
-      runId,
-      announcementOffset,
-      announcementSearch,
-    ],
-    queryFn: () =>
-      getPostStream(runId, {
-        announcements_offset: announcementOffset,
-        announcement_search: announcementSearch || undefined,
-      }),
+    queryKey: ['telegram-post-edit', runId, offset, search],
+    queryFn: async ({ queryKey, signal }) => {
+      const cached = queryClient.getQueryState<PostStreamState>(queryKey)
+      // Mutations explicitly invalidate the whole view, including lists and filters.
+      if (cached?.data?.version && !cached.isInvalidated &&
+          Date.now() - cached.dataUpdatedAt < 30_000) {
+        const version = await getPostStreamVersion(runId, signal)
+        if (version === cached.data.version) return cached.data
+      }
+      return getPostStream(runId, {
+        announcements_offset: offset,
+        announcement_search: search || undefined,
+      }, signal)
+    },
+    // Keep the search input mounted while loading another page for the same selection.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === runId ? previous : undefined,
+    gcTime: 30_000,
     refetchInterval: (current) => {
+      const error = current.state.error
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return false
       const status = current.state.data?.target?.status
-      return status === 'applying' || status === 'waiting' ? 5000 : false
+      return status === 'applying' || status === 'waiting' || status === 'queued' ? 5000 : false
     },
   })
 
   const settings = query.data?.settings
   const target = query.data?.target
   const settingsKey = settings ? JSON.stringify(settings) : ''
-  const draft =
-    settings && draftState?.key === settingsKey
-      ? draftState.draft
-      : settings
-        ? toDraft(settings)
-        : null
-  const setDraft = (next: Draft) => setDraftState({ key: settingsKey, draft: next })
+  const draft = draftState?.draft ?? (settings ? toDraft(settings) : null)
+  const conflict = draftState != null && draftState.key !== settingsKey
+  const setDraft = (next: Draft) => setDraftState({ key: draftState?.key ?? settingsKey, draft: next })
 
-  const previewMutation = useMutation({
-    mutationFn: previewTemplate,
+  // The full response already contains the saved template rendered for this job.
+  const previewInput = useMemo(() => {
+    if (!draftState || !target || !settings) return null
+    const { header, item, separator, footer, link_label } = draftState.draft
+    if (header === settings.header && item === settings.item && separator === settings.separator &&
+        footer === settings.footer && link_label === settings.link_label) return null
+    return { run_id: target.id, header, item, separator, footer, link_label }
+  }, [draftState, target, settings])
+  const delayedPreview = useDebouncedValue(previewInput, 350)
+  const preview = useQuery({
+    queryKey: ['telegram-template-preview', query.data?.version, delayedPreview],
+    enabled: previewInput !== null && delayedPreview === previewInput,
+    queryFn: ({ signal }) => previewTemplate(delayedPreview!, signal),
+    retry: false,
+    gcTime: 0,
   })
-  const requestPreview = previewMutation.mutate
-  const previewRunId = target?.id
-  const previewHeader = draft?.header
-  const previewItem = draft?.item
-  const previewSeparator = draft?.separator
-  const previewFooter = draft?.footer
-  const previewLinkLabel = draft?.link_label
-
-  useEffect(() => {
-    if (
-      previewRunId == null ||
-      previewHeader == null ||
-      previewItem == null ||
-      previewSeparator == null ||
-      previewFooter == null ||
-      previewLinkLabel == null
-    ) return
-    const timer = window.setTimeout(() => {
-      requestPreview({
-        run_id: previewRunId,
-        header: previewHeader,
-        item: previewItem,
-        separator: previewSeparator,
-        footer: previewFooter,
-        link_label: previewLinkLabel,
-      })
-    }, 350)
-    return () => window.clearTimeout(timer)
-  }, [
-    requestPreview,
-    previewRunId,
-    previewHeader,
-    previewItem,
-    previewSeparator,
-    previewFooter,
-    previewLinkLabel,
-  ])
-
-  const displayedPreview: PostEditPreview = previewMutation.data ?? query.data?.preview ?? {
+  const customPreview = previewInput && delayedPreview === previewInput ? preview.data : null
+  const displayedPreview: PostEditPreview = customPreview ?? query.data?.preview ?? {
     text: '',
     html: '',
     media_kind: null,
@@ -453,6 +455,7 @@ export function TelegramPostStreamPanel() {
       })
     },
     onSuccess: () => {
+      setDraftState(null)
       toast.success('Настройки сохранены.')
       void refresh()
     },
@@ -462,6 +465,7 @@ export function TelegramPostStreamPanel() {
   const resetMutation = useMutation({
     mutationFn: resetSettings,
     onSuccess: () => {
+      setDraftState(null)
       toast.success('Шаблон сброшен к значениям по умолчанию.')
       setConfirmAction(null)
       void refresh()
@@ -552,6 +556,16 @@ export function TelegramPostStreamPanel() {
     },
   })
 
+  const reviewMutation = useMutation({
+    mutationFn: reviewEdit,
+    onSuccess: (result) => toast.success(result.message),
+    onError: (error) => toast.error(errorMessage(error)),
+    onSettled: () => {
+      setDecision(null)
+      void refresh()
+    },
+  })
+
   if (query.isLoading) {
     return (
       <div className="grid gap-4 p-6 lg:grid-cols-[320px_1fr_1fr]">
@@ -561,7 +575,8 @@ export function TelegramPostStreamPanel() {
       </div>
     )
   }
-  if (query.isError) {
+  if (query.isError && (!query.data || (query.error instanceof ApiError &&
+      (query.error.status === 401 || query.error.status === 403)))) {
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
   }
 
@@ -572,7 +587,11 @@ export function TelegramPostStreamPanel() {
     ? data.announcements.find((post) => post.id === target.announcement_id)
     : null
 
+  const needsReview = target?.status === 'needs_review'
+  const operation = data.operations.find((op) => op.status === 'needs_review' && op.job_id === target?.id)
+  const blocked = needsReview || target?.status === 'applying' || target?.status === 'queued'
   const busy =
+    reviewMutation.isPending ||
     saveMutation.isPending ||
     resetMutation.isPending ||
     targetMutation.isPending ||
@@ -593,6 +612,13 @@ export function TelegramPostStreamPanel() {
           <h2 className="font-social text-sm uppercase tracking-wide">
             Настройки правки
           </h2>
+          {query.isError && <p role="alert">Не удалось обновить данные. {errorMessage(query.error)}</p>}
+          {conflict && (
+            <div role="alert" className="text-sm text-amber-300">
+              Настройки изменились. Ваш черновик сохранён в форме.
+              <Button variant="subtle" onClick={() => setDraftState(null)}>Загрузить новые настройки</Button>
+            </div>
+          )}
         </header>
 
         {draft ? (
@@ -637,10 +663,11 @@ export function TelegramPostStreamPanel() {
                 />
               </Field>
 
-              <TemplateComposer key={settingsKey} draft={draft} setDraft={setDraft} />
+              {previewInput && preview.isError && <p role="alert">{errorMessage(preview.error)}</p>}
+              <TemplateComposer key={draftState?.key ?? settingsKey} draft={draft} setDraft={setDraft} />
 
               <div className="rounded-md border border-white/10 bg-black/10 px-3 py-2 text-xs text-[var(--text-muted)]">
-                {previewMutation.isPending
+                {previewInput && (previewInput !== delayedPreview || preview.isFetching)
                   ? 'Предпросмотр обновляется…'
                   : `В предпросмотре: ${displayedPreview.character_count}/${displayedPreview.character_limit} символов`}
               </div>
@@ -650,7 +677,7 @@ export function TelegramPostStreamPanel() {
               <Button
                 variant="primary"
                 onClick={() => saveMutation.mutate()}
-                disabled={busy}
+                disabled={busy || conflict}
               >
                 <Save className="h-4 w-4" /> Сохранить
               </Button>
@@ -676,11 +703,9 @@ export function TelegramPostStreamPanel() {
             <div className="relative w-48 max-w-[45vw]">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
               <input
+                maxLength={100}
                 value={announcementSearch}
-                onChange={(event) => {
-                  setAnnouncementSearch(event.target.value)
-                  setAnnouncementOffset(0)
-                }}
+                onChange={(event) => setAnnouncementSearch(event.target.value)}
                 placeholder="Поиск постов"
                 className={cn(inputClass, 'pl-8')}
               />
@@ -689,16 +714,16 @@ export function TelegramPostStreamPanel() {
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={announcementOffset === 0}
-                onClick={() => setAnnouncementOffset((value) => Math.max(0, value - data.announcements_limit))}
+                disabled={query.isPlaceholderData || offset === 0}
+                onClick={() => changePage(Math.max(0, offset - data.announcements_limit))}
               >
                 ‹
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                disabled={announcementOffset + data.announcements_limit >= data.announcements_total}
-                onClick={() => setAnnouncementOffset((value) => value + data.announcements_limit)}
+                disabled={query.isPlaceholderData || offset + data.announcements_limit >= data.announcements_total}
+                onClick={() => changePage(offset + data.announcements_limit)}
               >
                 ›
               </Button>
@@ -793,7 +818,7 @@ export function TelegramPostStreamPanel() {
                       <Button
                         size="sm"
                         variant={selected ? 'subtle' : 'ghost'}
-                        disabled={!selectionRunId || selected || busy || target?.status === 'applying'}
+                        disabled={!selectionRunId || selected || busy || blocked || query.isPlaceholderData}
                         onClick={() => selectionRunId && targetMutation.mutate({ runId: selectionRunId, announcementId: post.id })}
                         title={selectionRunId ? 'Показать подробности анонса справа' : 'У анонса нет связанной задачи'}
                       >
@@ -818,18 +843,45 @@ export function TelegramPostStreamPanel() {
           <div>
             <h2 className="font-social text-sm uppercase tracking-wide">Результат</h2>
             <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Проверка не меняет Telegram. Публикация запускается отдельной кнопкой.
+              Проверка и сверка не меняют Telegram.
             </p>
           </div>
         </header>
 
         <div className="min-h-0 space-y-4 overflow-y-auto px-4 py-4">
+          {data.runs.filter((run) => run.status === 'needs_review' && run.id !== target?.id).map((run) => (
+            <Button key={run.id} variant="subtle" onClick={() => setRunId(run.id)}>
+              Сверить правку · {run.stream_title || run.stream_id}
+            </Button>
+          ))}
           {target ? (
             <>
+              <StatusBadge status={target.status} />
+              {blocked && target.activity_since && (
+                <span className="text-sm text-white/70"> В этом статусе с {formatDateTime(target.activity_since)}</span>
+              )}
+              {target.last_error && <p role="alert" className="text-sm text-amber-300">{target.last_error}</p>}
+              {needsReview && operation && (
+                <div className="space-y-3 rounded-md border border-amber-400/40 p-3 text-sm">
+                  <p>Операция №{operation.id}. Откройте пост в канале и проверьте текст и ссылки. Убедитесь, что прежний запрос завершён.</p>
+                  <div>До правки</div>
+                  <p className="whitespace-pre-wrap break-words text-white/70">{operation.before_text}</p>
+                  {operation.before_urls.map((url) => <p key={url} className="break-all">{url}</p>)}
+                  <div>Ожидаемый результат</div>
+                  <p className="whitespace-pre-wrap break-words text-white/70">{operation.after_text}</p>
+                  {operation.after_urls.map((url) => <p key={url} className="break-all">{url}</p>)}
+                  {(Object.keys(REVIEW_LABELS) as ReviewOutcome[]).map((outcome) => (
+                    <Button key={outcome} variant="subtle" disabled={busy}
+                      onClick={() => setDecision({ run_id: target.id, operation_id: operation.id, outcome })}>
+                      {REVIEW_LABELS[outcome]}
+                    </Button>
+                  ))}
+                </div>
+              )}
               {selectedPost ? (
                 <div className="space-y-3">
                   <TelegramMessageMock
-                    label="Сейчас в Telegram"
+                    label="Последний сохранённый снимок"
                     status={selectedPost.status === 'edited' ? 'отредактирован ботом' : 'оригинал анонса'}
                     imageUrl={selectedPost.image_url}
                     html={selectedPost.current_html || ''}
@@ -867,7 +919,7 @@ export function TelegramPostStreamPanel() {
           <Button
             variant="ghost"
             onClick={() => checkMutation.mutate()}
-            disabled={!target || checkMutation.isPending}
+            disabled={!target || blocked || checkMutation.isPending}
             title="Проверить VOD и обновить только данные в БД"
           >
             <CheckCircle2 className="h-4 w-4" /> Проверить VOD
@@ -895,13 +947,24 @@ export function TelegramPostStreamPanel() {
             <RotateCcw className="h-4 w-4" /> Вернуть оригинал
           </Button>
         </div>
-        {!canPublish && target ? (
+        {!canPublish && target && !blocked ? (
           <div className="border-t border-white/10 px-4 py-2 text-xs text-[var(--text-muted)]">
             Публикация станет доступна после выбора поста и успешной проверки хотя бы одного VOD.
           </div>
         ) : null}
       </section>
 
+      <ConfirmDialog
+        open={decision !== null}
+        title={decision ? REVIEW_LABELS[decision.outcome] : ''}
+        message={decision?.outcome === 'manual'
+          ? 'Бот перестанет править этот пост. Содержимое канала не изменится.'
+          : 'Подтвердите результат после проверки поста в канале. Решение сохранится в журнале без повторной отправки.'}
+        confirmLabel="Сохранить сверку"
+        busy={reviewMutation.isPending}
+        onCancel={() => setDecision(null)}
+        onConfirm={() => decision && reviewMutation.mutate(decision)}
+      />
       <ConfirmDialog
         open={confirmAction === 'reset'}
         title="Сбросить шаблон?"

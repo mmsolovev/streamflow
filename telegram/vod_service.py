@@ -192,7 +192,7 @@ async def _fetch_user_id(
     except TwitchTokenExpiredError:
         logger.warning("Twitch token expired while fetching user_id, refreshing")
 
-    refreshed = await try_refresh_token()
+    refreshed = await try_refresh_token(access_token)
     if not refreshed:
         raise VodLookupError("не удалось обновить Twitch access token")
 
@@ -224,7 +224,7 @@ async def _fetch_vods(
     except TwitchTokenExpiredError:
         logger.warning("Twitch token expired while fetching vods, refreshing")
 
-    refreshed = await try_refresh_token()
+    refreshed = await try_refresh_token(access_token)
     if not refreshed:
         raise VodLookupError("не удалось обновить Twitch access token")
 

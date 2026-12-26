@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -82,6 +82,7 @@ class PostEditRunView(BaseModel):
     vod_url: Optional[str]
     last_error: Optional[str]
     selected_by_admin: bool
+    activity_since: Optional[datetime] = None
     check_at: Optional[datetime]
     applied_at: Optional[datetime]
     undone_at: Optional[datetime]
@@ -106,12 +107,18 @@ class OperationView(BaseModel):
     status: str
     before_text: Optional[str] = None
     after_text: Optional[str] = None
+    before_urls: list[str] = Field(default_factory=list)
+    after_urls: list[str] = Field(default_factory=list)
     error: Optional[str] = None
     created_at: Optional[datetime] = None
     applied_at: Optional[datetime] = None
 
 
-class PostStreamView(BaseModel):
+class PostStreamVersion(BaseModel):
+    version: str
+
+
+class PostStreamView(PostStreamVersion):
     settings: PostEditSettingsView
     target: Optional[PostEditRunView]
     runs: list[PostEditRunView]
@@ -129,6 +136,11 @@ class PostStreamView(BaseModel):
 
 class RunActionIn(BaseModel):
     run_id: int
+
+
+class ReviewIn(RunActionIn):
+    operation_id: int
+    outcome: Literal["applied", "not_applied", "manual"]
 
 
 class SetTargetIn(BaseModel):

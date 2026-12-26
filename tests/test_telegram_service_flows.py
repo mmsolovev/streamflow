@@ -31,7 +31,7 @@ class FakeSession:
         self.statements = []
         self.added = []
         self.commits = 0
-        self.get_result = None
+        self.get_result = 7  # default job ID returned by the ownership check
 
     async def __aenter__(self):
         return self
@@ -42,6 +42,13 @@ class FakeSession:
     async def execute(self, statement):
         self.statements.append(statement)
         return next(self.results, FakeResult())
+
+    async def scalar(self, statement):
+        self.statements.append(statement)
+        return self.get_result
+
+    async def refresh(self, row, **kwargs):
+        pass
 
     async def commit(self):
         self.commits += 1
@@ -56,6 +63,9 @@ class FakeSession:
 def _job(**overrides):
     values = {
         "id": 7,
+        "claim_id": "token",
+        "requested_by_user_id": None,
+        "check_at": None,
         "stream_id": "broadcast",
         "stream_db_id": None,
         "stream_started_at": datetime(2026, 12, 1, 20),
@@ -168,7 +178,8 @@ async def test_process_job_skips_missing_or_finished_rows(monkeypatch):
     service = _service()
     db = FakeSession()
     monkeypatch.setattr(service_module, "AsyncSessionLocal", lambda: db)
-    monkeypatch.setattr(service_module.vod_jobs, "get_by_id", AsyncMock(return_value=None))
+    reserve = AsyncMock(return_value=None)
+    monkeypatch.setattr(service_module.edit_queue, "reserve", reserve)
     run = AsyncMock()
     service._process_job_in_session = run
 
@@ -176,12 +187,8 @@ async def test_process_job_skips_missing_or_finished_rows(monkeypatch):
     assert not db.commits
     run.assert_not_awaited()
 
-    monkeypatch.setattr(
-        service_module.vod_jobs,
-        "get_by_id",
-        AsyncMock(return_value=_job(status="resolved")),
-    )
     await service._process_job(2)
+    assert reserve.await_count == 2
     run.assert_not_awaited()
 
 
@@ -346,7 +353,7 @@ async def test_apply_edit_marks_invalid_or_empty_template_as_job_error(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_apply_edit_success_records_echo_before_api_edit(monkeypatch):
+async def test_apply_edit_journals_before_sending(monkeypatch):
     service = _service()
     session = FakeSession([FakeResult()])
     announcement = SimpleNamespace(
@@ -377,49 +384,37 @@ async def test_apply_edit_success_records_echo_before_api_edit(monkeypatch):
         Mock(return_value=("original", [])),
     )
     monkeypatch.setattr(service_module.announcements, "dump_entities", Mock(return_value='[{"type":"text_link"}]'))
-    mark = AsyncMock()
-    monkeypatch.setattr(service_module.announcements, "mark_edited", mark)
-    finish = AsyncMock()
-    service._finish_operation = finish
+    job = _job()
+    session.get_result = job.id
 
-    await service._apply_edit(session, job=_job(), vod_urls=["url"])
+    async def inspect_request(**kwargs):
+        assert session.commits == 1
+        assert job.status == "applying"
+        assert session.added[0].status == "queued"
+        assert session.added[0].after_text == kwargs["text"] == "VOD link"
 
-    assert len(session.added) == 1
-    assert session.added[0].before_text == "original"
-    assert session.added[0].after_text == "VOD link"
-    assert session.commits == 2
-    mark.assert_awaited_once_with(session, announcement_id=5, text="VOD link")
+    service.bot.edit_message_text.side_effect = inspect_request
+    await service._apply_edit(session, job=job, vod_urls=["url"])
     service.bot.edit_message_text.assert_awaited_once()
-    finish.assert_awaited_once()
+    assert session.added[0].before_text == "original"
+    assert session.added[0].status == "applied"
+    assert job.status == "edited"
+    assert job.applied_text == announcement.edited_text == "VOD link"
 
 
 @pytest.mark.asyncio
-async def test_finish_operation_persists_success_and_failure_states(monkeypatch):
-    operation = SimpleNamespace()
-    session = FakeSession([FakeResult()])
-    session.get_result = operation
-    monkeypatch.setattr(service_module, "AsyncSessionLocal", lambda: session)
+async def test_rejected_reverse_preserves_original_state(monkeypatch):
     service = _service()
-
-    await service._finish_operation(
-        3,
-        7,
-        success=True,
-        applied_text="done",
-        applied_entities="[]",
+    job = _job(status="edited")
+    session = FakeSession()
+    session.get_result = job.id
+    post = SimpleNamespace(id=5, chat_id=-100, message_id=1, media_kind=None, status="edited",
+                           manually_edited=False, text_snapshot="new", text_entities_snapshot=None)
+    service.bot.edit_message_text.side_effect = service_module.TelegramBadRequest(
+        method=Mock(), message="denied"
     )
-
-    assert operation.status == "applied"
-    assert operation.applied_at is not None
-    params = session.statements[-1].compile().params
-    assert params["status"] == "edited"
-    assert params["applied_text"] == "done"
-    assert session.commits == 1
-
-    failed_session = FakeSession([FakeResult()])
-    failed_session.get_result = None
-    monkeypatch.setattr(service_module, "AsyncSessionLocal", lambda: failed_session)
-    await service._finish_operation(4, 8, success=False, error="Telegram error")
-    failed_params = failed_session.statements[-1].compile().params
-    assert failed_params["status"] == "edit_failed"
-    assert failed_params["last_error"] == "Telegram error"
+    await service._send_edit(session, job, post, "undo", "old", [])
+    assert session.added[0].status == "failed"
+    assert "denied" in job.last_error
+    assert job.status == "edited"
+    assert post.text_snapshot == "new"

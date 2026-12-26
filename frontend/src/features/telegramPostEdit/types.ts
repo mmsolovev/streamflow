@@ -22,6 +22,7 @@ export interface PostEditRun {
   status: string
   vod_url: string | null
   last_error: string | null
+  activity_since?: string | null
   selected_by_admin: boolean
   check_at: string | null
   applied_at: string | null
@@ -87,12 +88,15 @@ export interface PostEditOperation {
   status: string
   before_text: string | null
   after_text: string | null
+  before_urls: string[]
+  after_urls: string[]
   error: string | null
   created_at: string | null
   applied_at: string | null
 }
 
 export interface PostStreamState {
+  version: string
   settings: PostEditSettings
   target: PostEditRun | null
   runs: PostEditRun[]

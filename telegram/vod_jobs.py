@@ -17,6 +17,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import StreamRecording, TelegramAnnouncementVod
+from telegram import edit_queue
 
 
 # Интервал между попытками при инфраструктурной ошибке. Растёт, чтобы не
@@ -75,10 +76,12 @@ async def create_job(
     existing_result = await session.execute(
         select(TelegramAnnouncementVod).where(
             TelegramAnnouncementVod.stream_id == str(stream_id)
-        )
+        ).with_for_update()
     )
     existing = existing_result.scalars().first()
     if existing is not None:
+        if edit_queue.busy(existing) or getattr(existing, "selected_by_admin", False):
+            return None
         # Дозаполняем то, чего не было при первом создании: строку streams
         # мог создать runtime уже после постановки задачи, а анонс — найтись
         # позже. Уже выбранный админом пост не перезаписываем.
@@ -137,6 +140,9 @@ async def defer_recent_jobs(
         select(TelegramAnnouncementVod)
         .where(
             TelegramAnnouncementVod.status == "waiting",
+            TelegramAnnouncementVod.claim_id.is_(None),
+            TelegramAnnouncementVod.selected_by_admin.is_not(True),
+            ~edit_queue.pending(),
             TelegramAnnouncementVod.check_at.is_not(None),
             TelegramAnnouncementVod.stream_id != str(stream_id),
             TelegramAnnouncementVod.stream_ended_at >= lower,
@@ -164,6 +170,9 @@ async def schedule_deferred_jobs(
         .where(
             TelegramAnnouncementVod.announcement_id == announcement_id,
             TelegramAnnouncementVod.status == "waiting",
+            TelegramAnnouncementVod.claim_id.is_(None),
+            TelegramAnnouncementVod.selected_by_admin.is_not(True),
+            ~edit_queue.pending(),
             TelegramAnnouncementVod.check_at.is_(None),
         )
         .with_for_update(skip_locked=True)
@@ -183,17 +192,13 @@ async def claim_due(
     now: datetime | None = None,
     limit: int = 10,
 ) -> list[TelegramAnnouncementVod]:
-    """Забирает задачи, готовые к проверке.
-
-    `FOR UPDATE SKIP LOCKED`: если два процесса поднимут поллер на одном
-    посте (например, старая ревизия ещё жива), задачу обработает только один.
-    Без этого возможны двойные правки одного поста.
-    """
+    """Кандидаты на этот проход. Перед работой reserve повторно проверяет и закрепляет задачу."""
     moment = now or _now()
 
     result = await session.execute(
         select(TelegramAnnouncementVod)
         .where(
+            *edit_queue.eligible(manual=False),
             TelegramAnnouncementVod.status.in_(("waiting", "pending_selection")),
             TelegramAnnouncementVod.check_at.is_not(None),
             TelegramAnnouncementVod.check_at <= moment,
@@ -278,40 +283,31 @@ async def resolved_urls(session: AsyncSession, announcement_id: int) -> list[str
     return urls
 
 
-async def request_publish(session: AsyncSession, job_id: int) -> None:
-    await session.execute(
-        update(TelegramAnnouncementVod)
-        .where(TelegramAnnouncementVod.id == job_id)
-        .values(
-            publish_now_requested_at=_now(),
-            last_error=None,
-            updated_at=_now(),
-        )
-    )
+async def _request(session, job_id, kind, user_id):
+    job = await session.scalar(select(TelegramAnnouncementVod).where(
+        TelegramAnnouncementVod.id == job_id,
+    ).with_for_update().execution_options(populate_existing=True))
+    if not job or edit_queue.busy(job):
+        return False
+    if not await edit_queue.post_available(session, job.announcement_id, job.id):
+        return False
+    job.updated_at = _now()
+    setattr(job, edit_queue.REQUESTS[kind], job.updated_at)
+    job.requested_by_user_id = user_id
+    job.last_error = None
+    return True
 
 
-async def request_undo(session: AsyncSession, job_id: int) -> None:
-    await session.execute(
-        update(TelegramAnnouncementVod)
-        .where(TelegramAnnouncementVod.id == job_id)
-        .values(
-            undo_requested_at=_now(),
-            last_error=None,
-            updated_at=_now(),
-        )
-    )
+async def request_publish(session: AsyncSession, job_id: int, user_id=None) -> bool:
+    return await _request(session, job_id, "publish", user_id)
 
 
-async def request_restore(session: AsyncSession, job_id: int) -> None:
-    await session.execute(
-        update(TelegramAnnouncementVod)
-        .where(TelegramAnnouncementVod.id == job_id)
-        .values(
-            restore_requested_at=_now(),
-            last_error=None,
-            updated_at=_now(),
-        )
-    )
+async def request_undo(session: AsyncSession, job_id: int, user_id=None) -> bool:
+    return await _request(session, job_id, "undo", user_id)
+
+
+async def request_restore(session: AsyncSession, job_id: int, user_id=None) -> bool:
+    return await _request(session, job_id, "restore", user_id)
 
 
 async def get_by_stream_id(
@@ -321,7 +317,7 @@ async def get_by_stream_id(
     result = await session.execute(
         select(TelegramAnnouncementVod).where(
             TelegramAnnouncementVod.stream_id == str(stream_id)
-        )
+        ).with_for_update().execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
