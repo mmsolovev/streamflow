@@ -59,6 +59,7 @@ async def list_releases(
     limit: int,
     offset: int,
     query: ListQuery | None = None,
+    game_id: int | None = None,
 ) -> tuple[list[dict], int, int, dict[str, int]]:
     """Релизы: поиск, фильтры, сортировка и пагинация выполняются в БД.
 
@@ -109,8 +110,10 @@ async def list_releases(
         .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
         .where(
             Game.id.in_(subq),
-            (GameMetadataIGDB.release_date >= recent_cutoff)
-            | (GameMetadataIGDB.release_date.is_(None)),
+            Game.id == game_id if game_id is not None else (
+                (GameMetadataIGDB.release_date >= recent_cutoff)
+                | GameMetadataIGDB.release_date.is_(None)
+            ),
         )
     )
     sq = base.subquery()

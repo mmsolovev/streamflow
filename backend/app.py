@@ -23,6 +23,7 @@ from backend.routers import (
     admin,
     auth,
     bot_commands,
+    calendar,
     chat_logs,
     games,
     health,
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
     app.include_router(games.router, prefix=prefix)
     app.include_router(hltb.router, prefix=prefix)
     app.include_router(streams.router, prefix=prefix)
+    app.include_router(calendar.router, prefix=prefix)
     app.include_router(media.router, prefix=prefix)
     app.include_router(movies.router, prefix=prefix)
     app.include_router(social_links.router, prefix=prefix)

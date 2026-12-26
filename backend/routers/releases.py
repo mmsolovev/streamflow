@@ -36,6 +36,7 @@ async def releases_filter_options(session: SessionDep) -> dict:
 async def list_releases(
     session: SessionDep,
     streamer_id: StreamerIdDep,
+    game_id: int | None = Query(None, ge=1),
     search: str | None = Query(None, max_length=64),
     sort: str | None = Query(None, max_length=32),
     direction: str | None = Query(None, pattern="^(asc|desc)$"),
@@ -53,6 +54,7 @@ async def list_releases(
     items, total, total_all, aggregates = await repo.list_releases(
         session,
         streamer_id=streamer_id,
+        game_id=game_id,
         limit=limit,
         offset=offset,
         query=query,

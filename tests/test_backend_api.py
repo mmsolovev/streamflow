@@ -678,3 +678,18 @@ def test_callback_rejects_bad_state(client):
         response = client.get(f"{PREFIX}/auth/callback?code=x&state=wrong")
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_oauth_state"
+
+
+def test_calendar_holidays_use_command_dates(client, monkeypatch):
+    from services import holiday_service
+
+    holidays = [{"name": "Первый", "desc": "Описание"}, {"name": "Второй", "desc": ""}]
+    monkeypatch.setattr(holiday_service, "_ensure_cache", AsyncMock(return_value={
+        "29-02": holidays, "01-03": holidays
+    }))
+    path = f"{PREFIX}/calendar/holidays"
+    assert client.get(path, params={"start": "2024-02-28", "end": "2024-03-01"}).json() == {
+        "2024-02-29": holidays
+    }
+    assert client.get(path, params={"start": "2025-02-28", "end": "2025-03-01"}).json() == {}
+    assert client.get(path, params={"start": "2025-01-01", "end": "2026-01-01"}).status_code == 422
