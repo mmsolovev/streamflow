@@ -22,6 +22,7 @@ from services.authz_service import (
     apply_owner_bootstrap,
     can,
     load_restrictions,
+    project_write_blocked,
 )
 from services.streamer_service import resolve_primary_streamer_id
 
@@ -60,6 +61,17 @@ def _csrf_failed() -> HTTPException:
         status_code=status.HTTP_403_FORBIDDEN,
         detail={"code": "csrf_failed", "message": "Некорректный CSRF-токен."},
     )
+
+
+def action_failed() -> HTTPException:
+    return _forbidden("Не удалось выполнить действие.", "error")
+
+
+_POST_WITHOUT_PROJECT_WRITES = frozenset({
+    "/auth/logout",
+    "/hltb/lookup",
+    "/admin/telegram/post-stream/preview",
+})
 
 
 async def _resolve_user(session: AsyncSession, request: Request) -> User:
@@ -101,6 +113,11 @@ async def _resolve_user(session: AsyncSession, request: Request) -> User:
             or not secrets.compare_digest(hash_secret(csrf_header), web_session.csrf_hash)
         ):
             raise _csrf_failed()
+        if project_write_blocked(user.twitch_user_id):
+            route = getattr(request.scope.get("route"), "path", "")
+            prefix = settings.backend_api_prefix.rstrip("/")
+            if request.method != "POST" or route.removeprefix(prefix) not in _POST_WITHOUT_PROJECT_WRITES:
+                raise action_failed()
 
     if apply_owner_bootstrap(user):
         await session.flush()

@@ -4,6 +4,7 @@ import { NavLink, useSearchParams } from 'react-router-dom'
 import { SectionHeader } from '@/components/layout/SectionHeader'
 import { AdminPanel } from '@/components/layout/AdminPanel'
 import { SwitchLine } from '@/components/ui/SwitchLine'
+import { ManagementPanel } from '@/features/adminManagement/ManagementPanel'
 import { goToStreamerLogin } from '@/features/auth/api'
 import { useAuth } from '@/features/auth/context'
 import { useStreamerStatus } from '@/features/auth/useStreamerStatus'
@@ -22,7 +23,7 @@ const TITLES: Record<AdminSection, string> = {
 }
 
 const NOTES: Record<AdminSection, string> = {
-  management: 'Раздел управления ботом.',
+  management: 'Пользователи, роли и права доступа.',
   connections: 'Информация о подключенных сервисах.',
   telegram: 'Управление Telegram-ботом по ходу стрима',
   links: 'Ссылки и иконки в меню канала.',
@@ -178,7 +179,7 @@ export function AdminPage({ section }: { section: AdminSection }) {
     >
       <div className="flex flex-1">
         <AdminPanel />
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* На узких экранах разделы админки — горизонтальной лентой. */}
           <nav className="flex gap-1 overflow-x-auto border-b border-white/10 px-3 py-2 md:hidden">
             {ADMIN_TABS.map((tab) => (
@@ -214,9 +215,7 @@ export function AdminPage({ section }: { section: AdminSection }) {
           ) : section === 'links' ? (
             <SocialLinksPanel />
           ) : (
-            <div className="flex flex-1 items-center justify-center p-8 text-sm text-[var(--text-muted)]">
-              Раздел в разработке.
-            </div>
+            <ManagementPanel />
           )}
         </div>
       </div>

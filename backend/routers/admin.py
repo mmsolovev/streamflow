@@ -8,8 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, func, or_, select
 
 from utils.time_utils import utc_now_naive
-from backend.deps import SessionDep, require_capability
+from backend.deps import SessionDep, action_failed, require_capability
 from backend.schemas.admin import (
+    AdminRoleView,
     AdminUserPage,
     AdminUserView,
     AuditPage,
@@ -23,9 +24,12 @@ from services.authz_service import (
     Actor,
     Capability,
     Role,
+    ROLE_CAPABILITIES,
+    assignable_roles,
     coerce_role,
     display_role,
     invalidate_actor_cache,
+    project_write_blocked,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -65,6 +69,7 @@ def _user_view(
     user: User,
     profile: UserProfile | None,
     restrictions: list[UserRestriction],
+    actor: Actor,
 ) -> AdminUserView:
     now = utc_now_naive()
     active = [
@@ -77,7 +82,8 @@ def _user_view(
         id=user.id,
         login=profile.login if profile else None,
         display_name=(profile.display_name or profile.login) if profile else None,
-        role=role.value,
+        role=role,
+        assignable_roles=[option for option in assignable_roles(actor, role) if option is not role],
         display_role=display_role(role),
         is_twitch_banned=any(row.kind == "twitch_ban" for row in active),
         is_service_banned=any(row.kind == "service_ban" for row in active),
@@ -116,13 +122,22 @@ async def _revoke_sessions(session: SessionDep, user_id: int) -> None:
     await session.execute(delete(WebSession).where(WebSession.user_id == user_id))
 
 
+@router.get("/roles", response_model=list[AdminRoleView])
+async def list_roles(_actor: ManageEditorsDep) -> list[AdminRoleView]:
+    return [
+        AdminRoleView(role=role, capabilities=[cap for cap in Capability if cap in ROLE_CAPABILITIES[role]])
+        for role in Role
+    ]
+
+
 @router.get("/users", response_model=AdminUserPage)
 async def list_users(
     session: SessionDep,
-    _actor: ManageEditorsDep,
+    actor: ManageEditorsDep,
     q: str | None = Query(None, max_length=64),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    role: Role | None = None,
 ) -> AdminUserPage:
     stmt = (
         select(User, UserProfile)
@@ -132,11 +147,14 @@ async def list_users(
         )
     )
     count_stmt = select(func.count(User.id))
+    if role is not None:
+        stmt = stmt.where(User.role == role.value)
+        count_stmt = count_stmt.where(User.role == role.value)
     if q:
-        term = f"%{q.strip().casefold()}%"
+        term = q.strip().casefold()
         condition = or_(
-            func.lower(UserProfile.login).like(term),
-            func.lower(UserProfile.display_name).like(term),
+            func.lower(UserProfile.login).contains(term, autoescape=True),
+            func.lower(UserProfile.display_name).contains(term, autoescape=True),
             User.twitch_user_id == q.strip(),
         )
         stmt = stmt.where(condition)
@@ -166,7 +184,7 @@ async def list_users(
 
     return AdminUserPage(
         items=[
-            _user_view(user, profile, restriction_map.get(user.id, []))
+            _user_view(user, profile, restriction_map.get(user.id, []), actor)
             for user, profile in rows
         ],
         total=total,
@@ -183,7 +201,7 @@ async def change_role(
     session: SessionDep,
     actor: ManageEditorsDep,
 ) -> AdminUserView:
-    target = await session.get(User, user_id)
+    target = await session.get(User, user_id, with_for_update=True, populate_existing=True)
     if target is None:
         raise _error(status.HTTP_404_NOT_FOUND, "not_found", "Пользователь не найден.")
 
@@ -191,17 +209,16 @@ async def change_role(
     new_role = coerce_role(body.role)
     if old_role is Role.OWNER:
         raise _error(status.HTTP_403_FORBIDDEN, "owner_protected", "Роль владельца изменить нельзя.")
-    if actor.role is not Role.OWNER:
-        if new_role not in {Role.EDITOR, Role.USER} or old_role in {
-            Role.ADMIN,
-            Role.STREAMER,
-            Role.OWNER,
-        }:
-            raise _error(
-                status.HTTP_403_FORBIDDEN,
-                "forbidden",
-                "Стример и админ могут менять только роли редакторов.",
-            )
+    if new_role not in assignable_roles(actor, old_role):
+        raise _error(
+            status.HTTP_403_FORBIDDEN,
+            "forbidden",
+            "Стример и админ могут менять только роли редакторов.",
+        )
+    if body.expected_role is not None and body.expected_role is not old_role:
+        raise _error(status.HTTP_409_CONFLICT, "role_changed", "Роль уже изменена. Проверьте новую роль.")
+    if new_role not in (old_role, Role.USER) and project_write_blocked(target.twitch_user_id):
+        raise action_failed()
     if new_role is old_role:
         profile = (
             await session.execute(
@@ -216,7 +233,7 @@ async def change_role(
                 select(UserRestriction).where(UserRestriction.user_id == target.id)
             )
         ).scalars().all()
-        return _user_view(target, profile, list(restrictions))
+        return _user_view(target, profile, list(restrictions), actor)
 
     target.role = new_role.value
     await _revoke_sessions(session, target.id)
@@ -246,7 +263,7 @@ async def change_role(
             select(UserRestriction).where(UserRestriction.user_id == target.id)
         )
     ).scalars().all()
-    return _user_view(target, profile, list(restrictions))
+    return _user_view(target, profile, list(restrictions), actor)
 
 
 @router.post("/users/{user_id}/restrictions", response_model=RestrictionView, status_code=201)

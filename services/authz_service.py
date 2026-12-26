@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from utils.time_utils import utc_now_naive
+from config import settings
 from config.settings import OWNER_TWITCH_LOGIN, OWNER_TWITCH_USER_ID
 from database.db import AsyncSessionLocal
 from database.models import User, UserProfile, UserRestriction
@@ -36,6 +37,7 @@ class Capability(str, Enum):
     EDIT_TABLES = "edit_tables"
     ADMIN_COMMANDS = "admin_commands"
     MANAGE_EDITORS = "manage_editors"
+    HOST_LOTTO = "host_lotto"
     MANAGE_STAFF = "manage_staff"
     MANAGE_SERVICE_BAN = "manage_service_ban"
 
@@ -146,6 +148,20 @@ def can_any(role: Role | str, capabilities: set[Capability], restrictions: Restr
     return any(can(role, capability, restrictions) for capability in capabilities)
 
 
+def assignable_roles(actor: Actor, target_role: Role) -> tuple[Role, ...]:
+    if target_role is Role.OWNER or not actor.can(Capability.MANAGE_EDITORS):
+        return ()
+    if actor.can(Capability.MANAGE_STAFF):
+        return (Role.STREAMER, Role.ADMIN, Role.EDITOR, Role.USER)
+    if target_role in (Role.EDITOR, Role.USER):
+        return (Role.EDITOR, Role.USER)
+    return ()
+
+
+def project_write_blocked(twitch_user_id: str | int | None) -> bool:
+    return twitch_user_id is not None and str(twitch_user_id) in settings.PROJECT_READ_ONLY_TWITCH_IDS
+
+
 def is_owner_identity(twitch_user_id: str | None, login: str | None) -> bool:
     owner_twitch_id = (OWNER_TWITCH_USER_ID or "").strip()
     owner_login = (OWNER_TWITCH_LOGIN or "").strip().casefold()
@@ -211,6 +227,8 @@ async def get_actor(session: AsyncSession, user: User) -> Actor:
 
 def apply_owner_bootstrap(user: User, login: str | None = None) -> bool:
     """Восстанавливает роль владельца по неизменяемому Twitch ID/логину."""
+    if project_write_blocked(user.twitch_user_id):
+        return False
     profile_login = login
     if profile_login is None:
         profile = _loaded_current_profile(user)

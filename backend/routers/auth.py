@@ -27,6 +27,7 @@ from backend.deps import (
     CurrentActorDep,
     CurrentUserDep,
     SessionDep,
+    action_failed,
     current_user_login,
 )
 from backend.schemas.auth import StreamerAuthStatus, StreamerAuthorizationView, UserView
@@ -53,6 +54,7 @@ from services.authz_service import (
     apply_owner_bootstrap,
     coerce_role,
     display_role,
+    project_write_blocked,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -281,6 +283,8 @@ async def callback(
     try:
         token_data = await exchange_code(code)
         twitch_user = await fetch_twitch_user(token_data["access_token"])
+        if flow == "streamer" and project_write_blocked(twitch_user.get("id")):
+            raise action_failed()
         user, login_name, display_name = await _upsert_twitch_user(session, twitch_user)
 
         if flow == "streamer":

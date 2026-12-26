@@ -9,7 +9,9 @@ from sqlalchemy import func, select
 
 from backend.app import create_app
 from backend.config import get_backend_settings
+from backend.routers import auth as auth_router
 from backend.security.sessions import create_session
+from config import settings
 from database.models import (
     Game, ModerationAudit, Stream, User, UserProfile, UserRestriction, WebSession,
     game_recommendations, streamer_games,
@@ -288,6 +290,114 @@ async def test_manage_roles(api, pg_sessions, actor, old, new, banned, status):
         sessions = await db.scalars(select(WebSession.id).where(WebSession.user_id == target_id))
         assert set(sessions) == (set() if changed else {target.web_session.id, second.web_session.id})
     check(await client.get("auth/me", headers=headers(target)), 401 if changed else 200)
+
+
+async def test_management_lists_permissions_and_filters_users_by_role(api, pg_sessions):
+    client, _, _ = api
+    _, admin = await account(pg_sessions, "admin")
+    target_id, editor = await account(pg_sessions, "editor", login="target")
+    owner_id, owner = await account(pg_sessions, "owner", login="second_editor")
+    auth = headers(admin)
+
+    check(await client.get("admin/roles"), 401)
+    check(await client.get("admin/roles", headers=headers(editor)), 403, "forbidden")
+    catalog = await client.get("admin/roles", headers=auth)
+    check(catalog, 200)
+    assert {entry["role"]: set(entry["capabilities"]) for entry in catalog.json()} == {
+        role.value: {cap.value for cap in grants}
+        for role, grants in authz_service.ROLE_CAPABILITIES.items()
+    }
+
+    listing = await client.get("admin/users", params={"q": "TAR", "role": "editor"}, headers=auth)
+    check(listing, 200)
+    assert listing.json()["total"] == 1
+    [record] = listing.json()["items"]
+    assert (record["id"], record["assignable_roles"]) == (target_id, ["user"])
+    listing = await client.get("admin/users", params={"q": "TAR", "role": "user"}, headers=auth)
+    check(listing, 200)
+    assert listing.json()["total"] == 0
+
+    listing = await client.get("admin/users", headers=headers(owner))
+    check(listing, 200)
+    options = {row["id"]: row["assignable_roles"] for row in listing.json()["items"]}
+    assert options[owner_id] == []
+    assert options[target_id] == ["streamer", "admin", "user"]
+
+
+async def test_concurrent_role_change_rejects_stale_edit(api, pg_sessions):
+    client, _, _ = api
+    _, owner = await account(pg_sessions, "owner")
+    target_id, _ = await account(pg_sessions, "user", login="target")
+    url = f"admin/users/{target_id}/role"
+    results = await asyncio.gather(*(
+        client.patch(url, headers=headers(owner), json={"role": role, "expected_role": "user"})
+        for role in ("editor", "admin")
+    ))
+    successful, conflict = sorted(results, key=lambda result: result.status_code)
+    check(successful, 200)
+    check(conflict, 409, "role_changed")
+    async with pg_sessions() as db:
+        assert (await db.get(User, target_id)).role == successful.json()["role"]
+        assert await db.scalar(select(func.count(ModerationAudit.id))) == 1
+
+
+async def test_project_write_policy_keeps_reads_and_rejects_changes(api, pg_sessions, monkeypatch):
+    client, game_id, _ = api
+    user_id, issued = await account(pg_sessions, "editor", login="target")
+    _, owner = await account(pg_sessions, "owner")
+    auth = headers(issued)
+    before = await client.get("auth/me", headers=auth)
+    check(before, 200)
+    monkeypatch.setattr(settings, "PROJECT_READ_ONLY_TWITCH_IDS", frozenset({"9003"}))
+    monkeypatch.setattr(
+        "backend.routers.hltb.lookup_hltb_by_url",
+        AsyncMock(return_value={"hltb_id": "42", "hltb_name": "Celeste"}),
+    )
+    recommendation = AsyncMock()
+    monkeypatch.setattr(rec, "recommend_game", recommendation)
+
+    assert (await client.get("auth/me", headers=auth)).json() == before.json()
+    check(await client.get("games", headers=auth), 200)
+    check(await client.post("hltb/lookup", headers=auth, json={"url": "42"}), 200)
+    check(await client.post("recommendations", headers=auth, json={"query": "Celeste"}), 403, "error")
+    check(await client.patch(f"games/{game_id}/streamer-state", headers=auth,
+                             json={"liked": True, "completed": False}), 403, "error")
+    check(await client.patch(f"admin/users/{user_id}/role", headers=headers(owner),
+                             json={"role": "admin"}), 403, "error")
+    recommendation.assert_not_awaited()
+    async with pg_sessions() as db:
+        assert await db.scalar(select(streamer_games.c.game_id)) is None
+        assert (await db.get(User, user_id)).role == "editor"
+        assert await db.scalar(select(ModerationAudit.id)) is None
+    check(await client.post("auth/logout", headers=auth), 204)
+    check(await client.get("auth/me", headers=auth), 401)
+    check(await client.patch(f"admin/users/{user_id}/role", headers=headers(owner),
+                             json={"role": "user"}), 200)
+
+
+async def test_project_write_policy_keeps_normal_oauth_login(api, monkeypatch):
+    client, _, _ = api
+    monkeypatch.setattr(settings, "PROJECT_READ_ONLY_TWITCH_IDS", frozenset({"9001"}))
+    monkeypatch.setattr(get_backend_settings(), "backend_frontend_url", None)
+    monkeypatch.setattr(auth_router, "exchange_code", AsyncMock(return_value={"access_token": "test"}))
+    monkeypatch.setattr(auth_router, "fetch_twitch_user", AsyncMock(return_value={
+        "id": "9001", "login": "channel", "display_name": "Channel",
+    }))
+    store_login = AsyncMock()
+    store_streamer = AsyncMock()
+    monkeypatch.setattr(auth_router, "_store_login_authorization", store_login)
+    monkeypatch.setattr(auth_router, "_store_streamer_authorization", store_streamer)
+
+    for flow, expected in (("login", 200), ("streamer", 403)):
+        state = f"{flow}.test"
+        cookie = f"{get_backend_settings().backend_oauth_state_cookie_name}={state}"
+        response = await client.get("auth/callback", params={"code": "test", "state": state},
+                                    headers={"Cookie": cookie})
+        check(response, expected, "error" if expected == 403 else None)
+        if expected == 200:
+            assert get_backend_settings().backend_cookie_name in response.cookies
+    store_login.assert_awaited_once()
+    store_streamer.assert_not_awaited()
 
 
 @pytest.mark.parametrize("actor,target_role", [

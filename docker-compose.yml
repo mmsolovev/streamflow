@@ -37,6 +37,7 @@ services:
     environment:
       BOT_TOKEN_FILE: /var/lib/streamflow/bot.enc
       BOT_READY_FILE: /tmp/bot-ready
+      PROJECT_READ_ONLY_TWITCH_IDS: ${PROJECT_READ_ONLY_TWITCH_IDS:-}
     tmpfs:
       - /tmp
     healthcheck:
@@ -66,6 +67,7 @@ services:
     environment:
       BOT_TOKEN_FILE: /var/lib/streamflow/bot.enc
       BOT_TOKEN_READ_ONLY: "1"
+      PROJECT_READ_ONLY_TWITCH_IDS: ${PROJECT_READ_ONLY_TWITCH_IDS:-}
     volumes:
       - bot_tokens:/var/lib/streamflow:ro
       - ./storage:/app/storage

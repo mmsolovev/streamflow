@@ -50,7 +50,7 @@ class FakeSession:
         self.committed = False
         self.flushed = False
 
-    async def get(self, model, pk):
+    async def get(self, model, pk, **kwargs):
         if model is User:
             return self.target
         return self.get_rows.get((model, pk))

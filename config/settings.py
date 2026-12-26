@@ -217,6 +217,7 @@ COOLDOWN = 60
 # чтобы восстановить доступ, если роль случайно потеряна.
 OWNER_TWITCH_USER_ID = os.getenv("OWNER_TWITCH_USER_ID", "137727939").strip()
 OWNER_TWITCH_LOGIN = os.getenv("OWNER_TWITCH_LOGIN", "mishgan_sol").strip()
+PROJECT_READ_ONLY_TWITCH_IDS = frozenset(_parse_csv(os.getenv("PROJECT_READ_ONLY_TWITCH_IDS")))
 
 TWITCH_BAN_CHECK_TTL_SECONDS = int(os.getenv("TWITCH_BAN_CHECK_TTL_SECONDS", "600"))
 TWITCH_BAN_SYNC_INTERVAL_SECONDS = int(os.getenv("TWITCH_BAN_SYNC_INTERVAL_SECONDS", "900"))
