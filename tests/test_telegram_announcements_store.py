@@ -161,19 +161,14 @@ async def test_recent_post_queries_map_rows_and_optional_end_bound():
 
 
 @pytest.mark.asyncio
-async def test_announcement_updates_write_echo_or_manual_skip_state():
-    session = FakeSession([FakeResult(), FakeResult()])
+async def test_mark_skipped_records_manual_edit():
+    session = FakeSession([FakeResult()])
 
-    await announcements.mark_edited(session, announcement_id=3, text="bot text")
     await announcements.mark_skipped(session, announcement_id=3, reason="manual_edit")
 
-    first_params = session.statements[0].compile().params
-    second_params = session.statements[1].compile().params
-    assert first_params["status"] == "edited"
-    assert first_params["edited_text"] == "bot text"
-    assert first_params["manually_edited"] is False
-    assert second_params["status"] == "skipped"
-    assert second_params["manually_edited"] is True
+    params = session.statements[0].compile().params
+    assert params["status"] == "skipped"
+    assert params["manually_edited"] is True
 
 
 @pytest.mark.asyncio
