@@ -5,6 +5,34 @@ import psycopg2
 from .migrations import upgrade
 
 
+def test_0045_preserves_deadlines_and_quarantines_pending(pg_url):
+    with closing(psycopg2.connect(pg_url.replace("+asyncpg", ""))) as admin:
+        admin.autocommit = True
+        with admin.cursor() as cursor:
+            cursor.execute("CREATE DATABASE before_vip")
+    url = pg_url.rsplit("/", 1)[0] + "/before_vip"
+    upgrade(url, "0044")
+    with closing(psycopg2.connect(url.replace("+asyncpg", ""))) as conn:
+        with conn, conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO lotto_rounds (status, draws, opened_at)
+                VALUES ('finished', '[]', now()) RETURNING id
+            """)
+            rid, = cursor.fetchone()
+            cursor.execute("""
+                INSERT INTO lotto_tickets (round_id, twitch_id, name, numbers, won, vip_status, vip_until)
+                VALUES (%s, '1', 'A', '[]', true, 'active', '2027-01-02'),
+                       (%s, '2', 'B', '[]', true, 'pending', '2027-01-03')
+            """, (rid, rid))
+        upgrade(url, "0045")
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT vip_status, vip_until::date::text, vip_next_at = vip_until
+                FROM lotto_tickets ORDER BY id
+            """)
+            assert cursor.fetchall() == [("active", "2027-01-02", True), ("review", "2027-01-03", None)]
+
+
 def test_0040_preserves_unknown_origins(pg_url):
     with closing(psycopg2.connect(pg_url.replace("+asyncpg", ""))) as admin:
         admin.autocommit = True

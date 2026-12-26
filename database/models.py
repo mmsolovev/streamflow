@@ -1559,3 +1559,44 @@ class TelegramPostEditOperation(Base):
     __table_args__ = (
         Index("ix_telegram_post_edit_operations_job_id", "job_id", "id"),
     )
+
+
+class LottoRound(Base):
+    __tablename__ = "lotto_rounds"
+
+    id = Column(Integer, primary_key=True)
+    status = Column(Text, nullable=False)
+    draws = Column(JSONB, nullable=False, default=list)
+    opened_at = Column(DateTime, nullable=False)
+    finished_at = Column(DateTime)
+    __table_args__ = (
+        Index("uq_lotto_active", text("(1)"), unique=True,
+              postgresql_where=text("status IN ('open', 'playing')")),
+    )
+
+
+class LottoTicket(Base):
+    __tablename__ = "lotto_tickets"
+
+    id = Column(Integer, primary_key=True)
+    round_id = Column(Integer, ForeignKey("lotto_rounds.id"), nullable=False)
+    twitch_id = Column(Text, nullable=False)
+    name = Column(Text, nullable=False)
+    numbers = Column(JSONB, nullable=False)
+    won = Column(Boolean, nullable=False, default=False)
+    vip_requested_at = Column(DateTime)
+    vip_revision = Column(Integer, nullable=False, server_default="0")
+    vip_failures = Column(Integer, nullable=False, server_default="0")
+    vip_next_at = Column(DateTime)
+    vip_until = Column(DateTime)
+    vip_status = Column(Text)
+    broadcaster_id = Column(Text)
+    __table_args__ = (
+        UniqueConstraint("round_id", "twitch_id", name="uq_lotto_player"),
+        Index("ix_lotto_winners", "round_id", "id", postgresql_include=["vip_revision"],
+              postgresql_where=text("won IS TRUE")),
+        Index("ix_lotto_due", "vip_next_at", "id", postgresql_where=text("vip_next_at IS NOT NULL")),
+        Index("uq_lotto_vip_account", "twitch_id", unique=True, postgresql_where=text(
+            "vip_status IN ('checking', 'pending', 'active', 'removing', 'review')"
+        )),
+    )

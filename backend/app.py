@@ -18,6 +18,7 @@ os.environ.setdefault("BOT_LOG_FILE", "backend.log")
 
 from backend.config import get_backend_settings
 from services import twitch_http
+from services.lotto_vip import prize_loop
 from pipeline.ingest.igdb_api import igdb_pool
 from backend.routers import (
     admin,
@@ -30,6 +31,7 @@ from backend.routers import (
     hltb,
     meta,
     events,
+    lotto,
     media,
     movies,
     recommendations,
@@ -82,6 +84,7 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def workers(app: FastAPI):
+        lotto_task = asyncio.create_task(prize_loop())
         cleanup_task = asyncio.create_task(cleanup_expired_sessions_loop())
         ban_sync_task = asyncio.create_task(sync_twitch_bans_loop())
         try:
@@ -92,9 +95,10 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to import placeholder social media icons")
             yield
         finally:
+            lotto_task.cancel()
             cleanup_task.cancel()
             ban_sync_task.cancel()
-            await asyncio.gather(cleanup_task, ban_sync_task, return_exceptions=True)
+            await asyncio.gather(lotto_task, cleanup_task, ban_sync_task, return_exceptions=True)
 
     app = FastAPI(
         title="streamflow API",
@@ -123,6 +127,7 @@ def create_app() -> FastAPI:
     app.include_router(games.router, prefix=prefix)
     app.include_router(hltb.router, prefix=prefix)
     app.include_router(streams.router, prefix=prefix)
+    app.include_router(lotto.router, prefix=prefix)
     app.include_router(calendar.router, prefix=prefix)
     app.include_router(events.router, prefix=prefix)
     app.include_router(media.router, prefix=prefix)
