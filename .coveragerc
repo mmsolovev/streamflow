@@ -8,19 +8,18 @@ omit =
     alembic/*
     frontend/*
     .venv/*
-    # Разовые миграционные/сервисные скрипты — по плану не тестируются
-    database/migrate_to_pg.py
-    database/sync_*.py
-    database/seed_*.py
-    database/backfill_*.py
-    database/remap_*.py
+    .pytest_cache/*
+    # Разовые операции обслуживания данных. Синхронизация и ETL входят в замер.
+    database/seed_calendar_days.py
+    database/backfill_game_tags.py
+    database/remap_primary_user_ids.py
     database/merge_duplicate_games.py
     database/enrich_users.py
-    # CLI-обёртки (тонкий glue поверх покрытых функций)
-    pipeline/orchestrator/*
-    utils/db_manage.py
+    # Интерактивная авторизация и точка запуска TwitchIO
     utils/authorize_twitch_token.py
-    bot.py
+    ./bot.py
 
 [report]
+include_namespace_packages = True
+omit = .pytest_cache/*
 precision = 1
