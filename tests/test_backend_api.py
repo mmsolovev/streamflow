@@ -39,6 +39,9 @@ class FakeResult:
 
 
 class FakeSession:
+    def in_transaction(self):
+        return False
+
     def __init__(self, game=None, user=None, row=None):
         self._game = game
         self._user = user
@@ -564,6 +567,17 @@ def test_regular_user_cannot_change_flags(client):
         json={"liked": True, "completed": False},
     )
     assert response.status_code == 403
+
+
+def test_recommendation_search_query(client):
+    search = AsyncMock(return_value=[SimpleNamespace(
+        source_game_id="991", title="Celeste", release_date=None, platforms_text=None, genres_text=None,
+    )])
+    with patch("backend.routers.recommendations.search_recommendation_candidates", search):
+        response = client.get(f"{PREFIX}/recommendations/search", params={"query": "Celeste"})
+    assert response.status_code == 200
+    assert response.json()["candidates"][0]["igdb_id"] == "991"
+    search.assert_awaited_once_with("Celeste")
 
 
 def test_add_recommendation(client):

@@ -39,7 +39,7 @@ async def search_users(
         .distinct()
     )
     count = (
-        await session.execute(select(func.count()).select_from(subq))
+        await session.execute(select(func.count()).select_from(subq.subquery()))
     ).scalar_one_or_none() or 0
 
     rows_q = (
