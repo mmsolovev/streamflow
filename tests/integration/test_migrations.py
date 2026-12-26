@@ -5,6 +5,28 @@ import psycopg2
 from .migrations import upgrade
 
 
+def test_0040_preserves_unknown_origins(pg_url):
+    with closing(psycopg2.connect(pg_url.replace("+asyncpg", ""))) as admin:
+        admin.autocommit = True
+        with admin.cursor() as cursor:
+            cursor.execute("CREATE DATABASE before_tags")
+    url = pg_url.rsplit("/", 1)[0] + "/before_tags"
+    upgrade(url, "0039")
+    with closing(psycopg2.connect(url.replace("+asyncpg", ""))) as conn:
+        with conn, conn.cursor() as cursor:
+            cursor.execute("INSERT INTO streams (external_id) VALUES ('historical') RETURNING id")
+            sid, = cursor.fetchone()
+            cursor.execute("INSERT INTO tags (name, tag_type) VALUES ('Historical', 'stream') RETURNING id")
+            tid, = cursor.fetchone()
+            cursor.execute("INSERT INTO stream_tags (stream_id, tag_id) VALUES (%s, %s)", (sid, tid))
+        upgrade(url, "0040")
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT stream_id, tag_id FROM stream_tags")
+            assert cursor.fetchall() == [(sid, tid)]
+            cursor.execute("SELECT stream_id, tag_id, decision FROM stream_tag_overrides")
+            assert cursor.fetchall() == [(sid, tid, "legacy")]
+
+
 def test_0007_only_merges_verified_duplicates(pg_url):
     # Separate database so this test never rewinds the shared schema.
     with closing(psycopg2.connect(pg_url.replace("+asyncpg", ""))) as admin:

@@ -1053,6 +1053,17 @@ game_tags = Table(
 )
 
 
+stream_tag_overrides = Table(
+    "stream_tag_overrides",
+    Base.metadata,
+    Column("stream_id", Integer, ForeignKey("streams.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+    Column("decision", String(10), nullable=False),
+    CheckConstraint("decision IN ('legacy', 'include', 'exclude')", name="ck_stream_tag_decision"),
+    Index("ix_stream_tag_overrides_tag_id", "tag_id"),
+)
+
+
 stream_tags = Table(
     "stream_tags",
     Base.metadata,
@@ -1273,6 +1284,17 @@ class StreamRuntimeBucket(Base):
     )
 
 
+class CatalogImportLease(Base):
+    """Singleton reservation for CLI imports while external data is being fetched."""
+
+    __tablename__ = "catalog_import_lease"
+
+    id = Column(SmallInteger, primary_key=True, autoincrement=False)
+    token = Column(UUID(as_uuid=True), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_catalog_import_singleton"),)
+
+
 class StreamStatsJob(Base):
     """Очередь отложенной агрегации game_stats после конца стрима."""
 
@@ -1443,6 +1465,9 @@ class TelegramAnnouncementVod(Base):
     publish_now_requested_at = Column(DateTime)
     undo_requested_at = Column(DateTime)
     restore_requested_at = Column(DateTime)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    claim_id = Column(UUID(as_uuid=True))
+    claimed_at = Column(DateTime)
     applied_at = Column(DateTime)
     applied_text = Column(Text)
     applied_entities = Column(Text)
@@ -1456,6 +1481,9 @@ class TelegramAnnouncementVod(Base):
         ),
         UniqueConstraint("stream_id", name="uq_telegram_announcement_vods_stream_id"),
         Index("ix_telegram_announcement_vods_status_check_at", "status", "check_at"),
+        Index("ix_telegram_vods_latest", stream_ended_at.desc().nulls_last(), id.desc()),
+        Index("uq_telegram_claimed_post", "announcement_id", unique=True,
+              postgresql_where=text("claim_id IS NOT NULL")),
         Index("ix_telegram_announcement_vods_stream_id", "stream_id"),
         Index("ix_telegram_announcement_vods_stream_db_id", "stream_db_id"),
         Index("ix_telegram_announcement_vods_recording_id", "recording_id"),
