@@ -236,15 +236,19 @@ async def test_get_hltb_info_uses_cached_metadata(monkeypatch):
         hltb_completionist=None,
         hltb_coop=None,
         hltb_multiplayer=None,
+        synced_at=None,
     )
-    row = SimpleNamespace(name="Cached Name", hltb_metadata=meta)
+    row = SimpleNamespace(id=15, name="Cached Name", hltb_metadata=meta, hltb_last_refresh_attempt_at=None)
     monkeypatch.setattr(hltb, "_find_game", AsyncMock(return_value=row))
+    schedule = Mock()
+    monkeypatch.setattr(hltb, "schedule_hltb_refresh", schedule)
     store = AsyncMock()
     monkeypatch.setattr(hltb, "_store_and_return", store)
 
     message = await hltb.get_hltb_info(" Cached Name ")
 
     assert message.startswith("Прохождение Cached Name")
+    schedule.assert_called_once_with(15)
     store.assert_not_awaited()
 
 

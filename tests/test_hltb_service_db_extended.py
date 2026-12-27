@@ -78,6 +78,7 @@ def _meta(**overrides):
         hltb_coop=7,
         hltb_multiplayer=None,
         hltb_review_score=85,
+        synced_at=hltb_service.utc_now_naive(),
     )
     values.update(overrides)
     return SimpleNamespace(**values)
@@ -274,6 +275,7 @@ async def test_get_hltb_info_current_category_metadata_and_error(monkeypatch):
     row = SimpleNamespace(
         name="Unravel Two",
         hltb_metadata=_meta(),
+        hltb_last_refresh_attempt_at=None,
     )
     monkeypatch.setattr(hltb_service, "_find_game", AsyncMock(return_value=row))
     result = await hltb_service.get_hltb_info("Unravel Two")

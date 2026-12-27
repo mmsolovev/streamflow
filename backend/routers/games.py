@@ -49,6 +49,7 @@ from services.media_asset_service import (
     public_asset_url,
     set_game_media,
 )
+from services.hltb_service import hltb_refresh_due, schedule_hltb_refresh
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -478,6 +479,10 @@ async def get_game(
     )
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Игра не найдена.")
+    if item.get("has_hltb_metadata") and hltb_refresh_due(
+        item["hltb_synced_at"], item["hltb_last_refresh_attempt_at"],
+    ):
+        schedule_hltb_refresh(game_id)
     return GameDetail(
         id=item["id"],
         name=item["name"],
