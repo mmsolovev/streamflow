@@ -61,10 +61,15 @@ def run(directory: Path, config_only: bool):
     # Render production dependencies too, without ever starting the bot.
     full = json.loads(compose("--profile", "disabled", "config", "--format", "json", capture=True))
     bot = full["services"]["bot"]
+    data_sync = full["services"]["data-sync"]
     if (bot["depends_on"]["migrate"]["condition"] != "service_completed_successfully"
             or bot["image"] != full["services"]["migrate"]["image"]
             or not any(v["source"] == "bot_tokens" for v in bot["volumes"])):
         raise RuntimeError("Missing bot migration dependency or persistent credentials")
+    if (data_sync["depends_on"]["migrate"]["condition"] != "service_completed_successfully"
+            or data_sync["image"] != full["services"]["migrate"]["image"]
+            or data_sync["command"] != ["python", "-m", "pipeline.orchestrator.data_sync"]):
+        raise RuntimeError("Data refresh must use the migrated application image")
     config = json.loads(compose("config", "--format", "json", capture=True))
     services = config["services"]
     volume = config["volumes"]["postgres_data"]

@@ -37,6 +37,7 @@ services:
     environment:
       BOT_TOKEN_FILE: /var/lib/streamflow/bot.enc
       BOT_READY_FILE: /tmp/bot-ready
+      DATA_SYNC_SHEETS_ENABLED: ${DATA_SYNC_SHEETS_ENABLED:-true}
       PROJECT_READ_ONLY_TWITCH_IDS: ${PROJECT_READ_ONLY_TWITCH_IDS:-}
     tmpfs:
       - /tmp
@@ -84,6 +85,25 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+  data-sync:
+    image: ${COMPOSE_PROJECT_NAME}-app:${APP_REVISION:-local}
+    pull_policy: never
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BOT_LOG_FILE: data_sync.log
+      DATA_SYNC_SHEETS_ENABLED: ${DATA_SYNC_SHEETS_ENABLED:-true}
+    volumes:
+      - ./config:/app/config:ro
+      - ./storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "pipeline.orchestrator.data_sync"]
 
   frontend:
     build:

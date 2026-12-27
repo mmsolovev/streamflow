@@ -48,8 +48,8 @@ def release(tmp_path, reject="", checkout=SHA):
 def test_deploy_probes_proxy_before_bot(tmp_path):
     result, calls = release(tmp_path)
     assert result.returncode == 0, result.stderr
-    steps = ["stop frontend bot backend", "pg_dump", "pg_restore", "--exit-code-from migrate",
-             "150 backend", "60 frontend", "/health", "/games", "150 bot", "compose ps"]
+    steps = ["stop frontend bot backend data-sync", "pg_dump", "pg_restore", "--exit-code-from migrate",
+             "150 backend", "60 frontend", "/health", "/games", "150 bot", "30 data-sync", "compose ps"]
     positions = [calls.index(step) for step in steps]
     assert positions == sorted(positions)
     assert SHA in next((tmp_path / "backups").iterdir()).name

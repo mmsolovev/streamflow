@@ -15,7 +15,7 @@ echo "Deploying $DEPLOY_SHA (previous checkout: ${PREVIOUS_SHA:-unknown})"
 docker compose config --quiet
 docker compose pull db
 docker compose build --pull migrate frontend
-docker compose stop frontend bot backend
+docker compose stop frontend bot backend data-sync
 docker compose up --wait --wait-timeout 120 db
 
 # Keep the archive outside the checkout. Do not resume writers after failure.
@@ -39,4 +39,5 @@ probe() {
 probe /api/v1/health | grep -E '"database"[[:space:]]*:[[:space:]]*"ok"' > /dev/null
 probe /games | grep -F 'id="root"' > /dev/null
 docker compose up --no-deps --no-build --wait --wait-timeout 150 bot
+docker compose up --no-deps --no-build --wait --wait-timeout 30 data-sync
 docker compose ps
