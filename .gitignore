@@ -219,6 +219,7 @@ __marimo__/
 # Local project secrets and generated data
 /config/credentials.json
 /storage/cache/*.json
+/storage/cache/*.json.tmp
 /storage/config/*.json
 /storage/censorship/*.json
 /storage/streams.db
@@ -246,14 +247,10 @@ __marimo__/
 /storage/db_project.txt
 /.env.env.bak
 
-# Alembic (содержит локальные настройки подключения к БД)
-alembic.ini
 /storage/logs/bot.log.1
 
 /storage/logs/2026-09-03.txt
 /.junie/
 /docs/plans/
-!/docs/plans/
-!/docs/plans/DEPLOYMENT_READINESS.md
 /storage/logs/
 /storage/duels/

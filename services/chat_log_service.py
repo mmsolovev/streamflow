@@ -73,6 +73,7 @@ class ChatEvent:
     twitch_message_id: str | None = None
     # Канал сообщения/команды; для сообщений всегда основной.
     channel_login: str | None = None
+    channel_display_name: str | None = None
     is_command: bool = False
     reply_parent_message_id: str | None = None
     command_name: str | None = None
@@ -112,12 +113,13 @@ def build_message_event(payload, *, is_command: bool) -> ChatEvent | None:
     return ChatEvent(
         kind="message",
         login=login,
-        display_name=getattr(chatter, "display_name", None) or login,
+        display_name=getattr(chatter, "display_name", None),
         twitch_user_id=str(chatter.id) if getattr(chatter, "id", None) else None,
         created_at=_to_naive_utc(getattr(payload, "timestamp", None)),
         message=getattr(payload, "text", None),
         twitch_message_id=getattr(payload, "id", None),
         channel_login=getattr(channel, "name", None),
+        channel_display_name=getattr(channel, "display_name", None),
         is_command=is_command,
         reply_parent_message_id=_reply_parent_id(payload),
     )
@@ -144,13 +146,14 @@ def build_command_event(context) -> ChatEvent | None:
     return ChatEvent(
         kind="command",
         login=login,
-        display_name=getattr(author, "display_name", None) or login,
+        display_name=getattr(author, "display_name", None),
         twitch_user_id=str(author.id) if getattr(author, "id", None) else None,
         created_at=_to_naive_utc(
             getattr(message, "timestamp", None) if message is not None else None
         ),
         twitch_message_id=getattr(message, "id", None) if message is not None else None,
         channel_login=getattr(channel, "name", None),
+        channel_display_name=getattr(channel, "display_name", None),
         command_name=command_name,
         invoked_name=invoked_with,
     )
@@ -305,18 +308,23 @@ async def flush_events(events: list[ChatEvent]) -> None:
         # Стримеры всех каналов, где были успешные команды. Ключ словаря —
         # casefold-логин: Twitch отдаёт его в нижнем регистре, а в настройках
         # канал может быть записан иначе.
-        streamer_logins: dict[str, str] = {}
+        streamer_profiles: dict[str, tuple[str, str | None]] = {}
         primary_login = (settings.TWITCH_PRIMARY_CHANNEL or "").strip()
         if primary_login:
-            streamer_logins[_login_key(primary_login)] = primary_login
-        for event in command_events:
+            streamer_profiles[_login_key(primary_login)] = (primary_login, None)
+        for event in events:
             login = (event.channel_login or primary_login or "").strip()
-            if login:
-                streamer_logins.setdefault(_login_key(login), login)
+            if not login:
+                continue
+            key = _login_key(login)
+            if event.channel_display_name and event.channel_login:
+                streamer_profiles[key] = (login, event.channel_display_name)
+            else:
+                streamer_profiles.setdefault(key, (login, None))
 
         streamers = await get_or_create_users_bulk(
             session,
-            [(None, login, login) for login in streamer_logins.values()],
+            [(None, login, display_name) for login, display_name in streamer_profiles.values()],
         )
         streamers_by_login = {
             _login_key(key): user for key, user in streamers.items()

@@ -44,8 +44,7 @@ import { buildTagFilterEntries, streamTagGroups } from '@/lib/tags'
 
 const PAGE_SIZE = 24
 
-// 20% ширины участников отдано названию: 1.2fr → 0.96fr, 2.5fr → 2.74fr.
-const GRID = `120px minmax(200px, 2.74fr) minmax(350px, 2.2fr) 148px 80px 80px minmax(128px, 0.96fr) ${TAGS_COLUMN_WIDTH}`
+const GRID = `120px minmax(192px, 2.66fr) minmax(342px, 2.12fr) 148px 80px 80px minmax(144px, 1.12fr) ${TAGS_COLUMN_WIDTH}`
 
 const tagKey = (value: string) => `tag:${value}`
 const participantKey = (login: string) => `participant:${login.trim().toLowerCase()}`
@@ -59,23 +58,35 @@ interface ParticipantActions {
 
 type StreamTableItem = StreamView & { live?: CurrentStreamView }
 
-function LiveMentionParticipants({ logins }: { logins: string[] }) {
+function LiveMentionParticipants({
+  logins,
+  displayNames,
+}: {
+  logins: CurrentStreamView['mentioned_logins']
+  displayNames: CurrentStreamView['mentioned_display_names']
+}) {
   if (logins.length === 0) return null
-  const orderedLogins = [...logins].sort(
-    (left, right) => left.length - right.length || left.localeCompare(right, 'ru'),
-  )
+  const participants = logins
+    .map((login) => {
+      const normalizedLogin = login.toLowerCase()
+      return { login: normalizedLogin, name: displayNames?.[normalizedLogin] || login }
+    })
+    .sort(
+      (left, right) =>
+        left.name.length - right.name.length || left.name.localeCompare(right.name, 'ru'),
+    )
   return (
-    <span className="flex flex-wrap items-center gap-1">
-      {orderedLogins.map((login) => (
+    <span className="flex w-full min-w-0 flex-wrap items-center gap-1">
+      {participants.map(({ login, name }) => (
         <a
-          key={login.toLowerCase()}
-          href={`https://www.twitch.tv/${login.toLowerCase()}`}
+          key={login}
+          href={`https://www.twitch.tv/${login}`}
           target="_blank"
           rel="noreferrer"
-          title={`Открыть Twitch: ${login}`}
-          className="max-w-32 truncate rounded-full bg-white/10 px-1.5 py-0.5 text-xs text-[var(--text)] transition-colors hover:bg-white/20"
+          title={`Открыть Twitch: ${name}`}
+          className="max-w-[min(100%,8rem)] shrink-0 truncate rounded-full bg-white/10 px-1.5 py-0.5 text-xs text-[var(--text)] transition-colors hover:bg-white/20"
         >
-          @{login}
+          {name}
         </a>
       ))}
     </span>
@@ -203,7 +214,10 @@ function makeColumns(
       defaultDir: 'desc',
       render: (stream) =>
         stream.live ? (
-          <LiveMentionParticipants logins={stream.live.mentioned_logins} />
+          <LiveMentionParticipants
+            logins={stream.live.mentioned_logins}
+            displayNames={stream.live.mentioned_display_names}
+          />
         ) : (
           <ParticipantsCell
             participants={stream.participants}
@@ -242,13 +256,12 @@ export function StreamsView() {
 
   const { search, setSearch, filters: activeFilters, toggleFilter, clearFilters } = useUrlListState()
   const debouncedSearch = useDebouncedValue(search)
-  const [date, setDateState] = useState(() => searchParams.get('date') ?? '')
+  const date = searchParams.get('date') ?? ''
   const streamIdParam = Number(searchParams.get('stream_id'))
   const streamId =
     Number.isInteger(streamIdParam) && streamIdParam > 0 ? streamIdParam : undefined
 
   const setDate = useCallback((value: string) => {
-    setDateState(value)
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous)
       if (value) next.set('date', value)
@@ -257,9 +270,6 @@ export function StreamsView() {
       return next
     }, { replace: true })
   }, [setSearchParams])
-  useEffect(() => {
-    setDateState(searchParams.get('date') ?? '')
-  }, [searchParams])
   const [editMode, setEditMode] = useState(false)
   const [tagsTarget, setTagsTarget] = useState<{ id: number; name: string } | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<{
@@ -426,11 +436,10 @@ export function StreamsView() {
     <div className="flex flex-1 flex-col">
       <SectionHeader
         title="Стримы"
+        titleAction={streamId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/streams">Все стримы</Link>}
         subtitle={
           query.isSuccess
-            ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}${
-                showLiveRow ? ' + текущий эфир' : ''
-              }`
+            ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}`
             : 'Раздел статистики'
         }
         stats={

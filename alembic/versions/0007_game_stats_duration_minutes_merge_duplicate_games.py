@@ -91,14 +91,14 @@ def _merge_one_cell_table(conn, table: str, keeper: int, dup: int, cols: list[st
 
 
 def _merge_game_pair(conn, keeper: int, dup: int, canonical_name: str) -> None:
-    keeper_exists = conn.execute(
-        sa.text("SELECT 1 FROM games WHERE id = :k"), {"k": keeper}
-    ).scalar()
-    dup_exists = conn.execute(
-        sa.text("SELECT 1 FROM games WHERE id = :d"), {"d": dup}
-    ).scalar()
-    if not keeper_exists or not dup_exists:
-        raise RuntimeError(f"Merge pair missing: keeper={keeper} dup={dup}")
+    # These IDs belong to one historical import. Other databases may have
+    # neither row, only one, or unrelated games under the same IDs.
+    names = conn.execute(
+        sa.text("SELECT name FROM games WHERE id IN (:k, :d) FOR UPDATE"),
+        {"k": keeper, "d": dup},
+    ).scalars().all()
+    if len(names) != 2 or any(name.casefold() != canonical_name.casefold() for name in names):
+        return
 
     # 1. game_stats / game_metadata: keep the most filled row (tie -> keeper)
     _merge_one_cell_table(conn, "game_stats", keeper, dup, _GAME_STATS_COLS)

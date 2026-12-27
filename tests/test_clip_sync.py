@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from database import sync_clips
+from pipeline.ingest import twitch_clips as sync_clips
+from pipeline.load.load_clips import _parse_dt
 from services import clip_archive_sync_service
 
 
@@ -43,7 +44,7 @@ def test_clip_api_errors_are_not_interpreted_as_empty_archive(monkeypatch):
     monkeypatch.setattr(sync_clips.asyncio, "sleep", no_sleep)
     with pytest.raises(sync_clips.TwitchClipAPIError, match="HTTP 503"):
         asyncio.run(
-            sync_clips._api_get(
+            sync_clips.api_get(
                 FakeHTTP(FakeResponse(503, {"error": "unavailable"})),
                 "https://api.twitch.tv/helix/clips",
                 {},
@@ -57,7 +58,7 @@ def test_successful_empty_clip_response_is_a_valid_page(monkeypatch):
     monkeypatch.setattr(sync_clips, "RATE_DELAY", 0)
 
     result = asyncio.run(
-        sync_clips._api_get(
+        sync_clips.api_get(
             FakeHTTP(FakeResponse(200, {"data": [], "pagination": {}})),
             "https://api.twitch.tv/helix/clips",
             {},
@@ -69,7 +70,7 @@ def test_successful_empty_clip_response_is_a_valid_page(monkeypatch):
 
 
 def test_clip_timestamps_are_normalized_to_naive_utc():
-    assert sync_clips._parse_dt("2026-11-26T12:00:00+03:00") == datetime(
+    assert _parse_dt("2026-11-26T12:00:00+03:00") == datetime(
         2026, 11, 26, 9, 0
     )
 

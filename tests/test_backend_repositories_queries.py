@@ -202,7 +202,7 @@ async def test_hltb_list_maps_rows_and_builds_search_sort_pagination_sql():
 
 
 @pytest.mark.asyncio
-async def test_games_list_applies_filters_and_maps_flags_and_tags(monkeypatch):
+async def test_games_list_applies_filters_and_maps_flags_and_tags():
     row = SimpleNamespace(
         id=4,
         name="Hades",
@@ -216,17 +216,10 @@ async def test_games_list_applies_filters_and_maps_flags_and_tags(monkeypatch):
         steam_url="https://store.steampowered.com/app/1",
         cover_url="cover",
     )
-    session = FakeSession(
-        [
-            FakeResult(scalar=8),
-            FakeResult(scalar=1),
-            FakeResult(rows=[row]),
-            FakeResult(scalar=2),
-            FakeResult(scalar=1),
-        ]
-    )
-    monkeypatch.setattr(games, "_flags_map", AsyncMock(return_value={4: (True, False)}))
-    monkeypatch.setattr(games, "_tags_map", AsyncMock(return_value={4: "PC | Action"}))
+    row.total, row.total_all = 1, 8
+    row.liked_count, row.completed_count = 2, 1
+    row.liked, row.completed, row.tags = True, False, "PC | Action"
+    session = FakeSession([FakeResult(rows=[row])])
 
     items, total, total_all, aggregates = await games.list_games(
         session,
@@ -245,12 +238,13 @@ async def test_games_list_applies_filters_and_maps_flags_and_tags(monkeypatch):
     assert items[0]["liked"] is True
     assert items[0]["completed"] is False
     assert items[0]["tags"] == "PC | Action"
-    sql = _sql(session.statements[2])
+    assert len(session.statements) == 1
+    sql = _sql(session.statements[0])
     assert "ILIKE" in sql.upper()
     assert "steam_url" in sql and "review_links" in sql
     assert "liked" in sql and "completed" in sql
     assert "action" in sql
-    assert "LIMIT" in _sql(session.statements[2]).upper()
+    assert "LIMIT" in sql.upper()
 
 
 @pytest.mark.asyncio

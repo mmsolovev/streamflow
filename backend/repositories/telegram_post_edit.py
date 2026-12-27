@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from hashlib import blake2s
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, literal_column, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Stream,
     StreamRecording,
@@ -13,6 +15,7 @@ from database.models import (
     TelegramAnnouncementMedia,
     TelegramAnnouncementVod,
     TelegramPostEditOperation,
+    TelegramPostEditSettings,
     MediaAsset,
 )
 from services.media_asset_service import public_asset_url
@@ -21,6 +24,31 @@ from telegram import post_edit_store, vod_jobs
 
 async def get_settings(session: AsyncSession) -> TelegramPostEditSettings:
     return await post_edit_store.get_settings(session)
+
+
+async def panel_version(session: AsyncSession, run_id: int | None) -> str:
+    """Short-lived change indicator. Never fetch message bodies or render previews here."""
+    job = TelegramAnnouncementVod
+    settings = TelegramPostEditSettings
+    # Resolve the latest job before joining related rows, in the same snapshot.
+    target = select(job.id, job.announcement_id, job.recording_id,
+                    literal_column("xmin::text").label("revision"))
+    if run_id is not None:
+        target = target.where(job.id == run_id)
+    else:
+        target = target.order_by(job.stream_ended_at.desc().nulls_last(), job.id.desc())
+    row = target.limit(1).subquery()
+    query = (
+        select(row.c.id, row.c.revision, *(
+            literal_column(f"{model.__tablename__}.xmin::text")
+            for model in (settings, TelegramAnnouncement, StreamRecording)
+        ))
+        .outerjoin(settings, settings.id == post_edit_store.SETTINGS_ID)
+        .outerjoin(TelegramAnnouncement, TelegramAnnouncement.id == row.c.announcement_id)
+        .outerjoin(StreamRecording, StreamRecording.id == row.c.recording_id)
+    )
+    result = (await session.execute(query)).one_or_none()
+    return blake2s(str(tuple(result) if result else ()).encode(), digest_size=12).hexdigest()
 
 
 def _runs_query():
@@ -70,10 +98,11 @@ async def list_runs_page(
     return result.all(), total
 
 
-async def get_run(session: AsyncSession, run_id: int):
-    result = await session.execute(
-        _runs_query().where(TelegramAnnouncementVod.id == run_id)
-    )
+async def get_run(session: AsyncSession, run_id: int, *, lock=False):
+    query = _runs_query().where(TelegramAnnouncementVod.id == run_id)
+    if lock:
+        query = query.with_for_update(of=TelegramAnnouncementVod).execution_options(populate_existing=True)
+    result = await session.execute(query)
     return result.first()
 
 
@@ -83,7 +112,7 @@ async def latest_run(session: AsyncSession):
 
 
 async def list_announcements(session: AsyncSession, limit: int = 50):
-    since = datetime.utcnow() - timedelta(days=30)
+    since = utc_now_naive() - timedelta(days=30)
     result = await session.execute(
         select(TelegramAnnouncement)
         .where(
@@ -267,7 +296,7 @@ async def set_target(
     announcement_id: int,
     delay_seconds: int,
 ) -> None:
-    now = datetime.utcnow()
+    now = utc_now_naive()
     await session.execute(
         update(TelegramAnnouncementVod)
         .where(TelegramAnnouncementVod.id == run_id)
@@ -290,6 +319,7 @@ async def latest_applied_operation(session: AsyncSession, run_id: int):
         select(TelegramPostEditOperation)
         .where(
             TelegramPostEditOperation.job_id == run_id,
+            TelegramPostEditOperation.kind == "publish",
             TelegramPostEditOperation.status == "applied",
         )
         .order_by(TelegramPostEditOperation.id.desc())

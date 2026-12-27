@@ -115,12 +115,14 @@ def test_twitchio_message_without_channel_field_is_built():
     отбрасывалось и `chat_messages` оставался пустым.
     """
     payload = _message(channel="tabula")
+    payload.broadcaster.display_name = "Tabula"
     assert not hasattr(payload, "channel")
 
     event = build_message_event(payload, is_command=False)
 
     assert event is not None
     assert event.channel_login == "tabula"
+    assert event.channel_display_name == "Tabula"
 
 
 def test_channel_fallback_still_supported():
@@ -166,6 +168,16 @@ def test_command_without_author_is_skipped():
     context.author = None
 
     assert build_command_event(context) is None
+
+
+def test_chat_events_keep_missing_display_name_separate_from_login():
+    message = _message()
+    message.chatter.display_name = None
+    command = _command()
+    command.author.display_name = None
+
+    assert build_message_event(message, is_command=False).display_name is None
+    assert build_command_event(command).display_name is None
 
 
 def test_messages_only_from_primary_channel_reach_queue():

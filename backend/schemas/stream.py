@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class StreamParticipant(BaseModel):
@@ -34,14 +34,22 @@ class StreamView(BaseModel):
     max_viewers: Optional[int]
 
 
+class StreamTagOverride(BaseModel):
+    name: str
+    decision: str
+
+
 class StreamTagsView(BaseModel):
     stream_id: int
     stream_title: str
     tags: list[str]
+    overrides: list[StreamTagOverride]
 
 
 class StreamTagsUpdateIn(BaseModel):
     tags: list[str]
+    expected_tags: list[str] | None = None
+    reset_tags: list[str] | None = None
 
 
 class CurrentStreamView(BaseModel):
@@ -54,6 +62,7 @@ class CurrentStreamView(BaseModel):
     duration_minutes: int
     channel_url: str
     mentioned_logins: list[str]
+    mentioned_display_names: dict[str, str] = Field(default_factory=dict)
     last_sample_at: Optional[datetime] = None
 
 

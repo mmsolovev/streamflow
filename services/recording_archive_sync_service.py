@@ -6,9 +6,8 @@ import asyncio
 import time
 
 import config.settings as settings
-from database.db import AsyncSessionLocal
-from database.models import StreamRuntimeSession
-from sqlalchemy import select
+from runtime.queries import stream_is_live
+from services.vod_archive import run as sync_vods
 from utils.logger import get_logger
 
 logger = get_logger("recording.archive_sync")
@@ -55,18 +54,9 @@ class RecordingArchiveSyncWorker:
                 pass
         self._task = None
 
-    async def _is_stream_live(self) -> bool:
-        async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                select(StreamRuntimeSession.id)
-                .where(StreamRuntimeSession.status == "collecting")
-                .limit(1)
-            )
-            return result.scalar_one_or_none() is not None
+    _is_stream_live = staticmethod(stream_is_live)
 
     async def _run(self) -> None:
-        from pipeline.orchestrator.sync_vods import run as sync_vods
-
         while not self._stopping:
             try:
                 live = await self._is_stream_live()

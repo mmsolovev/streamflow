@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
-from backend.config import get_backend_settings
+from config.web import get_backend_settings
 from config.settings import RECOMMENDATIONS_STREAMER_LOGIN, SHEETS_STREAMER_ID
 from database.db import AsyncSessionLocal, SessionLocal
 from database.models import User, UserProfile

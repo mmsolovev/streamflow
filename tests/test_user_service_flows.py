@@ -343,15 +343,15 @@ async def test_enrich_user_skips_non_200_and_empty_payload(monkeypatch):
             return self.response
 
     monkeypatch.setattr(
-        user_service.aiohttp,
-        "ClientSession",
+        user_service.twitch_http,
+        "client",
         lambda: Http(Response(500)),
     )
     await user_service._enrich_user_from_twitch("123")
 
     monkeypatch.setattr(
-        user_service.aiohttp,
-        "ClientSession",
+        user_service.twitch_http,
+        "client",
         lambda: Http(Response(200, {"data": []})),
     )
     await user_service._enrich_user_from_twitch("123")
@@ -394,7 +394,7 @@ async def test_enrich_user_updates_profile_and_commits(monkeypatch):
         def get(self, *_args, **_kwargs):
             return Response()
 
-    monkeypatch.setattr(user_service.aiohttp, "ClientSession", lambda: Http())
+    monkeypatch.setattr(user_service.twitch_http, "client", lambda: Http())
 
     user = _user()
     profile = _profile()

@@ -1,4 +1,4 @@
-"""Тесты backend.security.token_crypto: шифрование токенов Fernet.
+"""Тесты services.twitch.token_crypto: шифрование токенов Fernet.
 
 Запуск:
     .venv\\Scripts\\python.exe -m pytest tests/test_token_crypto.py -q
@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pytest
 from cryptography.fernet import Fernet
 
-import backend.security.token_crypto as token_crypto
-from backend.security.token_crypto import (
+import services.twitch.token_crypto as token_crypto
+from services.twitch.token_crypto import (
     CIPHER_PREFIX,
     decrypt_stored_token,
     decrypt_token,

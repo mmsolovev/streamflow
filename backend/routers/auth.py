@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import timedelta
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from config.settings import STREAMER_LOGINS
 from database.models import (
     TwitchAuthorization,
@@ -26,6 +27,7 @@ from backend.deps import (
     CurrentActorDep,
     CurrentUserDep,
     SessionDep,
+    action_failed,
     current_user_login,
 )
 from backend.schemas.auth import StreamerAuthStatus, StreamerAuthorizationView, UserView
@@ -39,12 +41,12 @@ from backend.security.sessions import (
     create_session,
     hash_secret,
 )
-from backend.security.token_crypto import (
+from services.twitch.token_crypto import (
     KEY_VERSION,
     decrypt_stored_token,
     encrypt_token,
 )
-from backend.security.twitch_oauth import build_authorize_url, exchange_code, fetch_twitch_user
+from services.twitch.oauth import build_authorize_url, exchange_code, fetch_twitch_user
 from services.authz_service import (
     Actor,
     Role,
@@ -52,6 +54,7 @@ from services.authz_service import (
     apply_owner_bootstrap,
     coerce_role,
     display_role,
+    project_write_blocked,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -123,7 +126,7 @@ async def _upsert_twitch_user(session: AsyncSession, twitch_user: dict) -> tuple
     if not twitch_id or not login:
         raise _oauth_error("Twitch returned an incomplete user profile.", "invalid_twitch_user")
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     streamer_logins = {item.casefold() for item in STREAMER_LOGINS}
     user = (
         await session.execute(
@@ -166,7 +169,7 @@ async def _upsert_twitch_user(session: AsyncSession, twitch_user: dict) -> tuple
 
 async def _store_login_authorization(session: AsyncSession, user: User, token_data: dict) -> None:
     """Сохранить/обновить токен обычного веб-логина (таблица `twitch_authorizations`)."""
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expires_in = token_data.get("expires_in")
     expires_at = now + timedelta(seconds=int(expires_in)) if expires_in else None
     authorization = await session.get(TwitchAuthorization, user.id)
@@ -191,7 +194,7 @@ async def _store_streamer_authorization(
     session: AsyncSession, user: User, login: str, token_data: dict
 ) -> None:
     """Сохранить/обновить «стримерский» токен (таблица `twitch_streamer_authorizations`)."""
-    now = datetime.utcnow()
+    now = utc_now_naive()
     expires_in = token_data.get("expires_in")
     expires_at = now + timedelta(seconds=int(expires_in)) if expires_in else None
     authorization = await session.get(TwitchStreamerAuthorization, user.id)
@@ -280,6 +283,8 @@ async def callback(
     try:
         token_data = await exchange_code(code)
         twitch_user = await fetch_twitch_user(token_data["access_token"])
+        if flow == "streamer" and project_write_blocked(twitch_user.get("id")):
+            raise action_failed()
         user, login_name, display_name = await _upsert_twitch_user(session, twitch_user)
 
         if flow == "streamer":

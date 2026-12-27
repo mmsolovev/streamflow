@@ -173,6 +173,8 @@ async def test_handle_channel_update_persists_event_sample_then_applies_metadata
     collector.active_session = _active_session()
     sync_category = AsyncMock()
     monkeypatch.setattr(collector, "_sync_runtime_category", sync_category)
+    sync_participants = AsyncMock()
+    monkeypatch.setattr(collector, "_sync_runtime_participants_from_titles", sync_participants)
     update = SimpleNamespace(title="Updated", category_name="Game B", category_id=22)
 
     await collector.handle_channel_update(update)
@@ -188,6 +190,7 @@ async def test_handle_channel_update_persists_event_sample_then_applies_metadata
         category_id="22",
         source="eventsub.channel_update",
     )
+    sync_participants.assert_awaited_once()
     assert db.commits == 1
 
 
@@ -234,6 +237,8 @@ async def test_capture_runtime_sample_matches_stream_and_disables_failed_followe
     collector.broadcaster_id = 7
     sync_category = AsyncMock()
     monkeypatch.setattr(collector, "_sync_runtime_category", sync_category)
+    sync_participants = AsyncMock()
+    monkeypatch.setattr(collector, "_sync_runtime_participants_from_titles", sync_participants)
     live = SimpleNamespace(
         id="broadcast",
         viewer_count=50,
@@ -250,6 +255,7 @@ async def test_capture_runtime_sample_matches_stream_and_disables_failed_followe
     assert insert.await_args.kwargs["followers"] is None
     assert collector.active_session["samples_count"] == 1
     assert collector.active_session["category_id"] == "22"
+    sync_participants.assert_awaited_once()
     sync_category.assert_awaited_once()
 
 

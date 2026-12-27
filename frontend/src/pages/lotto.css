@@ -1,0 +1,148 @@
+[data-section='lotto'] {
+  --section-bg: #151321;
+  --accent: #bc9cff;
+}
+.lot {
+  color: #faf8ff;
+  font-variant-numeric: tabular-nums;
+}
+.lot-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: clamp(20px, 4vw, 54px);
+  border-radius: 24px;
+  border: 1px solid #be9bff47;
+  background:
+    radial-gradient(circle at 83% 35%, #994fce66, transparent 34%),
+    repeating-radial-gradient(circle at 85% 50%, transparent 0 33px, #e4caff0c 34px 35px),
+    linear-gradient(120deg, #262045, #3b2260);
+}
+.lot-stage b,
+.lot-winner h2,
+.lot-gold strong,
+.lot-gold svg {
+  color: #ffe09a;
+}
+.lot-ball {
+  display: grid;
+  place-items: center;
+  width: clamp(108px, 14vw, 170px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 23%, #fff8cf, #ffc75e 54%, #c97023 80%);
+  box-shadow:
+    inset -5px -6px 8px #57200040,
+    0 14px 28px #18082866;
+  color: #3d2056;
+  font-weight: 900;
+  font-size: clamp(44px, 6vw, 76px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lot-ball {
+    animation: lot-pop 0.42s ease-out;
+  }
+}
+@keyframes lot-pop {
+  from {
+    transform: translateY(-12px) scale(0.75) rotate(-25deg);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+}
+.lot button,
+.lot input {
+  background: #322b4c;
+  border: 1px solid #ffffff28;
+  border-radius: 10px;
+  padding: 9px 14px;
+  font-size: 14px;
+}
+.lot button,
+.lot h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.lot h2 {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+.lot button {
+  cursor: pointer;
+}
+.lot button:hover {
+  filter: brightness(1.2);
+}
+.lot button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lot .lot-main {
+  background: #ffda84;
+  color: #321c43;
+  padding: 12px 20px;
+}
+.lot-panel,
+.lot-ticket,
+.lot-winner {
+  padding: 18px;
+  background: #211e32;
+  border: 1px solid #ffffff15;
+  border-radius: 16px;
+}
+.lot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+}
+.lot-ticket {
+  padding: 14px;
+}
+.lot-ticket ol {
+  max-width: 470px;
+}
+.lot-chip,
+.lot-ticket li {
+  display: grid;
+  place-items: center;
+  background: #37314e;
+  border-radius: 8px;
+  aspect-ratio: 1;
+  font-weight: 700;
+  font-size: clamp(13px, 1.3vw, 17px);
+}
+.lot-chip {
+  width: 34px;
+  border-radius: 50%;
+}
+.lot-winner,
+.lot-gold {
+  background: linear-gradient(120deg, #453145, #29243c);
+  border-color: #ffdc8b88;
+}
+.lot-ticket .lot-hit {
+  background: #a78bfa;
+  color: #1d113b;
+}
+.lot-ticket .lot-line,
+.lot-chip:last-child {
+  background: #ffda84;
+  color: #321c43;
+}
+@media (max-width: 650px) {
+  .lot-stage {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .lot-ball {
+    width: 86px;
+    font-size: 38px;
+  }
+  .lot-ticket {
+    padding: 10px;
+  }
+}

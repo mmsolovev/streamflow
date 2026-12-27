@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
 import { ChannelAvatar } from '@/components/layout/ChannelAvatar'
-import { BOT_TABS, MEDIA_TABS, STATS_TABS } from '@/config/nav'
+import { BOT_TABS, EVENT_TABS, INTERACTIVE_TABS, MEDIA_TABS, STATS_TABS } from '@/config/nav'
 import { cn } from '@/lib/cn'
 import { useAuth } from '@/features/auth/context'
 
@@ -10,9 +10,13 @@ export function SectionPanel() {
   const location = useLocation()
   const isBot = location.pathname.startsWith('/bot')
   const isMedia = location.pathname.startsWith('/media')
-  const { isAdmin } = useAuth()
-  const tabs = (isBot ? BOT_TABS : isMedia ? MEDIA_TABS : STATS_TABS).filter(
-    (tab) => !['vip', 'seventv'].includes(tab.key) || isAdmin,
+  const { isAdmin, isAuthenticated } = useAuth()
+  const isEvent = location.pathname.startsWith('/events')
+  const interactive = location.pathname.startsWith('/interactive')
+  const tabs = (interactive ? INTERACTIVE_TABS : isBot ? BOT_TABS : isMedia ? MEDIA_TABS : isEvent ? EVENT_TABS : STATS_TABS).filter(
+    (tab) =>
+      (!['vip', 'seventv'].includes(tab.key) || isAdmin) &&
+      (tab.key !== 'logs' || isAuthenticated),
   )
 
   return (

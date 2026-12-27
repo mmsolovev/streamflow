@@ -67,30 +67,34 @@ async def sync_game_stats(
     rows: list[
         tuple[GameStats, GameMetadataTwitchTracker, TwitchTrackerGameRow, bool, bool]
     ] = []
+    resolved = []
     for data in games_data:
         game = await get_or_create_game(session, game_cache, data.name, source="twitchtracker")
         desired_game_ids.add(int(game.id))
+        resolved.append((int(game.id), data))
 
-        result = await session.execute(select(GameStats).where(GameStats.game_id == game.id))
-        game_stats = result.scalar_one_or_none()
-        created = False
+    # Fetch each table once. Repeated spellings/aliases must reuse pending rows too.
+    stats_by_id = {}
+    snapshots = {}
+    if desired_game_ids:
+        ids = sorted(desired_game_ids)
+        stats_by_id = {row.game_id: row for row in await session.scalars(
+            select(GameStats).where(GameStats.game_id.in_(ids)).order_by(GameStats.game_id).with_for_update()
+        )}
+        snapshots = {row.game_id: row for row in await session.scalars(
+            select(GameMetadataTwitchTracker).where(GameMetadataTwitchTracker.game_id.in_(ids))
+        )}
 
-        if game_stats is None:
-            game_stats = GameStats(game_id=game.id)
-            session.add(game_stats)
-            await session.flush()
-            created = True
-
-        metadata = await session.get(GameMetadataTwitchTracker, int(game.id))
-        metadata_created = metadata is None
-        if metadata is None:
-            metadata = GameMetadataTwitchTracker(
-                game_id=int(game.id),
-                synced_at=now,
-            )
-            session.add(metadata)
-
-        rows.append((game_stats, metadata, data, created, metadata_created))
+    for game_id, data in resolved:
+        created = game_id not in stats_by_id
+        if created:
+            stats_by_id[game_id] = GameStats(game_id=game_id, synced_at=now)
+            session.add(stats_by_id[game_id])
+        metadata_created = game_id not in snapshots
+        if metadata_created:
+            snapshots[game_id] = GameMetadataTwitchTracker(game_id=game_id, synced_at=now)
+            session.add(snapshots[game_id])
+        rows.append((stats_by_id[game_id], snapshots[game_id], data, created, metadata_created))
 
     aggregates = await stats_aggregation_service.game_aggregates(
         session, desired_game_ids

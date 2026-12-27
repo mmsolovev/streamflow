@@ -181,3 +181,17 @@ async def test_sampler_follower_error_returns_none_and_refresh_retries(monkeypat
     monkeypatch.setattr(sampler, "try_refresh_token", AsyncMock(return_value=None))
     with pytest.raises(RuntimeError, match="expired"):
         await sampler.fetch_live_stream_with_refresh(Bot())
+
+
+@pytest.mark.parametrize("raw", ["2026-07-01T09:00:00Z", "2026-07-01T12:00:00+03:00", "2026-07-01T09:00:00"])
+def test_twitch_time_returns_naive_utc(raw):
+    from utils.time_utils import parse_twitch_time
+    assert parse_twitch_time(raw) == datetime(2026, 7, 1, 9)
+
+
+@pytest.mark.parametrize("raw", ["", None, "invalid"])
+def test_twitch_time_falls_back_to_current_time(raw, monkeypatch):
+    from utils import time_utils
+    now = datetime(2026, 7, 1, 9)
+    monkeypatch.setattr(time_utils, "utc_now_naive", lambda: now)
+    assert time_utils.parse_twitch_time(raw) == now

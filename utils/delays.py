@@ -1,6 +1,8 @@
 import asyncio
 import random
 
+from config.settings import CHAT_DELAY_MULTIPLIER
+
 
 async def custom_delay(multiplier=1, min_delay=2.3, max_delay=4.1):
     """
@@ -21,4 +23,17 @@ async def custom_delay(multiplier=1, min_delay=2.3, max_delay=4.1):
 
 
 async def human_delay():
-    return await custom_delay(1)
+    return await custom_delay(CHAT_DELAY_MULTIPLIER)
+
+
+async def with_reply_delay(request, delay):
+    """Run the reply pause alongside a lookup, cancelling it on failure."""
+    pause = asyncio.create_task(delay())
+    try:
+        result = await request
+        await pause
+        return result
+    finally:
+        if not pause.done():
+            pause.cancel()
+            await asyncio.gather(pause, return_exceptions=True)

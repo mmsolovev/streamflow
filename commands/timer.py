@@ -2,7 +2,7 @@ from encodings.aliases import aliases
 
 from twitchio.ext import commands
 
-from services.authz_service import Role, resolve_actor
+from services.authz_service import Role, project_write_blocked, resolve_actor
 from services.command_registry import register_command
 from services.timer_service import (
     MAX_SECONDS,
@@ -18,6 +18,8 @@ from utils.delays import human_delay
 
 
 async def has_access(ctx) -> bool:
+    if project_write_blocked(getattr(ctx.author, "id", None)):
+        return False
     if getattr(ctx.author, "moderator", False):
         return True
     actor = await resolve_actor(

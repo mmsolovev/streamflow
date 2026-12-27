@@ -10,6 +10,14 @@ import type {
 
 const BASE = '/admin/telegram/post-stream'
 
+export async function getPostStreamVersion(runId: number | null, signal: AbortSignal) {
+  const response = await api.get<{ version: string }>(`${BASE}/version`, {
+    params: { run_id: runId ?? undefined },
+    signal,
+  })
+  return response.data.version
+}
+
 export function getPostStream(
   runId?: number | null,
   params?: {
@@ -19,16 +27,18 @@ export function getPostStream(
     announcements_limit?: number
     announcement_search?: string
   },
+  signal?: AbortSignal,
 ): Promise<PostStreamState> {
   return api
     .get<PostStreamState>(BASE, {
       params: { run_id: runId ?? undefined, ...params },
+      signal,
     })
     .then((response) => response.data)
 }
 
-export function previewTemplate(body: TemplatePreviewInput): Promise<PostEditPreview> {
-  return api.post<PostEditPreview>(`${BASE}/preview`, body).then((response) => response.data)
+export function previewTemplate(body: TemplatePreviewInput, signal?: AbortSignal): Promise<PostEditPreview> {
+  return api.post<PostEditPreview>(`${BASE}/preview`, body, { signal }).then((response) => response.data)
 }
 
 export function updateSettings(
@@ -73,6 +83,16 @@ export function restoreOriginal(runId: number): Promise<ActionAccepted> {
   return api
     .post<ActionAccepted>(`${BASE}/restore`, { run_id: runId })
     .then((response) => response.data)
+}
+
+export type ReviewOutcome = 'applied' | 'not_applied' | 'manual'
+
+export function reviewEdit(input: {
+  run_id: number
+  operation_id: number
+  outcome: ReviewOutcome
+}): Promise<ActionAccepted> {
+  return api.post<ActionAccepted>(`${BASE}/review`, input).then((response) => response.data)
 }
 
 export function checkVod(runId: number): Promise<VodCheckResult> {

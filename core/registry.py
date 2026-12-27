@@ -1,4 +1,5 @@
 def load_commands(bot):
+    from commands.lotto import setup as lotto_setup
     from commands.games import setup as games_setup
     from commands.streams import setup as streams_setup
     from commands.hltb import setup as hltb_setup
@@ -15,6 +16,7 @@ def load_commands(bot):
     from commands.seen import setup as seen_setup
     from commands.build import setup as build_setup
 
+    lotto_setup(bot)
     games_setup(bot)
     streams_setup(bot)
     hltb_setup(bot)

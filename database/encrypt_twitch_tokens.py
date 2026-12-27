@@ -11,7 +11,7 @@ import argparse
 
 from sqlalchemy import text
 
-from backend.security.token_crypto import KEY_VERSION, decrypt_token, encrypt_token
+from services.twitch.token_crypto import KEY_VERSION, decrypt_token, encrypt_token
 from database.db import engine
 
 

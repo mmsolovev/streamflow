@@ -15,7 +15,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
-import aiohttp
+from services import twitch_http
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -262,7 +262,9 @@ async def get_or_create_user_by_twitch_id(
     return user
 
 
-async def get_or_create_user_by_login(session: AsyncSession, login: str) -> User:
+async def get_or_create_user_by_login(
+    session: AsyncSession, login: str, *, display_name: str | None = None
+) -> User:
     """Find or create a User by login name (pipeline / no Chatter context).
 
     Matches the login across any profile row (historical included) so a renamed
@@ -280,7 +282,7 @@ async def get_or_create_user_by_login(session: AsyncSession, login: str) -> User
         UserProfile(
             user_id=user.id,
             login=login,
-            display_name=f"@{login}",
+            display_name=display_name or f"@{login}",
             twitch_url=_twitch_url(login),
             first_seen_at=now,
             last_seen_at=now,
@@ -451,7 +453,7 @@ async def _enrich_user_from_twitch(twitch_user_id: str) -> None:
             "Client-ID": CLIENT_ID,
             "Authorization": f"Bearer {TWITCH_ACCESS_TOKEN}",
         }
-        async with aiohttp.ClientSession() as http:
+        async with twitch_http.client() as http:
             async with http.get(
                 f"{TWITCH_API}/users",
                 headers=headers,

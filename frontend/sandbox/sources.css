@@ -1,0 +1,24 @@
+.sx-rule {
+  display: grid;
+  grid-template-columns: 52px 1fr 86px 54px;
+  gap: 3px 6px;
+  align-items: center;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.sx-rule select { background: #30303b; color: white; padding: 6px 2px; border-radius: 6px; min-width: 0 }
+.sx-panel .sx-rule label { margin: 0; display: flex; align-items: center; gap: 4px }
+.sx-panel .sx-rule input { width: auto; accent-color: #fcc75c }
+.sx-rule small { grid-column: 1 / -1 }
+.sx-panel fieldset .sx-import { background: #fcc75c; color: #221e18 }
+.sx-panel a { display: block; font-size: 13px; margin: 4px 0 }
+.sx-panel .sc-line .sx-failure { color: #ffcb75 }
+.sx-panel summary { margin: 10px 0; cursor: pointer; color: #9bd2ff }
+.sx-panel table { width: 100%; font-size: 12px; text-align: left }
+.sx-panel :is(td, th) { padding: 4px; border-bottom: 1px solid #353541 }
+.sx-panel th { white-space: nowrap }
+@media (max-width: 380px) {
+  .sx-rule { grid-template-columns: 45px 1fr 69px 50px; gap: 3px; font-size: 12px }
+  aside:has(.sc-toggle) .sc-toggle { padding-inline: 3px }
+  aside:has(.sc-toggle) select { max-width: 24vw !important }
+}

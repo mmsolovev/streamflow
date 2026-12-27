@@ -26,8 +26,11 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import LinkPreviewOptions, MessageEntity
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import config.settings as settings
+
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import (
     TelegramAnnouncement,
@@ -35,7 +38,7 @@ from database.models import (
     TelegramPostEditOperation,
 )
 from services import recording_service
-from telegram import announcements, post_edit, post_edit_store, vod_jobs
+from telegram import announcements, edit_queue, post_edit, post_edit_store, vod_jobs
 from telegram.handlers import router as channel_router
 from telegram.matcher import (
     build_channel_link_matcher,
@@ -116,8 +119,8 @@ class TelegramService:
             # entities с parse_mode. Ссылка и кастомный эмодзи задаются
             # сущностями, а не тегами.
             bot = Bot(token=self.token)
-            await bot.get_me()
             self.bot = bot
+            await bot.get_me()
 
             dispatcher = Dispatcher()
             dispatcher.include_router(channel_router)
@@ -195,327 +198,79 @@ class TelegramService:
             logger.exception("Telegram polling stopped with error")
 
     async def _vod_poller_loop(self) -> None:
-        """Периодический обход очереди задач «найти VOD».
-
-        Пауза до первой проверки задана в самой задаче (`check_at`), поэтому
-        поллер сразу после старта не дёргает Twitch API заново.
-        """
-        try:
-            while True:
-                await asyncio.sleep(self.poll_interval_seconds)
-                await self.process_due_jobs()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Telegram VOD poller stopped with error")
+        await self._poll(self.poll_interval_seconds, self.process_due_jobs)
 
     async def _command_loop(self) -> None:
-        """Обрабатывает publish/undo/restore команды из админки."""
-        try:
-            while True:
-                await asyncio.sleep(COMMAND_POLL_INTERVAL_SECONDS)
-                await self._process_commands()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Telegram post-edit command loop stopped with error")
+        await self._poll(COMMAND_POLL_INTERVAL_SECONDS, self._process_commands)
+
+    async def _poll(self, interval, process):
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await process()
+            except Exception:
+                logger.exception("Telegram queue poll failed; retrying next cycle")
 
     async def _process_commands(self) -> None:
         async with AsyncSessionLocal() as session:
-            result = await session.execute(
-                select(TelegramAnnouncementVod)
-                .where(
-                    (TelegramAnnouncementVod.publish_now_requested_at.is_not(None))
-                    | (TelegramAnnouncementVod.undo_requested_at.is_not(None))
-                    | (TelegramAnnouncementVod.restore_requested_at.is_not(None))
-                )
-                .order_by(TelegramAnnouncementVod.id.asc())
+            await edit_queue.recover(session)
+            ids = list(await session.scalars(
+                select(TelegramAnnouncementVod.id)
+                .where(*edit_queue.eligible(manual=True))
+                .order_by(TelegramAnnouncementVod.updated_at, TelegramAnnouncementVod.id)
                 .limit(20)
-                .with_for_update(skip_locked=True)
-            )
-            jobs = list(result.scalars().all())
-            commands = [
-                (
-                    job.id,
-                    job.publish_now_requested_at is not None,
-                    job.undo_requested_at is not None,
-                    job.restore_requested_at is not None,
-                )
-                for job in jobs
-            ]
-            if commands:
-                await session.execute(
-                    update(TelegramAnnouncementVod)
-                    .where(TelegramAnnouncementVod.id.in_([item[0] for item in commands]))
-                    .values(
-                        publish_now_requested_at=None,
-                        undo_requested_at=None,
-                        restore_requested_at=None,
-                        updated_at=datetime.utcnow(),
-                    )
-                )
-                await session.commit()
+            ))
+        await self._run_batch(ids, manual=True)
 
-        for job_id, publish_now, undo, restore in commands:
-            if restore:
-                await self._restore_original(job_id)
-            elif undo:
-                await self._undo(job_id)
-            elif publish_now:
-                await self._publish_now(job_id)
+    async def _run_batch(self, ids, *, manual):
+        for job_id in ids:
+            try:
+                await self._process_job(job_id, manual=manual, scheduled=not manual)
+            except Exception:
+                logger.exception("Telegram task %s failed", job_id)
 
-    async def _publish_now(self, job_id: int) -> None:
-        if self._http is None or self.bot is None:
-            await self._set_job_error(job_id, "Telegram service is not started")
+    async def _reverse(self, session, job, kind):
+        post = await announcements.get_by_id(session, job.announcement_id, lock=True)
+        if post is None:
+            job.last_error = "Announcement not found"
+            return
+        if post.manually_edited or post.status == "skipped":
+            job.last_error = "Пост изменён вручную, действие заблокировано"
+            return
+        if edit_queue.post_changed(job, post):
+            job.last_error = "Пост изменился после запроса. Сверьте его перед повтором."
             return
 
-        async with AsyncSessionLocal() as session:
-            job = await vod_jobs.get_by_id(session, job_id)
-            if job is None:
-                return
-
-            recording = (
-                await recording_service.get_by_id(session, job.recording_id)
-                if job.recording_id
-                else None
-            )
-            if recording is None:
-                try:
-                    vods = await fetch_vods_for_stream(
-                        session=self._http,
-                        channel_login=self.channel_login,
-                        stream_id=job.stream_id,
-                        client_id=settings.CLIENT_ID,
-                    )
-                except Exception as exc:
-                    await self._set_job_error(job_id, f"{type(exc).__name__}: {exc}")
-                    return
-                vods = [vod for vod in vods if vod.get("url")]
-                if not vods:
-                    await self._set_job_error(job_id, "VOD not found in channel archive")
-                    return
-
-                stream_db_id = await self._ensure_stream_for_job(session, job)
-                recordings = []
-                for vod in vods:
-                    recording = await recording_service.upsert_from_vod(
-                        session,
-                        stream_id=stream_db_id,
-                        vod=vod,
-                    )
-                    if recording is not None:
-                        recordings.append(recording)
-                if not recordings:
-                    await self._set_job_error(job_id, "VOD has no URL")
-                    return
-                await vod_jobs.mark_resolved(
-                    session,
-                    job_id=job.id,
-                    recording_id=recordings[0].id,
-                    stream_db_id=stream_db_id,
-                )
-
-            if job.announcement_id is None:
-                # Запись сохранена для сайта; править нечего.
-                await session.commit()
-                return
-
-            urls = await vod_jobs.resolved_urls(session, job.announcement_id)
-            await self._apply_edit(session, job=job, vod_urls=urls)
-
-    async def _undo(self, job_id: int) -> None:
-        if self.bot is None:
-            await self._set_job_error(job_id, "Telegram service is not started")
-            return
-
-        async with AsyncSessionLocal() as session:
-            job = await vod_jobs.get_by_id(session, job_id)
-            if job is None or job.announcement_id is None:
-                return
-
-            result = await session.execute(
+        if kind == "undo":
+            previous = await session.scalar(
                 select(TelegramPostEditOperation)
                 .where(
-                    TelegramPostEditOperation.job_id == job_id,
+                    TelegramPostEditOperation.announcement_id == post.id,
+                    TelegramPostEditOperation.kind == "publish",
                     TelegramPostEditOperation.status == "applied",
                 )
-                .order_by(TelegramPostEditOperation.id.desc())
-                .limit(1)
+                .order_by(TelegramPostEditOperation.id.desc()).limit(1)
             )
-            operation = result.scalar_one_or_none()
-            announcement = await announcements.get_by_id(session, job.announcement_id)
-            if operation is None or announcement is None:
-                await self._set_job_error(job_id, "Нет применённой операции для отмены")
+            if previous is None:
+                job.last_error = "Нет применённой операции для отмены"
                 return
-
-            if announcement.manually_edited or announcement.status == "skipped":
-                await self._set_job_error(job_id, "Пост изменён вручную, отмена заблокирована")
+            if previous.job_id != job.id or post.edited_text != previous.after_text:
+                job.last_error = "Пост изменён после правки бота, отмена заблокирована"
                 return
-            if announcement.edited_text and operation.after_text != announcement.edited_text:
-                await self._set_job_error(job_id, "Пост изменён после правки бота, отмена заблокирована")
-                return
-
-            text = operation.before_text or ""
-            entities = announcements.load_entities(operation.before_entities)
-            message_entities = [MessageEntity(**entity) for entity in entities] or None
-            bot = self.bot
-
-            try:
-                if announcement.media_kind:
-                    await bot.edit_message_caption(
-                        chat_id=announcement.chat_id,
-                        message_id=announcement.message_id,
-                        caption=text,
-                        caption_entities=message_entities,
-                    )
-                else:
-                    await bot.edit_message_text(
-                        chat_id=announcement.chat_id,
-                        message_id=announcement.message_id,
-                        text=text,
-                        entities=message_entities,
-                        link_preview_options=LinkPreviewOptions(is_disabled=True),
-                    )
-            except TelegramBadRequest as exc:
-                if "not modified" not in str(exc).casefold():
-                    await self._set_job_error(job_id, f"Telegram: {exc}")
-                    return
-
-            now = datetime.utcnow()
-            operation.status = "undone"
-            await session.execute(
-                update(TelegramAnnouncement)
-                .where(TelegramAnnouncement.id == announcement.id)
-                .values(
-                    status="observed",
-                    edited_text=None,
-                    manually_edited=False,
-                    text_snapshot=text if not announcement.media_kind else announcement.text_snapshot,
-                    caption_snapshot=text if announcement.media_kind else announcement.caption_snapshot,
-                    text_entities_snapshot=(
-                        operation.before_entities if not announcement.media_kind else announcement.text_entities_snapshot
-                    ),
-                    caption_entities_snapshot=(
-                        operation.before_entities if announcement.media_kind else announcement.caption_entities_snapshot
-                    ),
-                    updated_at=now,
-                )
-            )
-            await session.execute(
-                update(TelegramAnnouncementVod)
-                .where(TelegramAnnouncementVod.id == job_id)
-                .values(status="undone", undone_at=now, last_error=None, updated_at=now)
-            )
-            await session.commit()
-
-    async def _restore_original(self, job_id: int) -> None:
-        if self.bot is None:
-            await self._set_job_error(job_id, "Telegram service is not started")
-            return
-
-        async with AsyncSessionLocal() as session:
-            job = await vod_jobs.get_by_id(session, job_id)
-            if job is None or job.announcement_id is None:
-                return
-
-            announcement = await announcements.get_by_id(session, job.announcement_id)
-            if announcement is None:
-                await self._set_job_error(job_id, "Announcement not found")
-                return
-            if announcement.manually_edited or announcement.status == "skipped":
-                await self._set_job_error(
-                    job_id,
-                    "Пост изменён вручную, восстановление заблокировано",
-                )
-                return
-
-            text, entities = announcements.original_of(announcement)
+            text, entities = previous.before_text, announcements.load_entities(previous.before_entities)
+        else:
+            text, entities = announcements.original_of(post)
             if text is None and not entities:
-                await self._set_job_error(job_id, "Оригинал поста не сохранён")
+                job.last_error = "Оригинал поста не сохранён"
                 return
-            text = text or ""
-            message_entities = [MessageEntity(**entity) for entity in entities] or None
-            bot = self.bot
+        await self._send_edit(session, job, post, kind, text or "", entities)
 
-            try:
-                if announcement.media_kind:
-                    await bot.edit_message_caption(
-                        chat_id=announcement.chat_id,
-                        message_id=announcement.message_id,
-                        caption=text,
-                        caption_entities=message_entities,
-                    )
-                else:
-                    await bot.edit_message_text(
-                        chat_id=announcement.chat_id,
-                        message_id=announcement.message_id,
-                        text=text,
-                        entities=message_entities,
-                        link_preview_options=LinkPreviewOptions(is_disabled=True),
-                    )
-            except TelegramBadRequest as exc:
-                if "not modified" not in str(exc).casefold():
-                    await self._set_job_error(job_id, f"Telegram: {exc}")
-                    return
-
-            now = datetime.utcnow()
-            await session.execute(
-                update(TelegramPostEditOperation)
-                .where(
-                    TelegramPostEditOperation.job_id == job_id,
-                    TelegramPostEditOperation.status == "applied",
-                )
-                .values(status="undone")
-            )
-            await session.execute(
-                update(TelegramAnnouncement)
-                .where(TelegramAnnouncement.id == announcement.id)
-                .values(
-                    status="observed",
-                    edited_text=None,
-                    manually_edited=False,
-                    text_snapshot=text if not announcement.media_kind else announcement.text_snapshot,
-                    caption_snapshot=text if announcement.media_kind else announcement.caption_snapshot,
-                    text_entities_snapshot=(
-                        announcement.original_entities
-                        if not announcement.media_kind
-                        else announcement.text_entities_snapshot
-                    ),
-                    caption_entities_snapshot=(
-                        announcement.original_entities
-                        if announcement.media_kind
-                        else announcement.caption_entities_snapshot
-                    ),
-                    updated_at=now,
-                )
-            )
-            await session.execute(
-                update(TelegramAnnouncementVod)
-                .where(TelegramAnnouncementVod.id == job_id)
-                .values(
-                    status="undone",
-                    undone_at=now,
-                    applied_text=None,
-                    applied_entities=None,
-                    last_error=None,
-                    updated_at=now,
-                )
-            )
-            await session.commit()
-            logger.info("Announcement %s restored to original", announcement.id)
-
-    async def _set_job_error(self, job_id: int, error: str) -> None:
-        async with AsyncSessionLocal() as session:
-            await session.execute(
-                update(TelegramAnnouncementVod)
-                .where(TelegramAnnouncementVod.id == job_id)
-                .values(last_error=error, updated_at=datetime.utcnow())
-            )
-            await session.commit()
-
-    # ------------------------------------------------------------------
-    # Реакция на окончание трансляции
-    # ------------------------------------------------------------------
+    async def _set_job_error(self, job_id, error, *, session):
+        await session.execute(
+            update(TelegramAnnouncementVod)
+            .where(TelegramAnnouncementVod.id == job_id)
+            .values(last_error=error, updated_at=utc_now_naive())
+        )
 
     async def on_stream_ended(self, stream_session: dict[str, Any]) -> None:
         """`stream.offline`: ищем анонс и ставим задачу на VOD.
@@ -718,38 +473,53 @@ class TelegramService:
         if not self.enabled:
             return
 
-        try:
-            async with AsyncSessionLocal() as session:
-                claimed = await vod_jobs.claim_due(session)
-                # Только id: сессия с FOR UPDATE держит строки задач до конца,
-                # а сетевой запрос внутри цикла длится секунды и блокировал бы
-                # их всё это время.
-                job_ids = [job.id for job in claimed]
-
-            for job_id in job_ids:
-                await self._process_job(job_id)
-        except Exception:
-            logger.exception("Telegram VOD job processing failed")
-
-    async def _process_job(self, job_id: int) -> None:
-        """Одна задача в своей сессии: поиск VOD, затем правка анонса."""
         async with AsyncSessionLocal() as session:
-            job = await vod_jobs.get_by_id(session, job_id)
-            if job is None or job.status not in ("waiting", "pending_selection"):
-                return
-            try:
-                await self._process_job_in_session(session, job)
-            finally:
-                # Ошибки поиска/отсутствие VOD тоже должны сохраниться:
-                # иначе задача будет вечно висеть с прошедшим check_at.
-                await session.commit()
+            candidates = await vod_jobs.claim_due(session)
+            ids = [job.id for job in candidates]
+        await self._run_batch(ids, manual=False)
 
-    async def _process_job_in_session(self, session, job) -> None:
+    async def _process_job(self, job_id: int, *, manual=False, scheduled=False) -> None:
+        async with AsyncSessionLocal() as session:
+            claim = await edit_queue.reserve(session, job_id, manual=manual, scheduled=scheduled)
+            if claim is None:
+                return
+            job, command = claim
+            token = job.claim_id
+            try:
+                await edit_queue.verify(session, job)
+                if self.bot is None or self._http is None:
+                    await edit_queue.abandon(session, job)
+                elif command in ("restore", "undo"):
+                    await self._reverse(session, job, command)
+                else:
+                    await self._process_job_in_session(session, job, manual=manual)
+                if job.claim_id is not None:
+                    edit_queue.release(job)
+                await session.commit()
+            except edit_queue.LostClaim:
+                await edit_queue.abort(session, job_id, token)
+            except (Exception, asyncio.CancelledError):
+                await edit_queue.abort(session, job_id, token)
+                raise
+
+    async def _lookup(self, session, job):
+        await session.commit()
+        try:
+            return await fetch_vods_for_stream(
+                session=self._http,
+                channel_login=self.channel_login,
+                stream_id=job.stream_id,
+                client_id=settings.CLIENT_ID,
+            )
+        finally:
+            await edit_queue.verify(session, job)
+
+    async def _process_job_in_session(self, session, job, *, manual=False) -> None:
         """Одна задача: поиск VOD, затем правка анонса."""
         attempts = (job.attempts or 0) + 1
 
         settings_row = await post_edit_store.get_settings(session)
-        if not settings_row.enabled:
+        if not manual and not settings_row.enabled:
             logger.info("Post-stream editing is disabled, leaving job %s waiting", job.id)
             return
 
@@ -764,13 +534,13 @@ class TelegramService:
         )
         if recording is None:
             try:
-                vods = await fetch_vods_for_stream(
-                    session=self._http,
-                    channel_login=self.channel_login,
-                    stream_id=job.stream_id,
-                    client_id=settings.CLIENT_ID,
-                )
+                vods = await self._lookup(session, job)
+            except edit_queue.LostClaim:
+                raise
             except VodLookupError as exc:
+                if manual:
+                    job.last_error = str(exc)
+                    return
                 exhausted = await vod_jobs.mark_failed(
                     session,
                     job_id=job.id,
@@ -788,6 +558,9 @@ class TelegramService:
                 )
                 return
             except Exception as unexpected:
+                if manual:
+                    job.last_error = f"{type(unexpected).__name__}: {unexpected}"
+                    return
                 exhausted = await vod_jobs.mark_failed(
                     session,
                     job_id=job.id,
@@ -807,6 +580,9 @@ class TelegramService:
 
             vods = [vod for vod in vods if vod.get("url")]
             if not vods:
+                if manual:
+                    job.last_error = "VOD not found in channel archive"
+                    return
                 exhausted = await vod_jobs.mark_no_vod(
                     session,
                     job_id=job.id,
@@ -878,13 +654,18 @@ class TelegramService:
     async def _apply_edit(self, session, *, job, vod_urls: list[str]) -> None:
         """Пересобирает текст подписи и правит пост."""
         announcement_id = job.announcement_id
-        announcement = await announcements.get_by_id(session, announcement_id)
+        announcement = await announcements.get_by_id(session, announcement_id, lock=True)
         if announcement is None:
-            await self._set_job_error(job.id, "Announcement not found")
+            await self._set_job_error(job.id, "Announcement not found", session=session)
             return
 
         if announcement.status == "skipped" or announcement.manually_edited:
-            await self._set_job_error(job.id, "Пост изменён вручную")
+            await self._set_job_error(job.id, "Пост изменён вручную", session=session)
+            return
+        if edit_queue.post_changed(job, announcement):
+            job.status = "edit_failed"
+            job.check_at = None
+            job.last_error = "Пост изменился после запроса. Сверьте его перед повтором."
             return
 
         settings_row = await post_edit_store.get_settings(session)
@@ -896,129 +677,64 @@ class TelegramService:
                 media_kind=announcement.media_kind,
             )
         except ValueError as exc:
-            await self._set_job_error(job.id, f"Некорректный шаблон: {exc}")
+            await self._set_job_error(job.id, f"Некорректный шаблон: {exc}", session=session)
             return
 
         if not text:
-            await self._set_job_error(job.id, "Шаблон дал пустой текст")
+            await self._set_job_error(job.id, "Шаблон дал пустой текст", session=session)
             return
 
-        before_text, before_entities = announcements.snapshot_of(announcement)
-        after_entities = announcements.dump_entities(entities)
-        now = datetime.utcnow()
+        await self._send_edit(session, job, announcement, "publish", text, entities)
 
+    async def _send_edit(self, session, job, post, kind, text, entities):
+        message_entities = [MessageEntity(**entity) for entity in entities] or None
+        before, before_entities = announcements.snapshot_of(post)
         operation = TelegramPostEditOperation(
-            job_id=job.id,
-            announcement_id=announcement_id,
-            kind="publish",
-            status="queued",
-            before_text=before_text,
-            before_entities=announcements.dump_entities(before_entities),
-            after_text=text,
-            after_entities=after_entities,
-            created_at=now,
+            job_id=job.id, announcement_id=post.id, kind=kind, status="queued",
+            before_text=before, before_entities=announcements.dump_entities(before_entities),
+            after_text=text, after_entities=announcements.dump_entities(entities),
+            requested_by_user_id=job.requested_by_user_id, created_at=utc_now_naive(),
         )
         session.add(operation)
-        await session.execute(
-            update(TelegramAnnouncementVod)
-            .where(TelegramAnnouncementVod.id == job.id)
-            .values(status="applying", last_error=None, updated_at=now)
-        )
+        previous_status = job.status
+        job.status = "applying"
+        job.last_error = None
+        job.claimed_at = job.updated_at = operation.created_at
+        edit_queue.clear_request(job)
+        # The journal must be durable before Telegram can see the request.
         await session.commit()
 
-        bot = self.bot
-        if bot is None:
-            await self._finish_operation(
-                operation.id, job.id, success=False, error="Telegram bot is not started"
-            )
-            return
-
-        message_entities = [MessageEntity(**entity) for entity in entities] or None
+        error = None
         try:
-            if announcement.media_kind:
-                await bot.edit_message_caption(
-                    chat_id=announcement.chat_id,
-                    message_id=announcement.message_id,
-                    caption=text,
-                    caption_entities=message_entities,
+            if post.media_kind:
+                await self.bot.edit_message_caption(
+                    chat_id=post.chat_id, message_id=post.message_id,
+                    caption=text, caption_entities=message_entities,
                 )
             else:
-                await bot.edit_message_text(
-                    chat_id=announcement.chat_id,
-                    message_id=announcement.message_id,
-                    text=text,
-                    entities=message_entities,
-                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                await self.bot.edit_message_text(
+                    chat_id=post.chat_id, message_id=post.message_id, text=text,
+                    entities=message_entities, link_preview_options=LinkPreviewOptions(is_disabled=True),
                 )
         except TelegramBadRequest as exc:
             if "not modified" not in str(exc).casefold():
-                logger.error(
-                    "Telegram rejected edit of announcement %s: %s",
-                    announcement_id,
-                    exc,
-                )
-                await self._finish_operation(
-                    operation.id, job.id, success=False, error=f"Telegram: {exc}"
-                )
-                return
+                error = f"Telegram: {exc}"
 
-        await announcements.mark_edited(
-            session,
-            announcement_id=announcement_id,
-            text=text,
-        )
-        await session.commit()
-        await self._finish_operation(
-            operation.id,
-            job.id,
-            success=True,
-            applied_text=text,
-            applied_entities=after_entities,
-        )
-        logger.info(
-            "Announcement %s updated with %s VOD link(s): %s",
-            announcement_id,
-            len(vod_urls),
-            text,
-        )
+        await edit_queue.verify(session, job)
+        await session.refresh(post, with_for_update=True)
+        if post.manually_edited or post.status == "skipped":
+            await edit_queue.abandon(session, job)
+            return
+        now = utc_now_naive()
+        job.updated_at = now
+        if error:
+            operation.status = "failed"
+            operation.error = job.last_error = error
+            job.status = "edit_failed" if kind == "publish" else previous_status
+            return
 
-    async def _finish_operation(
-        self,
-        operation_id: int,
-        job_id: int,
-        *,
-        success: bool,
-        error: str | None = None,
-        applied_text: str | None = None,
-        applied_entities: str | None = None,
-    ) -> None:
-        async with AsyncSessionLocal() as session:
-            now = datetime.utcnow()
-            operation = await session.get(TelegramPostEditOperation, operation_id)
-            if operation is not None:
-                operation.status = "applied" if success else "failed"
-                operation.error = error
-                operation.applied_at = now if success else None
-            values = {
-                "status": "edited" if success else "edit_failed",
-                "last_error": error,
-                "updated_at": now,
-            }
-            if success:
-                values.update(
-                    applied_at=now,
-                    applied_text=applied_text,
-                    applied_entities=applied_entities,
-                    undone_at=None,
-                )
-            await session.execute(
-                update(TelegramAnnouncementVod)
-                .where(TelegramAnnouncementVod.id == job_id)
-                .values(**values)
-            )
-            await session.commit()
+        await edit_queue.complete(session, job, post, operation)
 
-    # ------------------------------------------------------------------
     # Служебное
     # ------------------------------------------------------------------
 

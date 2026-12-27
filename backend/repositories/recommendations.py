@@ -1,11 +1,11 @@
 """Recommendations query layer — mirrors sheets_recommendations.py without Google Sheets."""
 from __future__ import annotations
 
-from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataIGDB,
@@ -45,20 +45,26 @@ def _twitch_user_ids_subquery():
     )
 
 
-async def list_recommendations_filter_options(session: AsyncSession) -> dict:
-    """Опции фильтров раздела «Советы»: теги и рекомендовавшие."""
-    twitch_ids = _twitch_user_ids_subquery()
+def _visible_games(*columns):
+    """Единый набор игр для списка советов и доступных фильтров."""
     subq = (
         select(game_recommendations.c.game_id)
-        .where(game_recommendations.c.user_id.notin_(twitch_ids))
-        .group_by(game_recommendations.c.game_id)
-        .having(func.count() > 0)
+        .where(game_recommendations.c.user_id.notin_(_twitch_user_ids_subquery()))
     )
-    games = select(Game.id.label("id")).where(
-        Game.id.in_(subq),
-        GameMetadataIGDB.release_date.is_not(None),
-        GameMetadataIGDB.release_date <= datetime.utcnow(),
+    return (
+        select(*columns)
+        .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
+        .where(
+            Game.id.in_(subq),
+            GameMetadataIGDB.release_date <= utc_now_naive(),
+            ~select(StreamGame.stream_id).where(StreamGame.game_id == Game.id).exists(),
+        )
     )
+
+
+async def list_recommendations_filter_options(session: AsyncSession) -> dict:
+    """Опции фильтров раздела «Советы»: теги и рекомендовавшие."""
+    games = _visible_games(Game.id.label("id"))
     return await filter_options_for_games(session, games, exclude_twitch=True)
 
 
@@ -74,14 +80,7 @@ async def list_recommendations(
     Возвращает `(items, total, total_all, aggregates)`.
     """
     query = query or ListQuery()
-    now = datetime.utcnow()
     twitch_ids = _twitch_user_ids_subquery()
-    subq = (
-        select(game_recommendations.c.game_id)
-        .where(game_recommendations.c.user_id.notin_(twitch_ids))
-        .group_by(game_recommendations.c.game_id)
-        .having(func.count() > 0)
-    )
     # Сколько рекомендаций у игры (без псевдопользователя Twitch).
     votes_count = (
         select(func.count())
@@ -92,29 +91,17 @@ async def list_recommendations(
         )
         .scalar_subquery()
     )
-    base = (
-        select(
-            Game.id.label("id"),
-            Game.name.label("name"),
-            GameMetadataIGDB.release_date.label("release_date"),
-            GameMetadataIGDB.steam_url.label("steam_url"),
-            GameMetadataIGDB.igdb_score.label("igdb_score"),
-            game_cover_url_expression(Game.id).label("cover_url"),
-            GameMetadataIGDB.description_ru.label("description_ru"),
-            GameMetadataIGDB.description_short.label("description_short"),
-            GameMetadataIGDB.description_en.label("description_en"),
-            votes_count.label("votes_count"),
-        )
-        .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
-        .where(
-            Game.id.in_(subq),
-            GameMetadataIGDB.release_date.is_not(None),
-            GameMetadataIGDB.release_date <= now,
-            # Игры, по которым уже стримили, в «Советы» не показываем.
-            ~select(StreamGame.stream_id)
-            .where(StreamGame.game_id == Game.id)
-            .exists(),
-        )
+    base = _visible_games(
+        Game.id.label("id"),
+        Game.name.label("name"),
+        GameMetadataIGDB.release_date.label("release_date"),
+        GameMetadataIGDB.steam_url.label("steam_url"),
+        GameMetadataIGDB.igdb_score.label("igdb_score"),
+        game_cover_url_expression(Game.id).label("cover_url"),
+        GameMetadataIGDB.description_ru.label("description_ru"),
+        GameMetadataIGDB.description_short.label("description_short"),
+        GameMetadataIGDB.description_en.label("description_en"),
+        votes_count.label("votes_count"),
     )
     sq = base.subquery()
 

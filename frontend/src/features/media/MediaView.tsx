@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { ArrowDownWideNarrow, CalendarDays, Pencil, Plus } from 'lucide-react'
@@ -47,18 +47,12 @@ export function MediaView({ section }: { section: MediaSection }) {
   const { canEdit } = useAuth()
   const [offset, setOffset] = useOffset()
   const [searchParams, setSearchParams] = useSearchParams()
-  const [search, setSearchState] = useState(() => searchParams.get('search') ?? '')
-  const [period, setPeriod] = useState<ClipPeriod>(() => {
-    const initial = searchParams.get('period')
-    return CLIP_PERIODS.some((item) => item.key === initial)
-      ? (initial as ClipPeriod)
-      : 'week'
-  })
-  const [activeFilters, setActiveFilters] = useState(() =>
-    searchParams.getAll('filters'),
-  )
-  const initialSort = searchParams.get('sort') as MediaSort | 'date_asc' | null
-  const [sort, setSortState] = useState<MediaSort | 'date_asc'>(initialSort ?? (isClips ? 'views' : 'date'))
+  const search = searchParams.get('search') ?? ''
+  const requestedPeriod = searchParams.get('period')
+  const period: ClipPeriod = CLIP_PERIODS.find((item) => item.key === requestedPeriod)?.key ?? 'week'
+  const activeFilters = useMemo(() => searchParams.getAll('filters'), [searchParams])
+  const sort = (searchParams.get('sort') as MediaSort | 'date_asc' | null)
+    ?? (isClips ? 'views' : 'date')
   const apiSort: MediaSort = sort === 'date_asc' ? 'date' : sort
   const apiDirection: 'asc' | 'desc' = sort === 'date_asc' ? 'asc' : 'desc'
   const [selectedItem, setSelectedItem] = useState<MediaItem | null>(null)
@@ -69,18 +63,7 @@ export function MediaView({ section }: { section: MediaSection }) {
   const [editMode, setEditMode] = useState(false)
   const debouncedSearch = useDebouncedValue(search, 250)
 
-  useEffect(() => {
-    setSearchState(searchParams.get('search') ?? '')
-    setActiveFilters(searchParams.getAll('filters'))
-    const nextPeriod = searchParams.get('period')
-    if (CLIP_PERIODS.some((item) => item.key === nextPeriod)) setPeriod(nextPeriod as ClipPeriod)
-    else if (isClips) setPeriod('week')
-    const nextSort = searchParams.get('sort') as MediaSort | 'date_asc' | null
-    setSortState(nextSort ?? (isClips ? 'views' : 'date'))
-  }, [isClips, searchParams])
-
   const setSearch = (value: string) => {
-    setSearchState(value)
     setSearchParams((previous) => {
       const updated = new URLSearchParams(previous)
       if (value.trim()) updated.set('search', value)
@@ -90,7 +73,6 @@ export function MediaView({ section }: { section: MediaSection }) {
     }, { replace: true })
   }
   const setSort = (value: MediaSort | 'date_asc') => {
-    setSortState(value)
     setSearchParams((previous) => {
       const updated = new URLSearchParams(previous)
       if ((isClips && value === 'views') || (!isClips && value === 'date')) updated.delete('sort')
@@ -105,7 +87,6 @@ export function MediaView({ section }: { section: MediaSection }) {
       const next = activeFilters.includes(key)
         ? activeFilters.filter((item) => item !== key)
         : [...activeFilters, key]
-      setActiveFilters(next)
       setSearchParams(
         (previous) => {
           const updated = new URLSearchParams(previous)
@@ -120,7 +101,6 @@ export function MediaView({ section }: { section: MediaSection }) {
     [activeFilters, setSearchParams],
   )
   const clearFilters = useCallback(() => {
-    setActiveFilters([])
     setSearchParams(
       (previous) => {
         const updated = new URLSearchParams(previous)
@@ -132,7 +112,6 @@ export function MediaView({ section }: { section: MediaSection }) {
     )
   }, [setSearchParams])
   const changePeriod = (next: ClipPeriod) => {
-    setPeriod(next)
     setSearchParams(
       (previous) => {
         const updated = new URLSearchParams(previous)

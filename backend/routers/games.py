@@ -1,12 +1,12 @@
 """Games endpoints."""
 from __future__ import annotations
 
-from datetime import datetime
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy import delete, select
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMediaAsset,
@@ -14,6 +14,8 @@ from database.models import (
     GameMetadataIGDB,
     streamer_games,
 )
+from backend.catalog_load import catalog_write, manual_refresh, shared_page
+from database.db import limit_editor_lock_wait
 from backend.deps import EditorDep, SessionDep, StreamerIdDep
 from backend.repositories import games as repo
 from backend.repositories.list_query import parse_list_query
@@ -47,6 +49,7 @@ from services.media_asset_service import (
     public_asset_url,
     set_game_media,
 )
+from services.hltb_service import hltb_refresh_due, schedule_hltb_refresh
 
 router = APIRouter(prefix="/games", tags=["games"])
 
@@ -89,8 +92,12 @@ async def list_games(
         filters=filters,
         default_direction="desc",
     )
-    items, total, total_all, aggregates = await repo.list_games(
-        session, streamer_id=streamer_id, limit=limit, offset=offset, query=query
+    # A cold streamer lookup may have checked out a connection. Don't queue with it.
+    if session.in_transaction():
+        await session.rollback()
+    items, total, total_all, aggregates = await shared_page(
+        ("list", streamer_id, query.search, query.sort, query.direction, tuple(query.filters), limit, offset),
+        lambda: repo.list_games(session, streamer_id=streamer_id, limit=limit, offset=offset, query=query),
     )
     return Page[GameView](
         items=[_view(item) for item in items],
@@ -138,6 +145,13 @@ async def refresh_game_igdb(
             detail="Игра не найдена.",
         )
 
+    # Return the connection before waiting for the provider.
+    await session.commit()
+    with manual_refresh(game_id):
+        return await _refresh_igdb(session, game_id, body)
+
+
+async def _refresh_igdb(session, game_id: int, body: GameIGDBRefreshIn) -> GameIGDBRefreshOut:
     from services.game_metadata_service import (
         IGDBGameNotFound,
         IGDBMappingConflict,
@@ -155,7 +169,7 @@ async def refresh_game_igdb(
         )
     except InvalidIGDBReference as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(error),
         ) from error
     except IGDBGameNotFound as error:
@@ -195,7 +209,9 @@ async def refresh_game_hltb(
 
     from services.hltb_service import refresh_hltb_for_game
 
-    result = await refresh_hltb_for_game(game_id)
+    await session.commit()
+    with manual_refresh(game_id):
+        result = await refresh_hltb_for_game(game_id)
     if result is None:
         raise HTTPException(
             status_code=502,
@@ -379,15 +395,17 @@ async def update_game_tags(
     session: SessionDep,
     _actor: EditorDep,
 ) -> GameTagsView:
-    item = await repo.update_game_tags(
-        session,
-        game_id,
-        genres=body.genres,
-        platforms=body.platforms,
-    )
-    if item is None:
-        raise HTTPException(status_code=404, detail="Игра не найдена.")
-    await session.commit()
+    with catalog_write():
+        await limit_editor_lock_wait(session)
+        item = await repo.update_game_tags(
+            session,
+            game_id,
+            genres=body.genres,
+            platforms=body.platforms,
+        )
+        if item is None:
+            raise HTTPException(status_code=404, detail="Игра не найдена.")
+        await session.commit()
     return GameTagsView(**item)
 
 
@@ -453,9 +471,18 @@ async def get_game(
     session: SessionDep,
     streamer_id: StreamerIdDep,
 ) -> GameDetail:
-    item = await repo.get_game(session, game_id, streamer_id=streamer_id)
+    if session.in_transaction():
+        await session.rollback()
+    item = await shared_page(
+        ("game", streamer_id, game_id),
+        lambda: repo.get_game(session, game_id, streamer_id=streamer_id),
+    )
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Игра не найдена.")
+    if item.get("has_hltb_metadata") and hltb_refresh_due(
+        item["hltb_synced_at"], item["hltb_last_refresh_attempt_at"],
+    ):
+        schedule_hltb_refresh(game_id)
     return GameDetail(
         id=item["id"],
         name=item["name"],
@@ -535,7 +562,7 @@ async def update_streamer_state(
         game_id=game_id,
         liked=body.liked,
         completed=body.completed,
-        updated_at=datetime.utcnow(),
+        updated_at=utc_now_naive(),
     )
     stmt = stmt.on_conflict_do_update(
         index_elements=[streamer_games.c.streamer_id, streamer_games.c.game_id],

@@ -26,7 +26,7 @@ import type { GameReviewLink } from '@/api/types'
 export function useGamesList(params: ListParams) {
   return useQuery({
     queryKey: ['games', 'list', params],
-    queryFn: () => listGames(params),
+    queryFn: ({ signal }) => listGames(params, signal),
     placeholderData: (previous) => previous,
   })
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, call
 import aiohttp
 import pytest
 
+from pipeline.delivery.json_twitchtracker import write_streams_json
 from pipeline.ingest import hltb_client, igdb_api, twitchtracker_parser
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -78,6 +80,25 @@ def test_twitchtracker_stream_page_rejects_concatenated_page_fixture(tmp_path):
         twitchtracker_parser.parse_stream_page_html(concatenated)
 
 
+def test_tracker_incomplete_html_keeps_zero_distinct_from_missing(tmp_path):
+    path = tmp_path / "streams.html"
+    path.write_text(
+        '<table id="streams"><tr><td>01/Jan/2026 23:30</td><td></td><td>0</td>'
+        '<td>5</td><td></td><td>0</td><td></td><td></td></tr></table>', encoding="utf8",
+    )
+    [row] = twitchtracker_parser.parse_stream_file(path=path)
+    assert (row.duration_hours, row.avg_viewers, row.max_viewers, row.followers, row.views) == (
+        None, 0, 5, None, 0,
+    )
+    archive = tmp_path / "streams.json"
+    write_streams_json(archive, [row])
+    assert twitchtracker_parser.load_streams_json(archive) == [row]
+    original = replace(row, title="Manual", games=["Portal"], followers=2, duration_hours=1.5, views=44)
+    write_streams_json(archive, [original])
+    write_streams_json(archive, [row], merge_existing=True)
+    assert twitchtracker_parser.load_streams_json(archive) == [replace(original, views=0)]
+
+
 def test_twitchtracker_numeric_helpers_parse_formatted_values_and_reject_bad_dates():
     assert twitchtracker_parser.clean_int("1,234") == 1234
     assert twitchtracker_parser.clean_float("1,234.5") == 1234.5
@@ -118,6 +139,9 @@ class _Response:
     async def json(self):
         return self.payload
 
+    async def read(self):
+        return b""
+
 
 class _HttpSession:
     def __init__(self, responses):
@@ -157,7 +181,7 @@ async def test_igdb_query_refreshes_expired_token_then_returns_dict_rows(monkeyp
     assert len(session.calls) == 2
     assert session.calls[0][1] == b"fields id;"
     assert session.calls[1][2] == {"token": "new"}
-    auth.assert_has_awaits([call(), call(force_refresh=True)])
+    auth.assert_has_awaits([call(), call(force_refresh=True, rejected=None)])
 
 
 @pytest.mark.asyncio
@@ -169,7 +193,7 @@ async def test_igdb_query_retries_rate_limit_and_handles_non_list_json(monkeypat
 
     result = await igdb_api._igdb_query(_igdb_state(), session, "query")
 
-    assert result == []
+    assert result is None
     assert len(session.calls) == 2
     sleep.assert_awaited_once()
 
@@ -181,9 +205,11 @@ async def test_igdb_query_retries_client_errors_without_leaking_exceptions(monke
     sleep = AsyncMock()
     monkeypatch.setattr(igdb_api.asyncio, "sleep", sleep)
 
-    assert await igdb_api._igdb_query(_igdb_state(), session, "query") == []
+    state = _igdb_state()
+    assert await igdb_api._igdb_query(state, session, "query") is None
     assert len(session.calls) == 5
-    assert sleep.await_count == 5
+    assert state.rate.acquire.await_count == 5
+    assert sleep.await_count == 4
 
 
 class _ClientSession:

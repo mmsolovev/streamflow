@@ -92,13 +92,16 @@ async def test_find_game_uses_exact_query_then_canonical_name_fallback(monkeypat
         SimpleNamespace(id=8, name="Unravel II", hltb_metadata=None),
         SimpleNamespace(id=3, name="Unravel Two", hltb_metadata=SimpleNamespace()),
     ]
-    fallback_session = FakeSession([FakeResult(rows=[]), FakeResult(rows=candidates)])
+    fallback_session = FakeSession([
+        FakeResult(rows=[]), FakeResult(rows=candidates), FakeResult(rows=[candidates[1]])
+    ])
     monkeypatch.setattr(hltb_service, "AsyncSessionLocal", lambda: fallback_session)
 
     result = await hltb_service._find_game("UNRAVEL 2")
 
     assert result is candidates[1]
-    assert len(fallback_session.statements) == 2
+    assert len(fallback_session.statements) == 3
+    assert list(fallback_session.statements[1].selected_columns.keys()) == ["id", "name"]
 
 
 @pytest.mark.asyncio
@@ -159,6 +162,7 @@ async def test_store_and_return_uses_existing_game_session_without_network_or_re
     patch_hltb = AsyncMock()
     monkeypatch.setattr(hltb_service, "apply_hltb_patch", patch_hltb)
     enrich_igdb = AsyncMock()
+    monkeypatch.setattr(hltb_service, "fetch_igdb_metadata", AsyncMock(return_value=None))
     monkeypatch.setattr(hltb_service, "_apply_igdb_enrichment", enrich_igdb)
 
     message, error = await hltb_service._store_and_return(
@@ -170,5 +174,5 @@ async def test_store_and_return_uses_existing_game_session_without_network_or_re
     assert error is None
     assert message.startswith("Прохождение Unravel Two")
     patch_hltb.assert_awaited_once()
-    enrich_igdb.assert_awaited_once_with(session, 7, "Unravel Two")
+    enrich_igdb.assert_awaited_once_with(session, 7, None)
     assert session.commits == 1

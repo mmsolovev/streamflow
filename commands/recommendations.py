@@ -1,6 +1,7 @@
 from twitchio.ext import commands
 
 from config.settings import RECOMMENDATIONS_STREAMER_DISPLAY_NAME, RECOMMENDATIONS_STREAMER_LOGIN
+from services.authz_service import project_write_blocked
 from services.command_registry import register_command
 from services.chat_service import ensure_recommendation_batch, queue_recommendation_chat_message
 from services.recommendations_service import (
@@ -30,15 +31,16 @@ def setup(bot):
 
     @commands.command(name="рек")
     async def recommendations_command(ctx, *, game_query: str = None):
+        game_query = (game_query or "").strip()
+        if game_query and project_write_blocked(getattr(ctx.author, "id", None)):
+            return
         if not check_cooldown(ctx, "рек", 1):
             return
 
-        game_query = (game_query or "").strip()
         if not game_query:
             await ctx.send(build_recommendations_help_message())
             return
 
-        await human_delay()
         user_login = ctx.author.name
         user_display_name = getattr(ctx.author, "display_name", None) or ctx.author.name
 
@@ -46,6 +48,7 @@ def setup(bot):
             result = await delete_own_last_recommendation(user_login=user_login)
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_last")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -60,6 +63,7 @@ def setup(bot):
             )
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_admin")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -86,6 +90,7 @@ def setup(bot):
                 )
                 return
 
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -96,6 +101,7 @@ def setup(bot):
             )
             if result.outcome == "deleted":
                 await _schedule_recommendation_sheets_sync(ctx, "recommendation_deleted_by_title")
+            await human_delay()
             await ctx.send(result.message)
             return
 
@@ -117,6 +123,7 @@ def setup(bot):
             )
             return
 
+        await human_delay()
         await ctx.send(result.message)
 
     bot.add_command(recommendations_command)

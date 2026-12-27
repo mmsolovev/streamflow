@@ -4,7 +4,7 @@ from services.command_registry import register_command
 from services.streams_service import build_stream_response, build_streams_help_message
 from utils.args import clean_text
 from utils.cooldowns import check_cooldown
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 
 
 def setup(bot):
@@ -21,14 +21,13 @@ def setup(bot):
         if not check_cooldown(ctx, "стримы", 5):
             return
 
-        await human_delay()
-
         date_query = clean_text(date_query)
 
         if not date_query:
+            await human_delay()
             await ctx.send(build_streams_help_message())
             return
 
-        await ctx.send(await build_stream_response(date_query))
+        await ctx.send(await with_reply_delay(build_stream_response(date_query), human_delay))
 
     bot.add_command(streams_command)

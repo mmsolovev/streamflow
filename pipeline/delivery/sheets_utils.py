@@ -8,11 +8,42 @@ This module combines:
 - small helpers shared by multiple Sheets exporters
 """
 
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 import re
 
+from gspread.exceptions import WorksheetNotFound
+from sqlalchemy import func, select
+
 from services.sheets_service import get_client
+from config import settings
 from config.settings import SPREADSHEET_NAME
+from database.db import async_engine
+
+
+@asynccontextmanager
+async def sheets_publish_slot():
+    """Coordinate scheduled publication with the existing bot publisher."""
+    if not settings.DATA_SYNC_SHEETS_ENABLED:
+        yield True
+        return
+    key = (4701, 2)
+    async with async_engine.connect() as connection:
+        acquired = await connection.scalar(select(func.pg_try_advisory_lock(*key)))
+        try:
+            await connection.commit()
+            yield acquired
+        finally:
+            if acquired:
+                try:
+                    await connection.execute(select(func.pg_advisory_unlock(*key)))
+                    await connection.commit()
+                except BaseException:
+                    await connection.invalidate()
+                    raise
 
 
 def format_dt(dt: datetime | None, with_time: bool = False) -> str:
@@ -52,12 +83,108 @@ def upload_table(
     print(f"Uploaded {len(rows)} rows to '{sheet_name}'")
 
 
-def get_or_create_worksheet(client, sheet_name: str, *, rows: str = "1000", cols: str = "20"):
-    spreadsheet = client.open(SPREADSHEET_NAME)
+def open_spreadsheet():
+    return get_client().open(SPREADSHEET_NAME)
+
+
+def get_or_create_worksheet(spreadsheet, sheet_name: str, *, rows: str = "1000", cols: str = "20"):
     try:
         return spreadsheet.worksheet(sheet_name)
-    except Exception:
+    except WorksheetNotFound:
         return spreadsheet.add_worksheet(title=sheet_name, rows=rows, cols=cols)
+
+
+@dataclass(frozen=True)
+class Links:
+    """Several labeled links sharing one cell."""
+
+    items: tuple[tuple[str, str], ...]
+
+
+def _cell_data(value, *, formula: bool) -> dict:
+    if isinstance(value, Links):
+        text = ""
+        runs = []
+        for label, url in value.items:
+            if not url:
+                continue
+            if text:
+                text += "\n"
+            # Sheets measures textFormatRuns offsets in UTF-16 code units.
+            start = len(text.encode("utf-16-le")) // 2
+            runs.append({"startIndex": start, "format": {"link": {"uri": url}}})
+            text += label.replace("\n", " ").strip() or url
+        if not text:
+            return {}
+        return {"userEnteredValue": {"stringValue": text}, "textFormatRuns": runs}
+    if value is None or value == "":
+        return {}
+    if isinstance(value, bool):
+        entered = {"boolValue": value}
+    elif isinstance(value, (int, float, Decimal)):
+        entered = {"numberValue": float(value)}
+    elif formula and isinstance(value, str) and value.startswith("="):
+        entered = {"formulaValue": value}
+    else:
+        entered = {"stringValue": str(value)}
+    return {"userEnteredValue": entered}
+
+
+def replace_table_rows(
+    sheet,
+    rows: list[list],
+    *,
+    width: int,
+    start_row: int = 9,
+    formula_columns: tuple[int, ...] = (),
+    hyperlink_columns: tuple[int, ...] = (),
+    merge_columns: tuple[int, int] | None = None,
+    unmerge_body: bool = False,
+    layout: tuple[dict, ...] = (),
+    format_rows: Callable | None = None,
+) -> None:
+    """Replace the managed grid range atomically, including any stale tail."""
+    first = start_row - 1
+    end = first + len(rows)
+    row_count = max(sheet.row_count, end)
+    if format_rows:
+        if row_count > sheet.row_count:
+            sheet.resize(rows=row_count)
+        format_rows(sheet, len(rows))
+
+    requests = []
+    if row_count > sheet.row_count:
+        requests.append({"appendDimension": {
+            "sheetId": sheet.id, "dimension": "ROWS", "length": row_count - sheet.row_count,
+        }})
+    grid = {"sheetId": sheet.id, "startRowIndex": first, "endRowIndex": row_count,
+            "startColumnIndex": 0, "endColumnIndex": width}
+    if unmerge_body:
+        requests.append({"unmergeCells": {"range": grid}})
+    if merge_columns:
+        merged = dict(grid, startColumnIndex=merge_columns[0], endColumnIndex=merge_columns[1])
+        requests.append({"unmergeCells": {"range": merged}})
+    for column in hyperlink_columns if rows else ():
+        link_range = dict(grid, endRowIndex=end, startColumnIndex=column, endColumnIndex=column + 1)
+        # Changing the display type alone leaves unchanged HYPERLINK formulas inactive.
+        requests.extend([
+            {"repeatCell": {
+                "range": link_range,
+                "cell": {"userEnteredFormat": {"hyperlinkDisplayType": "LINKED"}},
+                "fields": "userEnteredFormat.hyperlinkDisplayType",
+            }},
+            {"updateCells": {"range": link_range, "fields": "userEnteredValue,textFormatRuns"}},
+        ])
+    requests.append({"updateCells": {
+        "range": grid,
+        "rows": [{"values": [
+            _cell_data(value, formula=index in formula_columns) for index, value in enumerate(row)
+        ]} for row in rows],
+        "fields": "userEnteredValue,textFormatRuns",
+    }})
+    if merge_columns and rows:
+        requests.append({"mergeCells": {"range": dict(merged, endRowIndex=end), "mergeType": "MERGE_ROWS"}})
+    sheet.spreadsheet.batch_update({"requests": requests + list(layout)})
 
 
 def protect_columns(
@@ -200,6 +327,7 @@ __all__ = [
     "format_rating_value",
     "get_client",
     "get_or_create_worksheet",
+    "open_spreadsheet",
     "protect_columns",
     "upload_table",
 ]

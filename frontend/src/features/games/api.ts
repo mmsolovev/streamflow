@@ -21,8 +21,8 @@ export interface ListParams {
 }
 
 /** Список игр: поиск, фильтры, сортировка и пагинация — на сервере. */
-export function listGames(params: ListParams): Promise<GamesPage> {
-  return api.get<GamesPage>('/games', { params }).then((response) => response.data)
+export function listGames(params: ListParams, signal?: AbortSignal): Promise<GamesPage> {
+  return api.get<GamesPage>('/games', { params, signal }).then((response) => response.data)
 }
 
 /** Доступные значения тегов — для меню фильтров. */

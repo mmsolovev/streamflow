@@ -42,7 +42,7 @@ class RecommendationAddBody(BaseModel):
     igdb_id: Optional[str] = None
     # Комментарий пользователя для recommendation_note
     note: Optional[str] = None
-    # Логин пользователя, от имени которого добавить рекомендацию (только для админов).
+    # Для добавления от чужого имени требуется EDIT_TABLES.
     user_login: Optional[str] = None
 
 

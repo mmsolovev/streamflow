@@ -1,9 +1,6 @@
-import asyncio
-
-import aiohttp
-
 import config.settings as settings
-from services.twitch_service import get_app_access_token
+from services import twitch_http
+from services.twitch_service import get_app_access_token, invalidate_app_token
 from utils.logger import get_logger
 
 logger = get_logger("chat_sender")
@@ -13,7 +10,6 @@ USERS_URL = "https://api.twitch.tv/helix/users"
 MAX_MESSAGE_LENGTH = 500
 
 _id_cache: dict[str, str] = {}
-_id_lock = asyncio.Lock()
 
 
 def _truncate_message(message: str) -> str:
@@ -27,11 +23,17 @@ async def resolve_user_id(login: str) -> str | None:
     if login in _id_cache:
         return _id_cache[login]
 
+    return await twitch_http.shared_read("chat-user", login, lambda: _fetch_user_id(login))
+
+
+async def _fetch_user_id(login: str) -> str | None:
     token = await get_app_access_token()
     headers = {"Client-ID": settings.CLIENT_ID, "Authorization": f"Bearer {token}"}
 
-    async with aiohttp.ClientSession() as session:
+    async with twitch_http.client() as session:
         async with session.get(USERS_URL, params={"login": login}, headers=headers) as resp:
+            if resp.status == 401:
+                invalidate_app_token(token)
             if resp.status != 200:
                 logger.warning("resolve_user_id failed for %s: %s", login, resp.status)
                 return None
@@ -42,8 +44,9 @@ async def resolve_user_id(login: str) -> str | None:
         return None
 
     user_id = data["data"][0]["id"]
-    async with _id_lock:
-        _id_cache[login] = user_id
+    if len(_id_cache) >= 1024:
+        _id_cache.pop(next(iter(_id_cache)))
+    _id_cache[login] = user_id
     return user_id
 
 
@@ -73,14 +76,16 @@ async def send_message(broadcaster_login: str, message: str) -> str | None:
             "message": _truncate_message(message),
         }
 
-        async with aiohttp.ClientSession() as session:
+        async with twitch_http.client() as session:
             async with session.post(CHAT_MESSAGES_URL, headers=headers, json=payload) as resp:
+                if resp.status == 401:
+                    invalidate_app_token(token)
                 body = await resp.json()
 
         if resp.status == 200 and body.get("data") and body["data"][0].get("is_sent"):
             return body["data"][0].get("message_id")
 
-        drop = body.get("data", [{}])[0].get("drop_reason")
+        drop = (body.get("data") or [{}])[0].get("drop_reason")
         logger.warning("send_message not sent: status=%s drop_reason=%s", resp.status, drop)
         return None
     except Exception as exc:

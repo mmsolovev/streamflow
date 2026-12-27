@@ -1,6 +1,7 @@
 import { SectionBar } from '@/components/layout/SectionBar'
 import { SectionPanel } from '@/components/layout/SectionPanel'
 import type { StatsSection } from '@/config/nav'
+import { CalendarView } from '@/features/calendar/CalendarView'
 import { GamesView } from '@/features/games/GamesView'
 import { HltbTable } from '@/features/hltb/HltbTable'
 import { RecommendationsView } from '@/features/recommendations/RecommendationsView'
@@ -10,6 +11,7 @@ import { MoviesView } from '@/features/movies/MoviesView'
 import type { ReactNode } from 'react'
 
 const VIEWS: Record<StatsSection, () => ReactNode> = {
+  calendar: CalendarView,
   games: GamesView,
   streams: StreamsView,
   releases: ReleasesView,

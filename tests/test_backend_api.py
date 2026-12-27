@@ -39,6 +39,9 @@ class FakeResult:
 
 
 class FakeSession:
+    def in_transaction(self):
+        return False
+
     def __init__(self, game=None, user=None, row=None):
         self._game = game
         self._user = user
@@ -430,7 +433,9 @@ def test_list_releases(client):
     assert response.json()["items"][0]["name"] == "Upcoming"
 
 
-def test_list_recommendations(client):
+def test_list_recommendations(client, monkeypatch):
+    refresh = AsyncMock(return_value=0)
+    monkeypatch.setattr("services.recommendations_service.refresh_recommendation_lifecycle", refresh)
     items = [{
         "id": 3,
         "title": "Celeste",
@@ -452,6 +457,7 @@ def test_list_recommendations(client):
         AsyncMock(return_value=(items, 1, 1, {"with_score": 0, "votes": 0})),
     ):
         response = client.get(f"{PREFIX}/recommendations")
+    refresh.assert_awaited_once()
     assert response.status_code == 200
     assert response.json()["items"][0]["votes_count"] == 2
 
@@ -563,6 +569,17 @@ def test_regular_user_cannot_change_flags(client):
     assert response.status_code == 403
 
 
+def test_recommendation_search_query(client):
+    search = AsyncMock(return_value=[SimpleNamespace(
+        source_game_id="991", title="Celeste", release_date=None, platforms_text=None, genres_text=None,
+    )])
+    with patch("backend.routers.recommendations.search_recommendation_candidates", search):
+        response = client.get(f"{PREFIX}/recommendations/search", params={"query": "Celeste"})
+    assert response.status_code == 200
+    assert response.json()["candidates"][0]["igdb_id"] == "991"
+    search.assert_awaited_once_with("Celeste")
+
+
 def test_add_recommendation(client):
     summary = SimpleNamespace(
         id=7,
@@ -661,3 +678,18 @@ def test_callback_rejects_bad_state(client):
         response = client.get(f"{PREFIX}/auth/callback?code=x&state=wrong")
     assert response.status_code == 400
     assert response.json()["detail"]["code"] == "invalid_oauth_state"
+
+
+def test_calendar_holidays_use_command_dates(client, monkeypatch):
+    from services import holiday_service
+
+    holidays = [{"name": "Первый", "desc": "Описание"}, {"name": "Второй", "desc": ""}]
+    monkeypatch.setattr(holiday_service, "_ensure_cache", AsyncMock(return_value={
+        "29-02": holidays, "01-03": holidays
+    }))
+    path = f"{PREFIX}/calendar/holidays"
+    assert client.get(path, params={"start": "2024-02-28", "end": "2024-03-01"}).json() == {
+        "2024-02-29": holidays
+    }
+    assert client.get(path, params={"start": "2025-02-28", "end": "2025-03-01"}).json() == {}
+    assert client.get(path, params={"start": "2025-01-01", "end": "2026-01-01"}).status_code == 422

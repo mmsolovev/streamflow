@@ -9,6 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from services import stream_tags as tag_rules
+from utils.time_utils import utc_now_naive
 from database.models import (
     Tag,
     Stream,
@@ -18,6 +20,7 @@ from database.models import (
     StreamRuntimeSession,
     User,
     UserProfile,
+    stream_tag_overrides,
     stream_tags,
     streamers_on_stream,
 )
@@ -327,6 +330,16 @@ async def get_current_stream(session: AsyncSession) -> dict | None:
     ).strip().lstrip("@").casefold()
     started_at = runtime_session.started_at
     duration_minutes = max(0, int((now - started_at).total_seconds() // 60))
+    mentioned_logins = extract_twitch_mentions(title)
+    mentioned_display_names: dict[str, str] = {}
+    if mentioned_logins:
+        participants = (await _participants_map(session, [stream.id])).get(stream.id, [])
+        logins = {login.casefold() for login in mentioned_logins}
+        for participant in participants:
+            login = (participant["login"] or "").casefold()
+            name = participant["display_name"]
+            if login in logins and name and not name.startswith("@"):
+                mentioned_display_names[login] = name
 
     return {
         "id": int(stream.id),
@@ -335,7 +348,8 @@ async def get_current_stream(session: AsyncSession) -> dict | None:
         "games": games,
         "duration_minutes": duration_minutes,
         "channel_url": f"https://www.twitch.tv/{channel_login}",
-        "mentioned_logins": extract_twitch_mentions(title),
+        "mentioned_logins": mentioned_logins,
+        "mentioned_display_names": mentioned_display_names,
         "last_sample_at": runtime_session.last_sample_at,
     }
 
@@ -388,42 +402,65 @@ async def get_stream_tags(session: AsyncSession, stream_id: int) -> dict | None:
         )
         .order_by(func.lower(Tag.name))
     )
+    rules = await session.execute(
+        select(Tag.name, stream_tag_overrides.c.decision)
+        .join(stream_tag_overrides, stream_tag_overrides.c.tag_id == Tag.id)
+        .where(stream_tag_overrides.c.stream_id == stream_id, Tag.tag_type.in_(["genre", "stream"]))
+        .order_by(func.lower(Tag.name))
+    )
     return {
         "stream_id": stream.id,
         "stream_title": stream.title or "",
+        "overrides": [{"name": name, "decision": decision} for name, decision in rules],
         "tags": list(result.scalars().all()),
     }
 
 
+class StreamTagsChanged(Exception):
+    """The editor opened an older version of this stream."""
+
+
 async def update_stream_tags(
-    session: AsyncSession,
-    stream_id: int,
-    tags: list[str],
+    session: AsyncSession, stream_id: int, tags: list[str], *,
+    expected_tags: list[str] | None = None, reset_tags: list[str] | None = None,
 ) -> dict | None:
-    stream = await session.get(Stream, stream_id)
+    stream = await tag_rules.lock_stream(session, stream_id)
     if stream is None:
         return None
-    await session.execute(stream_tags.delete().where(stream_tags.c.stream_id == stream_id))
-    resolved: list[int] = []
-    for name in tags:
-        item = (
-            await session.execute(
-                select(Tag)
-                .where(func.lower(Tag.name) == name.casefold())
-                .where(Tag.tag_type.in_(["genre", "stream"]))
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if item is None:
-            item = Tag(name=name, tag_type="stream", created_at=datetime.utcnow())
-            session.add(item)
-            await session.flush()
-        resolved.append(int(item.id))
-    if resolved:
-        await session.execute(
-            stream_tags.insert(),
-            [{"stream_id": stream_id, "tag_id": tag_id} for tag_id in resolved],
-        )
+    if expected_tags is not None:
+        view = await get_stream_tags(session, stream_id)
+        if set(expected_tags) != set(view["tags"]):
+            raise StreamTagsChanged
+
+    names = {}
+    for value in tags:
+        if name := value.strip():
+            names.setdefault(name.casefold(), name)
+    reset = {value.strip().casefold() for value in reset_tags or []}
+    # Names are the public API. Preserve matching IDs even if two taxonomies overlap.
+    # PostgreSQL lower() under the C locale does not fold Cyrillic.
+    rows = await session.execute(
+        select(Tag.id, Tag.name).where(Tag.tag_type.in_(["genre", "stream"])).order_by(Tag.id)
+    )
+    known: dict[str, list[int]] = {}
+    for key, name in rows:
+        known.setdefault(name.casefold(), []).append(key)
+
+    current = await tag_rules.visible_ids(session, stream_id)
+    requested = set()
+    for key, name in sorted(names.items()):
+        if key in known:
+            requested.update(current.intersection(known[key]) or [known[key][0]])
+        elif key not in reset:
+            statement = insert(Tag).values(name=name, tag_type="stream", created_at=utc_now_naive())
+            tag_id = await session.scalar(statement.on_conflict_do_nothing().returning(Tag.id))
+            if tag_id is None:
+                tag_id = await session.scalar(select(Tag.id).filter_by(name=name, tag_type="stream"))
+            requested.add(tag_id)
+    await tag_rules.reconcile(
+        session, stream, requested=requested,
+        reset={tag_id for key in reset for tag_id in known.get(key, [])},
+    )
     return await get_stream_tags(session, stream_id)
 
 
@@ -504,7 +541,8 @@ async def add_stream_participant(
     session: AsyncSession, stream_id: int, user_login: str
 ) -> dict | None:
     """Добавляет участника на стрим по логину. None — стрим или пользователь не найден."""
-    if await session.get(Stream, stream_id) is None:
+    stream = await tag_rules.lock_stream(session, stream_id)
+    if stream is None:
         return None
 
     row = (
@@ -541,19 +579,10 @@ async def add_stream_participant(
                 stream_id=stream_id,
                 streamer_id=user_id,
                 role="guest",
-                created_at=datetime.utcnow(),
+                created_at=utc_now_naive(),
             )
         )
-    coop_id = (
-        await session.execute(
-            select(Tag.id).where(Tag.name == "Кооп", Tag.tag_type == "stream").limit(1)
-        )
-    ).scalar_one_or_none()
-    if coop_id is not None:
-        await session.execute(
-            insert(stream_tags).values(stream_id=stream_id, tag_id=coop_id)
-            .on_conflict_do_nothing()
-        )
+    await tag_rules.reconcile(session, stream)
     await session.commit()
 
     return {
@@ -568,6 +597,9 @@ async def remove_stream_participant(
     session: AsyncSession, stream_id: int, user_id: int
 ) -> bool:
     """Удаляет участника со стрима. False — такой связи не было."""
+    stream = await tag_rules.lock_stream(session, stream_id)
+    if stream is None:
+        return False
     result = await session.execute(
         streamers_on_stream.delete().where(
             streamers_on_stream.c.stream_id == stream_id,
@@ -575,25 +607,6 @@ async def remove_stream_participant(
         )
     )
     if result.rowcount:
-        remaining = (
-            await session.execute(
-                select(streamers_on_stream.c.stream_id)
-                .where(streamers_on_stream.c.stream_id == stream_id)
-                .limit(1)
-            )
-        ).first()
-        if remaining is None:
-            coop_id = (
-                await session.execute(
-                    select(Tag.id).where(Tag.name == "Кооп", Tag.tag_type == "stream").limit(1)
-                )
-            ).scalar_one_or_none()
-            if coop_id is not None:
-                await session.execute(
-                    stream_tags.delete().where(
-                        stream_tags.c.stream_id == stream_id,
-                        stream_tags.c.tag_id == coop_id,
-                    )
-                )
+        await tag_rules.reconcile(session, stream)
     await session.commit()
     return bool(result.rowcount)

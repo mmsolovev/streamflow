@@ -3,7 +3,7 @@
 No database or Twitch calls are made; the session/restriction services are
 replaced with narrow fakes while the real CSRF and expiry decisions run.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +11,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 import backend.deps as deps
+
+from utils.time_utils import utc_now_naive
 from backend.app import app
 from backend.security.sessions import hash_secret
 from database.models import User
@@ -51,7 +53,7 @@ class FakeSession:
 
 
 def _web_session(*, expires_at=None, absolute_expires_at=None, csrf="csrf"):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     return SimpleNamespace(
         user_id=17,
         token_hash=hash_secret("session-token"),
@@ -121,7 +123,7 @@ async def test_unknown_session_is_unauthorized():
     ["idle", "absolute"],
 )
 async def test_expired_session_is_deleted_and_rejected(expired):
-    now = datetime.utcnow()
+    now = utc_now_naive()
     row = _web_session(
         expires_at=now - timedelta(seconds=1)
         if expired == "idle"
@@ -207,14 +209,14 @@ async def test_valid_csrf_hashes_header_and_extends_idle_expiry():
     result = await deps._resolve_user(session, request)
 
     assert result is user
-    assert row.last_activity_at > datetime.utcnow() - timedelta(seconds=5)
+    assert row.last_activity_at > utc_now_naive() - timedelta(seconds=5)
     assert row.expires_at > row.last_activity_at
     assert row.expires_at <= absolute_expiry
     assert session.committed
 
 
 async def test_idle_expiry_is_capped_at_absolute_expiry():
-    now = datetime.utcnow()
+    now = utc_now_naive()
     row = _web_session(
         expires_at=now + timedelta(minutes=1),
         absolute_expires_at=now + timedelta(seconds=3),

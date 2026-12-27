@@ -1,0 +1,101 @@
+[data-section='ng2027'] {
+  --section-bg: #091923;
+  --accent: #ffda90;
+}
+.ny {
+  color: #f3faf9;
+  font-variant-numeric: tabular-nums;
+}
+.ny-sky {
+  background:
+    radial-gradient(ellipse at bottom, #317d78, transparent 75%),
+    linear-gradient(130deg, #102745, #143747);
+  text-shadow: 0 2px 10px #09232c;
+}
+.ny-box {
+  background: linear-gradient(130deg, #14303b, #102632);
+  border: 1px solid #abeadd25;
+  border-radius: 20px;
+  padding: clamp(16px, 2vw, 26px);
+}
+.ny h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.ny h2 svg,
+.ny-empty svg {
+  color: var(--accent);
+}
+.ny-place {
+  width: 1.6rem;
+  text-align: center;
+  font-weight: 700;
+  color: #a6c1c6;
+}
+.ny li:first-child .ny-place {
+  color: var(--accent);
+}
+.ny button {
+  background: #204751;
+  padding: 8px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.ny button:hover {
+  background: #305d64;
+}
+.ny button:disabled {
+  opacity: 0.5;
+}
+.ny-empty {
+  background:
+    repeating-linear-gradient(120deg, #ffce801f 0 10px, transparent 10px 20px) top/100%
+      6px no-repeat,
+    radial-gradient(ellipse at bottom, #174445, #0b1f2a);
+}
+
+.ny .ny-feature {
+  background: radial-gradient(ellipse at top, #265457, transparent 80%), #0d242f;
+  border-color: #fcd78a99;
+  box-shadow: 0 10px 44px #38ccb015;
+}
+.ny-feature h2 {
+  font-size: clamp(1.25rem, 2.4vw, 2rem);
+  color: #ffdf9b;
+}
+.ny-feature iframe {
+  background: #091923;
+  box-shadow: 0 8px 25px #0005;
+}
+.ny-ranking {
+  padding: 16px;
+}
+.ny-ranking li:first-child {
+  background: linear-gradient(100deg, #ffce802e, #ffce800d);
+  color: #ffe1a5;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.ny-place {
+  display: grid;
+  place-items: center;
+  width: 1.25rem;
+}
+.ny-awards h2 {
+  font-size: 1.05rem;
+}
+.ny-awards strong {
+  display: block;
+  margin: 10px 0 4px;
+  color: #8debd4;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+.ny-awards span {
+  font-size: 0.875rem;
+  color: #cbd5e1;
+  overflow-wrap: anywhere;
+}

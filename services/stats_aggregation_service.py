@@ -26,7 +26,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
-from sqlalchemy import func, select, text
+from sqlalchemy import Integer, any_, cast, func, literal, select, text
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -64,7 +65,7 @@ async def _load_aggregates(
             func.count().filter(StreamGame.peak_viewers.is_(None)),
         )
         .join(Stream, Stream.id == StreamGame.stream_id)
-        .where(StreamGame.game_id.in_(game_ids))
+        .where(StreamGame.game_id == any_(cast(game_ids, ARRAY(Integer))))
         .group_by(StreamGame.game_id)
     )
 
@@ -240,18 +241,20 @@ async def recompute_game_stats(
 
     now = utcnow()
 
-    # Новые игры: строка game_stats могла ещё не существовать.
+    # One array bind avoids asyncpg's argument limit on large --all runs.
+    keys = cast(ids, ARRAY(Integer))
     await session.execute(
         pg_insert(GameStats)
-        .values([{"game_id": gid, "synced_at": now} for gid in ids])
+        .from_select(["game_id", "synced_at"], select(func.unnest(keys), literal(now)))
         .on_conflict_do_nothing(index_elements=["game_id"])
     )
 
     locked = await session.execute(
         select(GameStats)
-        .where(GameStats.game_id.in_(ids))
+        .where(GameStats.game_id == any_(keys))
         .order_by(GameStats.game_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     stats_by_game = {int(row.game_id): row for row in locked.scalars().all()}
 

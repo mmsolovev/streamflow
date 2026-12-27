@@ -1,4 +1,4 @@
-const CSRF_COOKIE_NAME = 'backend_csrf_token'
+const CSRF_COOKIE_NAME = import.meta.env.MODE === 'sandbox' ? 'sf_sandbox_csrf' : 'backend_csrf_token'
 
 /**
  * Читает CSRF-токен из cookie (double-submit). Cookie не HttpOnly,

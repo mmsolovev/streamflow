@@ -5,42 +5,43 @@ import os
 # from the bot logger unless the caller explicitly selected a log file.
 os.environ.setdefault("BOT_LOG_FILE", "sync_sheets.log")
 
-from pipeline.delivery.sheets_bot_info import sync_bot_info
-from pipeline.delivery.sheets_games import sync_games_safe
+from pipeline.delivery.sheets_commands import sync_commands
+from pipeline.delivery.sheets_games import sync_games
+from pipeline.delivery.sheets_movies import sync_movies
 from pipeline.delivery.sheets_recommendations import sync_recommendations_safe
 from pipeline.delivery.sheets_releases import sync_releases_safe
-from pipeline.delivery.sheets_streams import sync_streams_safe
+from pipeline.delivery.sheets_streams import sync_streams
+from pipeline.delivery.sheets_utils import open_spreadsheet, sheets_publish_slot
 
 
 async def run_all_sheets_sync():
-    """
-    Orchestrates the synchronization of various data entities from the database
-    to Google Sheets.
-    """
+    """Publish all six PostgreSQL views to Google Sheets."""
+    async with sheets_publish_slot() as acquired:
+        if not acquired:
+            raise RuntimeError("Another Sheets publication is running")
+        await _publish_all_sheets()
+
+
+async def _publish_all_sheets():
     print("Starting Google Sheets synchronization...")
+    errors = []
+    spreadsheet = open_spreadsheet()
+    for sync in (
+        sync_streams, sync_games, sync_releases_safe, sync_recommendations_safe,
+        sync_movies, sync_commands,
+    ):
+        try:
+            await sync(spreadsheet=spreadsheet)
+        except Exception as exc:
+            exc.add_note(f"Exporter: {sync.__name__}")
+            errors.append(exc)
 
-    # First refresh the Twitch archive so the Streams worksheet is built from
-    # the latest `is_available` state. A failed archive request must not turn
-    # a transient API error into stale/incorrect VOD links in Sheets.
-    from pipeline.orchestrator.sync_vods import run as sync_vods
-
-    try:
-        vods_synced = await sync_vods()
-    except Exception as exc:
-        print(f"VOD archive sync failed; Streams sheet was not refreshed: {exc}")
-        vods_synced = False
-    if vods_synced:
-        await sync_streams_safe()
-    else:
-        print("Skipping Streams sheet refresh because VOD availability is unknown.")
-
-    await sync_games_safe()
-    await sync_releases_safe()
-    await sync_recommendations_safe()
-
+    if errors:
+        raise ExceptionGroup("Google Sheets synchronization failed", errors)
     print("Google Sheets synchronization completed.")
 
 
 if __name__ == "__main__":
     import asyncio
+
     asyncio.run(run_all_sheets_sync())

@@ -1,4 +1,4 @@
-"""Тесты backend.security.twitch_oauth: OAuth-флоу Twitch с фейковым aiohttp.
+"""Тесты services.twitch.oauth: OAuth-флоу Twitch с фейковым aiohttp.
 
 Запуск:
     .venv\\Scripts\\python.exe -m pytest tests/test_twitch_oauth.py -q
@@ -10,8 +10,8 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
-import backend.security.twitch_oauth as twitch_oauth
-from backend.security.twitch_oauth import (
+import services.twitch.oauth as twitch_oauth
+from services.twitch.oauth import (
     TWITCH_TOKEN_URL,
     TWITCH_USERS_URL,
     build_authorize_url,
@@ -80,11 +80,7 @@ def _stub_http(monkeypatch, status: int, body: dict):
     def factory(*args, **kwargs):
         return _FakeClient(response)
 
-    monkeypatch.setattr(
-        twitch_oauth,
-        "aiohttp",
-        SimpleNamespace(ClientSession=factory, ClientTimeout=lambda total: None),
-    )
+    monkeypatch.setattr(twitch_oauth.twitch_http, "client", factory)
 
 
 # --- build_authorize_url ---

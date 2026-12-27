@@ -15,7 +15,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 
-import config.settings as settings
 
 # Запасной вариант, если в системе нет IANA-базы (Windows без пакета tzdata).
 _FALLBACK_OFFSETS = {
@@ -30,6 +29,8 @@ _FALLBACK_OFFSETS = {
 @lru_cache(maxsize=4)
 def tracker_timezone():
     """Часовой пояс TwitchTracker (`TWITCHTRACKER_TIMEZONE`)."""
+    import config.settings as settings
+
     name = (settings.TWITCHTRACKER_TIMEZONE or "Europe/Moscow").strip()
     try:
         from zoneinfo import ZoneInfo
@@ -43,6 +44,21 @@ def tracker_timezone():
             )
             hours = 3
         return timezone(timedelta(hours=hours))
+
+
+def utc_now_naive() -> datetime:
+    """Текущее время UTC для колонок TIMESTAMP WITHOUT TIME ZONE и API."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def parse_twitch_time(value: str | None) -> datetime:
+    if not value:
+        return utc_now_naive()
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return utc_now_naive()
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
 def tracker_to_utc(value: datetime | None) -> datetime | None:
@@ -66,7 +82,9 @@ def utc_to_tracker(value: datetime | None) -> datetime | None:
 
 
 __all__ = [
+    "utc_now_naive",
     "tracker_timezone",
+    "parse_twitch_time",
     "tracker_to_utc",
     "utc_to_tracker",
 ]

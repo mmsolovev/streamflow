@@ -9,7 +9,14 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 import config.settings as settings
-from utils.time_utils import tracker_timezone, tracker_to_utc, utc_to_tracker
+from utils.time_utils import tracker_timezone, tracker_to_utc, utc_now_naive, utc_to_tracker
+
+
+def test_utc_now_naive_matches_utc_clock():
+    before = datetime.now(timezone.utc)
+    value = utc_now_naive()
+    assert value.tzinfo is None
+    assert before <= value.replace(tzinfo=timezone.utc) <= datetime.now(timezone.utc)
 
 
 @pytest.fixture(autouse=True)

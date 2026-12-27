@@ -26,9 +26,11 @@ def fake_asyncio(monkeypatch):
     return fake
 
 
-async def test_human_delay_in_default_range(fake_asyncio):
+@pytest.mark.parametrize("factor", [0, 0.4, 1])
+async def test_human_delay_in_default_range(fake_asyncio, monkeypatch, factor):
+    monkeypatch.setattr(delays, "CHAT_DELAY_MULTIPLIER", factor)
     result = await human_delay()
-    assert 2.3 <= result <= 4.1
+    assert 2.3 * factor <= result <= 4.1 * factor
     assert fake_asyncio.slept == [result]
 
 

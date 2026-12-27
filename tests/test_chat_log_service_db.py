@@ -177,7 +177,8 @@ async def test_flush_events_logs_messages_and_commands(monkeypatch):
     monkeypatch.setattr(settings, "TWITCH_PRIMARY_CHANNEL", "tabula")
 
     events = [
-        _event(message="hello"),
+        _event(message="hello", channel_login="tabula", channel_display_name="Tabula"),
+        _event(message="missing channel display name", channel_login="tabula"),
         _event(
             kind="command",
             message=None,
@@ -189,6 +190,9 @@ async def test_flush_events_logs_messages_and_commands(monkeypatch):
 
     await chat.flush_events(events)
 
+    assert get_users.await_args_list[0].args == (
+        db, [(None, "tabula", "Tabula"), (None, "other", None)]
+    )
     resolve.assert_awaited_once()
     insert.assert_awaited_once()
     log_usage.assert_awaited_once()

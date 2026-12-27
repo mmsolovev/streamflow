@@ -29,6 +29,9 @@ import argparse
 import asyncio
 import json
 import logging
+import os
+import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -84,6 +87,7 @@ class ResolveStats:
     cache_hits: int = 0
     ttv_requests: int = 0
     ttv_no_history: int = 0
+    ttv_bad_requests: int = 0
     ttv_failures: int = 0
     histories_with_aliases: int = 0
     alias_date_matches: int = 0
@@ -139,25 +143,75 @@ def parse_history(payload: Any, *, current_login: str) -> list[HistoryEntry]:
 
 
 def load_cache(path: Path) -> dict[str, dict[str, Any]]:
-    if not path.exists():
-        return {}
+    # Recover the fixed-name temporary file left by versions before the
+    # per-process atomic writer was introduced, when it is newer and valid.
+    candidates = [path, path.with_suffix(path.suffix + ".tmp")]
+    candidates = [candidate for candidate in candidates if candidate.exists()]
+    candidates.sort(key=lambda candidate: candidate.stat().st_mtime, reverse=True)
+    for candidate in candidates:
+        try:
+            payload = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        entries = payload.get("entries") if isinstance(payload, dict) else None
+        if isinstance(entries, dict):
+            if candidate != path:
+                log.warning("Recovered name-history cache from temporary file: %s", candidate)
+            return entries
+    return {}
+
+
+def _save_json_atomically(path: Path, payload: dict[str, Any], *, label: str) -> None:
+    """Write a JSON state file without colliding with another process on Windows.
+
+    ``Path.with_suffix('.tmp')`` gives every process the same temporary name.
+    A second running instance can overwrite that file, and Windows may reject
+    the subsequent ``replace``.  A unique temporary file plus a short retry
+    also tolerates antivirus/indexer locks on the destination.  Cache/state
+    persistence is best-effort: a transient lock must not abort a long pass.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: Path | None = None
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    entries = payload.get("entries") if isinstance(payload, dict) else None
-    return entries if isinstance(entries, dict) else {}
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+
+        for attempt in range(5):
+            try:
+                os.replace(temporary, path)
+                temporary = None
+                return
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
+    except OSError as exc:
+        log.warning("Could not save %s %s: %s", label, path, exc)
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                log.debug("Could not remove temporary %s file %s", label, temporary)
 
 
 def save_cache(path: Path, entries: dict[str, dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps({"version": 2, "entries": entries}, ensure_ascii=False, indent=2)
-        + "\n",
-        encoding="utf-8",
+    _save_json_atomically(
+        path,
+        {"version": 2, "entries": entries},
+        label="name-history cache",
     )
-    temporary.replace(path)
 
 
 def load_cursor_state(path: Path) -> dict[str, Any]:
@@ -177,23 +231,16 @@ def save_cursor_state(
     next_after_user_id: int,
     completed: bool,
 ) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    temporary.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "next_after_user_id": next_after_user_id,
-                "completed": completed,
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
+    _save_json_atomically(
+        path,
+        {
+            "version": 1,
+            "next_after_user_id": next_after_user_id,
+            "completed": completed,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        label="name-history cursor",
     )
-    temporary.replace(path)
 
 
 def cached_history(
@@ -255,6 +302,23 @@ async def fetch_name_history(
                     }
                     save_cache(cache_path, cache)
                     return [], True
+                if response.status == 400:
+                    # A malformed/unsupported login is not a transient outage.
+                    # Cache it as an empty history so --auto can advance its
+                    # cursor instead of retrying the same batch forever.
+                    stats.ttv_bad_requests += 1
+                    log.warning(
+                        "ttv.tools returned HTTP 400 for current login=%s; "
+                        "caching empty history",
+                        login,
+                    )
+                    cache[login.casefold()] = {
+                        "fetched_at": datetime.now(timezone.utc).isoformat(),
+                        "status": "bad_request",
+                        "data": [],
+                    }
+                    save_cache(cache_path, cache)
+                    return [], False
                 if response.status != 200:
                     stats.ttv_failures += 1
                     log.warning(
@@ -619,7 +683,8 @@ def build_parser() -> argparse.ArgumentParser:
 def log_stats(prefix: str, stats: ResolveStats) -> None:
     log.info(
         "%s: current_users=%d processed_users=%d legacy_identities=%d "
-        "ttv_requests=%d cache_hits=%d ttv_no_history=%d ttv_failures=%d "
+        "ttv_requests=%d cache_hits=%d ttv_no_history=%d ttv_bad_requests=%d "
+        "ttv_failures=%d "
         "histories_with_aliases=%d alias_date_matches=%d no_date_overlap=%d "
         "ambiguous_conflicts=%d dry_run_merges=%d merged=%d complete=%s",
         prefix,
@@ -629,6 +694,7 @@ def log_stats(prefix: str, stats: ResolveStats) -> None:
         stats.ttv_requests,
         stats.cache_hits,
         stats.ttv_no_history,
+        stats.ttv_bad_requests,
         stats.ttv_failures,
         stats.histories_with_aliases,
         stats.alias_date_matches,

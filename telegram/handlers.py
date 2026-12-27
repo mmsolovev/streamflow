@@ -16,7 +16,7 @@ from aiogram.types import Message
 from sqlalchemy import select
 
 from database.db import AsyncSessionLocal
-from database.models import TelegramAnnouncementMedia
+from database.models import TelegramAnnouncementMedia, TelegramPostEditOperation
 from services.media_asset_service import create_file_asset, utcnow
 from telegram import announcements
 from telegram.entities import extract_link_urls
@@ -207,7 +207,20 @@ async def on_edited_channel_post(message: Message) -> None:
                 incoming, existing.edited_text
             )
 
-            if not is_own_echo and existing.status == "edited":
+            # Telegram can deliver the echo before edit_message_* returns,
+            # including for undo/restore where edited_text still holds the old value.
+            pending = None
+            if not is_own_echo:
+                result = await session.execute(
+                    select(TelegramPostEditOperation.after_text)
+                    .where(TelegramPostEditOperation.announcement_id == existing.id,
+                           TelegramPostEditOperation.status == "queued")
+                    .order_by(TelegramPostEditOperation.id.desc()).limit(1)
+                )
+                pending = result.scalar_one_or_none()
+                is_own_echo = pending is not None and is_own_edit(incoming, pending)
+
+            if not is_own_echo and (existing.status == "edited" or pending is not None):
                 await announcements.mark_skipped(
                     session,
                     announcement_id=existing.id,

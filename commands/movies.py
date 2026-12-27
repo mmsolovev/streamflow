@@ -1,6 +1,6 @@
 from twitchio.ext import commands
 
-from services.authz_service import Capability, resolve_actor
+from services.authz_service import Capability, project_write_blocked, resolve_actor
 from services.command_registry import register_command
 from services.lost_movie_service import (
     clear_movie,
@@ -27,7 +27,7 @@ ALIASES = [
 
 
 async def _is_admin(ctx) -> bool:
-    if not ctx.author:
+    if not ctx.author or project_write_blocked(getattr(ctx.author, "id", None)):
         return False
     actor = await resolve_actor(
         twitch_user_id=getattr(ctx.author, "id", None),

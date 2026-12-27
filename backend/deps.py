@@ -1,7 +1,7 @@
 """FastAPI dependencies: session, current user and capability checks."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import secrets
 from typing import Annotated, AsyncGenerator, Callable
 
@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
 from database.models import User, WebSession
 from backend.config import get_backend_settings
@@ -21,6 +22,7 @@ from services.authz_service import (
     apply_owner_bootstrap,
     can,
     load_restrictions,
+    project_write_blocked,
 )
 from services.streamer_service import resolve_primary_streamer_id
 
@@ -61,6 +63,17 @@ def _csrf_failed() -> HTTPException:
     )
 
 
+def action_failed() -> HTTPException:
+    return _forbidden("Не удалось выполнить действие.", "error")
+
+
+_POST_WITHOUT_PROJECT_WRITES = frozenset({
+    "/auth/logout",
+    "/hltb/lookup",
+    "/admin/telegram/post-stream/preview",
+})
+
+
 async def _resolve_user(session: AsyncSession, request: Request) -> User:
     settings = get_backend_settings()
     cookie_value = request.cookies.get(settings.backend_cookie_name)
@@ -68,7 +81,7 @@ async def _resolve_user(session: AsyncSession, request: Request) -> User:
         raise _unauthorized()
 
     token_hash = hash_secret(cookie_value)
-    now = datetime.utcnow()
+    now = utc_now_naive()
     web_session = (
         await session.execute(
             select(WebSession).where(WebSession.token_hash == token_hash)
@@ -100,15 +113,24 @@ async def _resolve_user(session: AsyncSession, request: Request) -> User:
             or not secrets.compare_digest(hash_secret(csrf_header), web_session.csrf_hash)
         ):
             raise _csrf_failed()
+        if project_write_blocked(user.twitch_user_id):
+            route = getattr(request.scope.get("route"), "path", "")
+            prefix = settings.backend_api_prefix.rstrip("/")
+            if request.method != "POST" or route.removeprefix(prefix) not in _POST_WITHOUT_PROJECT_WRITES:
+                raise action_failed()
 
     if apply_owner_bootstrap(user):
         await session.flush()
 
     # Keep the cached Twitch restriction fresh on authenticated API access.
     # The service applies its own TTL and fails open when Twitch is unavailable.
-    from services.twitch_ban_service import sync_user_twitch_ban
+    from services.twitch_ban_service import needs_ban_check, sync_user_twitch_ban
 
-    await sync_user_twitch_ban(user.id, user.twitch_user_id)
+    if needs_ban_check(user.id):
+        # The ban service uses its own sessions. Release this connection before
+        # waiting for a concurrent refresh or a slow Helix response.
+        await session.commit()
+        await sync_user_twitch_ban(user.id, user.twitch_user_id)
     restrictions = await load_restrictions(session, user.id)
     request.state.actor = actor_from_user(user, restrictions)
     request.state.current_user = user

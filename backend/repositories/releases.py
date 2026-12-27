@@ -6,6 +6,7 @@ from datetime import datetime, time, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Game,
     GameMetadataIGDB,
@@ -58,6 +59,7 @@ async def list_releases(
     limit: int,
     offset: int,
     query: ListQuery | None = None,
+    game_id: int | None = None,
 ) -> tuple[list[dict], int, int, dict[str, int]]:
     """Релизы: поиск, фильтры, сортировка и пагинация выполняются в БД.
 
@@ -108,8 +110,10 @@ async def list_releases(
         .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
         .where(
             Game.id.in_(subq),
-            (GameMetadataIGDB.release_date >= recent_cutoff)
-            | (GameMetadataIGDB.release_date.is_(None)),
+            Game.id == game_id if game_id is not None else (
+                (GameMetadataIGDB.release_date >= recent_cutoff)
+                | GameMetadataIGDB.release_date.is_(None)
+            ),
         )
     )
     sq = base.subquery()
@@ -205,7 +209,7 @@ async def _releases_aggregates(session: AsyncSession, sq) -> dict[str, int]:
                 .select_from(sq)
                 .where(
                     sq.c.release_date.is_not(None),
-                    sq.c.release_date <= datetime.utcnow(),
+                    sq.c.release_date <= utc_now_naive(),
                 )
             )
         ).scalar_one()

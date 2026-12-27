@@ -13,8 +13,8 @@ export const NAV_TABS: NavTab[] = [
   {
     key: 'stats',
     label: 'Статистика',
-    to: '/games',
-    bases: ['/games', '/streams', '/releases', '/recommendations', '/movies', '/hltb'],
+    to: '/streams',
+    bases: ['/games', '/streams', '/releases', '/recommendations', '/movies', '/hltb', '/calendar'],
     enabled: true,
   },
   {
@@ -36,19 +36,19 @@ export const NAV_TABS: NavTab[] = [
     label: 'Ивенты',
     to: '/events',
     bases: ['/events'],
-    enabled: false,
+    enabled: true,
   },
   {
     key: 'interactive',
     label: 'Интерактив',
     to: '/interactive',
     bases: ['/interactive'],
-    enabled: false,
+    enabled: true,
   },
 ]
 
 /** Разделы вкладки «Статистика» (левая панель). */
-export type StatsSection = 'games' | 'streams' | 'releases' | 'recommendations' | 'movies' | 'hltb'
+export type StatsSection = 'games' | 'streams' | 'releases' | 'recommendations' | 'movies' | 'hltb' | 'calendar'
 
 export interface StatsTab {
   key: StatsSection
@@ -59,12 +59,13 @@ export interface StatsTab {
 }
 
 export const STATS_TABS: StatsTab[] = [
-  { key: 'games', label: 'Игры', to: '/games' },
   { key: 'streams', label: 'Стримы', to: '/streams' },
+  { key: 'games', label: 'Игры', to: '/games' },
   { key: 'releases', label: 'Релизы', to: '/releases' },
   { key: 'recommendations', label: 'Советы', to: '/recommendations' },
   { key: 'movies', label: 'Фильмы', to: '/movies' },
   { key: 'hltb', label: 'HowLongToBeat', to: '/hltb', noUppercase: true },
+  { key: 'calendar', label: 'Календарь', to: '/calendar' },
 ]
 
 /** Разделы вкладки «Админка» (левая панель). */
@@ -100,7 +101,7 @@ export const TELEGRAM_TABS: TelegramTabDef[] = [
 ]
 
 /** Разделы вкладки «Бот» (левая панель). */
-export type BotSection = 'commands' | 'vip' | 'seventv'
+export type BotSection = 'commands' | 'logs' | 'vip' | 'seventv'
 
 export interface BotTab {
   key: BotSection
@@ -111,11 +112,14 @@ export interface BotTab {
 
 export const BOT_TABS: BotTab[] = [
   { key: 'commands', label: 'Команды', to: '/bot/commands' },
+  { key: 'logs', label: 'Логи', to: '/bot/logs' },
   { key: 'vip', label: 'VIP', to: '/bot/vip' },
   { key: 'seventv', label: '7TV', to: '/bot/7tv' },
 ]
 
 /** Разделы вкладки «Медиа» (левая панель). */
+export const EVENT_TABS = [{ key: 'ng2027', label: 'НГ2027', to: '/events/ng2027' }]
+
 export type MediaSection = 'recordings' | 'clips'
 
 export interface MediaTab {
@@ -131,3 +135,5 @@ export const MEDIA_TABS: MediaTab[] = [
 
 /** Подраздел, открытый по умолчанию при переходе в «Telegram». */
 export const DEFAULT_TELEGRAM_TAB: TelegramTab = 'end'
+
+export const INTERACTIVE_TABS = [{key:'lotto',label:'Лото',to:'/interactive/lotto'}]

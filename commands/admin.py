@@ -1,11 +1,13 @@
 from twitchio.ext import commands
 
 import services.runtime as runtime
-from services.authz_service import Capability, resolve_actor
+from services.authz_service import Capability, project_write_blocked, resolve_actor
 from services.command_registry import register_command
 
 
 async def has_access(ctx):
+    if project_write_blocked(getattr(ctx.author, "id", None)):
+        return False
     actor = await resolve_actor(
         twitch_user_id=getattr(ctx.author, "id", None),
         login=ctx.author.name,

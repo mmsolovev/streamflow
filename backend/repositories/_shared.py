@@ -9,6 +9,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import (
     Tag,
     User,
@@ -74,7 +75,7 @@ def release_delta_days(release_date: datetime | None) -> int | None:
     if not release_date:
         return None
     try:
-        days = (release_date.date() - datetime.utcnow().date()).days
+        days = (release_date.date() - utc_now_naive().date()).days
     except TypeError:
         return None
     if days < 0:

@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database.db import AsyncSessionLocal
+from database.db import AsyncSessionLocal, limit_editor_lock_wait
 from database.models import (
     Game,
     GameAlias,
@@ -177,6 +177,12 @@ async def refresh_game_igdb(
     if metadata is None:
         raise IGDBGameNotFound("Не удалось получить данные этой игры из IGDB.")
 
+    # Two editors can choose the same IGDB entry for different local games.
+    # Acquire only after the HTTP call, then check ownership in a fresh statement.
+    await limit_editor_lock_wait(session)
+    await session.execute(select(func.pg_advisory_xact_lock(
+        72402, func.hashtext(str(metadata.source_game_id))
+    )))
     owner = await session.execute(
         select(GameMetadataIGDB.game_id).where(
             GameMetadataIGDB.igdb_id == str(metadata.source_game_id),

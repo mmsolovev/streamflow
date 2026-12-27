@@ -1,13 +1,14 @@
 """Admin API for the Telegram post-stream editing section."""
 from __future__ import annotations
 
-from datetime import datetime
 from html import escape
 
-import aiohttp
-from fastapi import APIRouter, HTTPException, Query, status
+from services import twitch_http
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 import config.settings as settings
+
+from utils.time_utils import utc_now_naive
 from backend.deps import EditorDep, SessionDep
 from backend.repositories import telegram_post_edit as repo
 from backend.schemas.telegram_post_edit import (
@@ -17,10 +18,12 @@ from backend.schemas.telegram_post_edit import (
     PostEditSettingsPatch,
     PostEditSettingsView,
     PostStreamView,
+    PostStreamVersion,
     PreviewView,
     RecordingView,
     AnnouncementBindingView,
     OperationView,
+    ReviewIn,
     RunActionIn,
     SetTargetIn,
     TemplatePreviewIn,
@@ -28,8 +31,8 @@ from backend.schemas.telegram_post_edit import (
 )
 from database.models import TelegramAnnouncement, TelegramAnnouncementVod
 from services import recording_service
-from telegram import announcements, post_edit, post_edit_store, vod_jobs
-from telegram.entities import utf16_to_index
+from telegram import announcements, edit_queue, post_edit, post_edit_store, vod_jobs
+from telegram.entities import extract_link_urls, utf16_to_index
 from telegram.templates import media_text_limit
 from telegram.vod_service import fetch_vod_for_stream
 
@@ -78,7 +81,8 @@ def _run_view(row, recordings: list | None = None) -> PostEditRunView:
         recording_id=primary.id if primary is not None else run.recording_id,
         twitch_video_id=primary.twitch_video_id if primary is not None else None,
         recordings=[_recording_view(item) for item in all_recordings],
-        status=run.status,
+        status=edit_queue.display_status(run),
+        activity_since=edit_queue.activity_since(run),
         vod_url=primary.url if primary is not None else None,
         last_error=run.last_error,
         selected_by_admin=bool(run.selected_by_admin),
@@ -86,6 +90,20 @@ def _run_view(row, recordings: list | None = None) -> PostEditRunView:
         applied_at=run.applied_at,
         undone_at=run.undone_at,
     )
+
+
+def _conflict():
+    return HTTPException(status_code=409, detail="Пост уже в очереди, правится или требует ручной сверки.")
+
+
+async def _editable_run(session, run_id):
+    row = await repo.get_run(session, run_id, lock=True)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Стрим не найден.")
+    run = row[0]
+    if edit_queue.busy(run):
+        raise _conflict()
+    return run
 
 
 async def _resolve_run_for_post(
@@ -163,6 +181,8 @@ async def _resolve_run_for_post(
             detail="Не удалось создать задачу проверки VOD для выбранного стрима.",
         )
 
+    if edit_queue.busy(active_run):
+        raise _conflict()
     if active_run.announcement_id not in (None, post.id):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -210,7 +230,7 @@ def _binding_views(rows: list[tuple]) -> list[AnnouncementBindingView]:
             stream_title=stream.title if stream else None,
             stream_started_at=job.stream_started_at,
             stream_ended_at=job.stream_ended_at,
-            status=job.status,
+            status=edit_queue.display_status(job),
             recordings=[_recording_view(item) for item in recordings.get(job_id, [])],
         )
         for job_id, (job, stream) in grouped.items()
@@ -303,6 +323,8 @@ def _operation_view(operation) -> OperationView:
         status=operation.status,
         before_text=operation.before_text,
         after_text=operation.after_text,
+        before_urls=extract_link_urls(operation.before_text, announcements.load_entities(operation.before_entities)),
+        after_urls=extract_link_urls(operation.after_text, announcements.load_entities(operation.after_entities)),
         error=operation.error,
         created_at=operation.created_at,
         applied_at=operation.applied_at,
@@ -319,13 +341,22 @@ async def _build_state(
     announcements_limit: int = 50,
     announcement_search: str | None = None,
 ) -> PostStreamView:
+    # Read first so a concurrent commit during assembly triggers another refresh.
+    version = await repo.panel_version(session, run_id)
     settings_row = await repo.get_settings(session)
-    target_row = await repo.get_run(session, run_id) if run_id else await repo.latest_run(session)
     runs, runs_total = await repo.list_runs_page(
         session,
         limit=runs_limit,
         offset=runs_offset,
     )
+    if run_id is not None:
+        target_row = next((row for row in runs if row[0].id == run_id), None)
+        if target_row is None:
+            target_row = await repo.get_run(session, run_id)
+    elif runs_offset:
+        target_row = await repo.latest_run(session)
+    else:
+        target_row = runs[0] if runs else None
     posts, announcements_total = await repo.list_announcements_page(
         session,
         limit=announcements_limit,
@@ -336,10 +367,14 @@ async def _build_state(
         runs = [target_row, *runs]
 
     run_recordings = await repo.job_recordings(session, [row[0] for row in runs])
+    target_post = None
     if target_row is not None and target_row[0].announcement_id is not None:
-        target_post = await repo.get_announcement(session, target_row[0].announcement_id)
-        if target_post is not None and all(item.id != target_post.id for item in posts):
-            posts.append(target_post)
+        post_id = target_row[0].announcement_id
+        target_post = next((item for item in posts if item.id == post_id), None)
+        if target_post is None:
+            target_post = await repo.get_announcement(session, post_id)
+            if target_post is not None:
+                posts.append(target_post)
     post_ids = [int(post.id) for post in posts]
     images = await repo.announcement_images(session, post_ids)
     bindings = await repo.announcement_bindings(session, post_ids)
@@ -356,10 +391,9 @@ async def _build_state(
     if target_row is not None:
         run, _stream, target_recording = target_row
         if run.announcement_id is not None:
-            post = await repo.get_announcement(session, run.announcement_id)
-            media_kind = post.media_kind if post else None
+            media_kind = target_post.media_kind if target_post else None
             urls = await repo.urls_for_announcement(session, run.announcement_id)
-            image_url = (await repo.announcement_images(session, [post.id])).get(post.id) if post else None
+            image_url = images.get(run.announcement_id)
         elif target_recording is not None:
             urls = [target_recording.url]
 
@@ -371,6 +405,7 @@ async def _build_state(
         preview_html = escape(text)
 
     return PostStreamView(
+        version=version,
         settings=_settings_view(settings_row),
         target=(
             _run_view(
@@ -430,6 +465,13 @@ async def get_post_stream(
     )
 
 
+@router.get("/version", response_model=PostStreamVersion)
+async def get_post_stream_version(
+    session: SessionDep, _user: EditorDep, run_id: int | None = None,
+) -> PostStreamVersion:
+    return PostStreamVersion(version=await repo.panel_version(session, run_id))
+
+
 @router.post("/preview", response_model=PreviewView)
 async def preview_post_template(
     body: TemplatePreviewIn,
@@ -468,7 +510,7 @@ async def preview_post_template(
         )
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=str(exc),
         ) from exc
     return _preview_view(
@@ -496,10 +538,10 @@ async def update_settings(
     template = post_edit_store.template_from_settings(row)
     errors = post_edit.validate_template(template)
     if errors:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="; ".join(errors))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="; ".join(errors))
 
-    row.updated_at = datetime.utcnow()
-    row.updated_by_user_id = user.id
+    row.updated_at = utc_now_naive()
+    row.updated_by_user_id = user.user_id
     if "delay_seconds" in values:
         await post_edit_store.reschedule_waiting(session, row.delay_seconds)
     await session.commit()
@@ -515,8 +557,8 @@ async def reset_settings(session: SessionDep, user: EditorDep) -> PostEditSettin
     row.separator = post_edit.DEFAULT_SEPARATOR
     row.footer = post_edit.DEFAULT_FOOTER
     row.link_label = post_edit.DEFAULT_LINK_LABEL
-    row.updated_at = datetime.utcnow()
-    row.updated_by_user_id = user.id
+    row.updated_at = utc_now_naive()
+    row.updated_by_user_id = user.user_id
     await post_edit_store.reschedule_waiting(session, row.delay_seconds)
     await session.commit()
     return _settings_view(row)
@@ -528,20 +570,7 @@ async def set_target(
     session: SessionDep,
     _user: EditorDep,
 ) -> ActionAcceptedOut:
-    row = await repo.get_run(session, body.run_id)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
-    run, _stream, _recording = row
-    # A successfully edited old announcement does not lock the stream job
-    # forever. Editors may select a newer announcement for the same stream
-    # and apply the VOD links there. Only an edit currently being sent to
-    # Telegram must be immutable to avoid racing two remote edits.
-    if run.status == "applying" and run.announcement_id != body.announcement_id:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Сначала отмените правку текущего поста.",
-        )
-
+    run = await _editable_run(session, body.run_id)
     post = await repo.get_announcement(session, body.announcement_id)
     if post is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Пост не найден.")
@@ -576,14 +605,9 @@ async def publish_now(
     session: SessionDep,
     _user: EditorDep,
 ) -> ActionAcceptedOut:
-    row = await repo.get_run(session, body.run_id)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
-    run, _stream, _recording = row
+    run = await _editable_run(session, body.run_id)
     if run.announcement_id is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Сначала выберите пост.")
-    if run.status in {"applying"}:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Правка уже выполняется.")
     if run.status == "edited":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Пост уже отредактирован.")
 
@@ -594,7 +618,8 @@ async def publish_now(
             detail="Пост изменён вручную и недоступен для правки.",
         )
 
-    await vod_jobs.request_publish(session, run.id)
+    if not await vod_jobs.request_publish(session, run.id, _user.user_id):
+        raise _conflict()
     await session.commit()
     return ActionAcceptedOut(accepted=True, message="Публикация поставлена в очередь.")
 
@@ -605,17 +630,13 @@ async def undo(
     session: SessionDep,
     _user: EditorDep,
 ) -> ActionAcceptedOut:
-    row = await repo.get_run(session, body.run_id)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
-    run, _stream, _recording = row
+    run = await _editable_run(session, body.run_id)
     operation = await repo.latest_applied_operation(session, run.id)
     if operation is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Нет правки для отмены.")
-    if run.status == "applying":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Правка уже выполняется.")
 
-    await vod_jobs.request_undo(session, run.id)
+    if not await vod_jobs.request_undo(session, run.id, _user.user_id):
+        raise _conflict()
     await session.commit()
     return ActionAcceptedOut(accepted=True, message="Отмена поставлена в очередь.")
 
@@ -626,14 +647,9 @@ async def restore_original(
     session: SessionDep,
     _user: EditorDep,
 ) -> ActionAcceptedOut:
-    row = await repo.get_run(session, body.run_id)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
-    run, _stream, _recording = row
+    run = await _editable_run(session, body.run_id)
     if run.announcement_id is None:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Сначала выберите пост.")
-    if run.status == "applying":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Правка уже выполняется.")
 
     post = await repo.get_announcement(session, run.announcement_id)
     if post is None:
@@ -647,9 +663,35 @@ async def restore_original(
     if text is None and not entities:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Оригинал поста не сохранён.")
 
-    await vod_jobs.request_restore(session, run.id)
+    if not await vod_jobs.request_restore(session, run.id, _user.user_id):
+        raise _conflict()
     await session.commit()
     return ActionAcceptedOut(accepted=True, message="Восстановление оригинала поставлено в очередь.")
+
+
+@router.post("/review", response_model=ActionAcceptedOut)
+async def review_edit(body: ReviewIn, session: SessionDep, user: EditorDep) -> ActionAcceptedOut:
+    row = await repo.get_run(session, body.run_id, lock=True)
+    if not row:
+        raise HTTPException(status_code=404, detail="Стрим не найден.")
+    if not await edit_queue.review(session, row[0], body.operation_id, body.outcome, user.user_id):
+        raise HTTPException(status_code=409, detail="Состояние поста изменилось. Обновите данные и сверьте пост.")
+    await session.commit()
+    return ActionAcceptedOut(accepted=True, message="Сверка сохранена. Запросов в Telegram не было.")
+
+
+async def _twitch_lookup(stream_id: str):
+    async with twitch_http.client() as http:
+        return await fetch_vod_for_stream(
+            session=http,
+            channel_login=settings.TWITCH_PRIMARY_CHANNEL,
+            stream_id=stream_id,
+            client_id=settings.CLIENT_ID,
+        )
+
+
+async def vod_lookup():
+    return _twitch_lookup if settings.CLIENT_ID and settings.TWITCH_PRIMARY_CHANNEL else None
 
 
 @router.post("/check-vod", response_model=VodCheckOut)
@@ -657,12 +699,10 @@ async def check_vod(
     body: RunActionIn,
     session: SessionDep,
     _user: EditorDep,
+    lookup=Depends(vod_lookup),
 ) -> VodCheckOut:
-    row = await repo.get_run(session, body.run_id)
-    if row is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
-    run, _stream, _recording = row
-    checked_at = datetime.utcnow()
+    run = await _editable_run(session, body.run_id)
+    checked_at = utc_now_naive()
 
     if run.announcement_id is not None:
         post = await repo.get_announcement(session, run.announcement_id)
@@ -675,7 +715,7 @@ async def check_vod(
                 delay_seconds=settings_row.delay_seconds,
             )
 
-    if not settings.CLIENT_ID or not settings.TWITCH_PRIMARY_CHANNEL:
+    if lookup is None:
         run.last_checked_at = checked_at
         await session.commit()
         return VodCheckOut(
@@ -686,15 +726,12 @@ async def check_vod(
             checked_at=checked_at,
         )
 
+    await session.commit()
+    version = (run.announcement_id, run.updated_at)
     try:
-        async with aiohttp.ClientSession() as http:
-            vod = await fetch_vod_for_stream(
-                session=http,
-                channel_login=settings.TWITCH_PRIMARY_CHANNEL,
-                stream_id=run.stream_id,
-                client_id=settings.CLIENT_ID,
-            )
+        vod = await lookup(run.stream_id)
     except Exception as exc:
+        run = await _editable_run(session, run.id)
         run.last_checked_at = checked_at
         await session.commit()
         return VodCheckOut(
@@ -705,6 +742,9 @@ async def check_vod(
             checked_at=checked_at,
         )
 
+    run = await _editable_run(session, run.id)
+    if (run.announcement_id, run.updated_at) != version:
+        raise _conflict()
     run.last_checked_at = checked_at
     if vod is None or not vod.get("url"):
         await session.commit()

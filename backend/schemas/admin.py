@@ -6,6 +6,13 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from services.authz_service import Capability, Role
+
+
+class AdminRoleView(BaseModel):
+    role: Role
+    capabilities: list[Capability]
+
 
 class RestrictionView(BaseModel):
     id: int
@@ -22,7 +29,8 @@ class AdminUserView(BaseModel):
     id: int
     login: Optional[str] = None
     display_name: Optional[str] = None
-    role: str
+    role: Role
+    assignable_roles: list[Role]
     display_role: str
     is_twitch_banned: bool = False
     is_service_banned: bool = False
@@ -40,6 +48,7 @@ class AdminUserPage(BaseModel):
 class RoleChangeBody(BaseModel):
     role: str = Field(..., pattern="^(streamer|admin|editor|user)$")
     reason: Optional[str] = Field(None, max_length=500)
+    expected_role: Role | None = None
 
 
 class ServiceBanBody(BaseModel):

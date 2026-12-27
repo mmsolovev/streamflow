@@ -1,4 +1,10 @@
+import os
+from pathlib import Path
+
 import services.runtime as runtime
+from services import twitch_http
+from pipeline.ingest.igdb_api import igdb_pool
+from services.token_service import save_twitchio_refresh
 
 import config.settings as settings
 from twitchio.ext import commands
@@ -68,7 +74,18 @@ class Bot(commands.Bot):
         if len(self._bot_message_ids) > 5000:
             self._bot_message_ids.clear()
 
+    async def start(self, token=None, **options):
+        # TwitchIO.run enters start on its own loop and calls close before returning.
+        async with twitch_http.pool(), igdb_pool(requests_per_second=1):
+            await super().start(token=token, **options)
+
+    async def event_token_refreshed(self, payload):
+        await save_twitchio_refresh(payload.user_id, payload.token, payload.refresh_token)
+
     async def event_ready(self):
+        marker = os.getenv("BOT_READY_FILE")
+        if marker:
+            Path(marker).unlink(missing_ok=True)
         if not self.commands_loaded:
             load_commands(self)
             self.commands_loaded = True
@@ -79,13 +96,22 @@ class Bot(commands.Bot):
         try:
             await self.add_token(settings.TWITCH_ACCESS_TOKEN, settings.TWITCH_REFRESH_TOKEN)
         except Exception as exc:
-            print(f"[Auth] add_token failed: {exc}")
+            print(f"[Auth] add_token failed: {type(exc).__name__}")
+            if marker:
+                return
 
         if not self.eventsub_service.connected:
             try:
                 await self.eventsub_service.setup()
             except Exception as exc:
                 print(f"[EventSub] setup failed: {exc}")
+
+        if marker and not any(
+            ok and name.startswith("channel.chat.message.")
+            for name, ok in self.eventsub_service.subscriptions.items()
+        ):
+            print("[EventSub] No active chat subscription, workers not started")
+            return
 
         try:
             await self.telegram_service.start()
@@ -130,9 +156,13 @@ class Bot(commands.Bot):
         print(f"Bot connected as {self.bot_id} to {settings.TWITCH_CHANNELS or [settings.TWITCH_PRIMARY_CHANNEL]}")
         print(f"Commands loaded: {list(self.commands.keys())}")
         print(f"[EventSub] subscriptions: {self.eventsub_service.subscriptions}")
+        if marker:
+            Path(marker).touch()
 
     async def close(self, **options):
         """Stop application workers before closing TwitchIO's HTTP clients."""
+        if marker := os.getenv("BOT_READY_FILE"):
+            Path(marker).unlink(missing_ok=True)
         workers = (
             self.eventsub_service.collector,
             self.recommendation_sheets_sync_scheduler,

@@ -17,14 +17,21 @@ from fastapi.responses import JSONResponse
 os.environ.setdefault("BOT_LOG_FILE", "backend.log")
 
 from backend.config import get_backend_settings
+from services import twitch_http
+from services.lotto_vip import prize_loop
+from pipeline.ingest.igdb_api import igdb_pool
 from backend.routers import (
     admin,
     auth,
     bot_commands,
+    calendar,
+    chat_logs,
     games,
     health,
     hltb,
     meta,
+    events,
+    lotto,
     media,
     movies,
     recommendations,
@@ -52,10 +59,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
     async def _handle_http_exception(request: Request, exc: HTTPException):
         detail = exc.detail
         if isinstance(detail, dict) and "code" in detail:
-            return JSONResponse(status_code=exc.status_code, content={"detail": detail})
+            return JSONResponse(status_code=exc.status_code, content={"detail": detail}, headers=exc.headers)
         return JSONResponse(
             status_code=exc.status_code,
             content=_error_body("error", detail),
+            headers=exc.headers,
         )
 
     @app.exception_handler(RequestValidationError)
@@ -71,6 +79,12 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        async with twitch_http.pool(), igdb_pool(requests_per_second=2), workers(app):
+            yield
+
+    @asynccontextmanager
+    async def workers(app: FastAPI):
+        lotto_task = asyncio.create_task(prize_loop())
         cleanup_task = asyncio.create_task(cleanup_expired_sessions_loop())
         ban_sync_task = asyncio.create_task(sync_twitch_bans_loop())
         try:
@@ -81,9 +95,10 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to import placeholder social media icons")
             yield
         finally:
+            lotto_task.cancel()
             cleanup_task.cancel()
             ban_sync_task.cancel()
-            await asyncio.gather(cleanup_task, ban_sync_task, return_exceptions=True)
+            await asyncio.gather(lotto_task, cleanup_task, ban_sync_task, return_exceptions=True)
 
     app = FastAPI(
         title="streamflow API",
@@ -112,12 +127,16 @@ def create_app() -> FastAPI:
     app.include_router(games.router, prefix=prefix)
     app.include_router(hltb.router, prefix=prefix)
     app.include_router(streams.router, prefix=prefix)
+    app.include_router(lotto.router, prefix=prefix)
+    app.include_router(calendar.router, prefix=prefix)
+    app.include_router(events.router, prefix=prefix)
     app.include_router(media.router, prefix=prefix)
     app.include_router(movies.router, prefix=prefix)
     app.include_router(social_links.router, prefix=prefix)
     app.include_router(releases.router, prefix=prefix)
     app.include_router(recommendations.router, prefix=prefix)
     app.include_router(bot_commands.router, prefix=prefix)
+    app.include_router(chat_logs.router, prefix=prefix)
     app.include_router(meta.router, prefix=prefix)
     app.include_router(auth.router, prefix=prefix)
     app.include_router(admin.router, prefix=prefix)

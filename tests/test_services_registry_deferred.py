@@ -170,6 +170,7 @@ async def test_log_command_usage_skips_unknown_command_and_writes_known():
 
 @pytest.mark.asyncio
 async def test_recommendation_sync_scheduler_batches_pending_reason(monkeypatch):
+    monkeypatch.setattr(deferred_service.settings, "DATA_SYNC_SHEETS_ENABLED", False)
     scheduler = deferred_service.RecommendationSheetsSyncScheduler(debounce_seconds=0)
     started = asyncio.Event()
     release = asyncio.Event()

@@ -44,6 +44,7 @@ class Game(Base):
     twitch_category_id = Column(Text)
     parent_game_id = Column(Integer, ForeignKey("games.id"))
     franchise_id = Column(Integer, ForeignKey("games_franchises.id"))
+    hltb_last_refresh_attempt_at = Column(DateTime)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
@@ -261,6 +262,13 @@ class MovieRecording(Base):
         UniqueConstraint("movie_id", "url", name="uq_movie_recordings_movie_url"),
         Index("ix_movie_recordings_url", "url"),
     )
+
+
+class EventVideo(Base):
+    __tablename__ = "event_videos"
+
+    year = Column(Integer, primary_key=True, autoincrement=False)
+    youtube_id = Column(String(11), nullable=False)
 
 
 class Clip(Base):
@@ -1053,6 +1061,17 @@ game_tags = Table(
 )
 
 
+stream_tag_overrides = Table(
+    "stream_tag_overrides",
+    Base.metadata,
+    Column("stream_id", Integer, ForeignKey("streams.id", ondelete="CASCADE"), primary_key=True),
+    Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+    Column("decision", String(10), nullable=False),
+    CheckConstraint("decision IN ('legacy', 'include', 'exclude')", name="ck_stream_tag_decision"),
+    Index("ix_stream_tag_overrides_tag_id", "tag_id"),
+)
+
+
 stream_tags = Table(
     "stream_tags",
     Base.metadata,
@@ -1273,6 +1292,32 @@ class StreamRuntimeBucket(Base):
     )
 
 
+class DataSyncSchedule(Base):
+    __tablename__ = "data_sync_schedules"
+
+    name = Column(Text, primary_key=True)
+    next_run_at = Column(DateTime, nullable=False)
+    started_at = Column(DateTime)
+    finished_at = Column(DateTime)
+    last_success_at = Column(DateTime)
+    failure_count = Column(Integer, nullable=False, server_default="0")
+    last_error = Column(Text)
+    lease_until = Column(DateTime)
+    run_id = Column(UUID(as_uuid=True))
+    published_through = Column(DateTime)
+
+
+class CatalogImportLease(Base):
+    """Singleton reservation for CLI imports while external data is being fetched."""
+
+    __tablename__ = "catalog_import_lease"
+
+    id = Column(SmallInteger, primary_key=True, autoincrement=False)
+    token = Column(UUID(as_uuid=True), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_catalog_import_singleton"),)
+
+
 class StreamStatsJob(Base):
     """Очередь отложенной агрегации game_stats после конца стрима."""
 
@@ -1443,6 +1488,9 @@ class TelegramAnnouncementVod(Base):
     publish_now_requested_at = Column(DateTime)
     undo_requested_at = Column(DateTime)
     restore_requested_at = Column(DateTime)
+    requested_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    claim_id = Column(UUID(as_uuid=True))
+    claimed_at = Column(DateTime)
     applied_at = Column(DateTime)
     applied_text = Column(Text)
     applied_entities = Column(Text)
@@ -1456,6 +1504,9 @@ class TelegramAnnouncementVod(Base):
         ),
         UniqueConstraint("stream_id", name="uq_telegram_announcement_vods_stream_id"),
         Index("ix_telegram_announcement_vods_status_check_at", "status", "check_at"),
+        Index("ix_telegram_vods_latest", stream_ended_at.desc().nulls_last(), id.desc()),
+        Index("uq_telegram_claimed_post", "announcement_id", unique=True,
+              postgresql_where=text("claim_id IS NOT NULL")),
         Index("ix_telegram_announcement_vods_stream_id", "stream_id"),
         Index("ix_telegram_announcement_vods_stream_db_id", "stream_db_id"),
         Index("ix_telegram_announcement_vods_recording_id", "recording_id"),
@@ -1523,4 +1574,45 @@ class TelegramPostEditOperation(Base):
     applied_at = Column(DateTime)
     __table_args__ = (
         Index("ix_telegram_post_edit_operations_job_id", "job_id", "id"),
+    )
+
+
+class LottoRound(Base):
+    __tablename__ = "lotto_rounds"
+
+    id = Column(Integer, primary_key=True)
+    status = Column(Text, nullable=False)
+    draws = Column(JSONB, nullable=False, default=list)
+    opened_at = Column(DateTime, nullable=False)
+    finished_at = Column(DateTime)
+    __table_args__ = (
+        Index("uq_lotto_active", text("(1)"), unique=True,
+              postgresql_where=text("status IN ('open', 'playing')")),
+    )
+
+
+class LottoTicket(Base):
+    __tablename__ = "lotto_tickets"
+
+    id = Column(Integer, primary_key=True)
+    round_id = Column(Integer, ForeignKey("lotto_rounds.id"), nullable=False)
+    twitch_id = Column(Text, nullable=False)
+    name = Column(Text, nullable=False)
+    numbers = Column(JSONB, nullable=False)
+    won = Column(Boolean, nullable=False, default=False)
+    vip_requested_at = Column(DateTime)
+    vip_revision = Column(Integer, nullable=False, server_default="0")
+    vip_failures = Column(Integer, nullable=False, server_default="0")
+    vip_next_at = Column(DateTime)
+    vip_until = Column(DateTime)
+    vip_status = Column(Text)
+    broadcaster_id = Column(Text)
+    __table_args__ = (
+        UniqueConstraint("round_id", "twitch_id", name="uq_lotto_player"),
+        Index("ix_lotto_winners", "round_id", "id", postgresql_include=["vip_revision"],
+              postgresql_where=text("won IS TRUE")),
+        Index("ix_lotto_due", "vip_next_at", "id", postgresql_where=text("vip_next_at IS NOT NULL")),
+        Index("uq_lotto_vip_account", "twitch_id", unique=True, postgresql_where=text(
+            "vip_status IN ('checking', 'pending', 'active', 'removing', 'review')"
+        )),
     )

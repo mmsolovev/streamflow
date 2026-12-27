@@ -2,6 +2,7 @@ import { api } from '@/api/client'
 import type { InterestUpdateResult, ReleasesPage } from '@/api/types'
 
 export interface ReleasesListParams {
+  game_id?: number
   search?: string
   sort?: string
   direction?: 'asc' | 'desc'

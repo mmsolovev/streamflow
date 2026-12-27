@@ -179,16 +179,19 @@ async def test_edited_unobserved_post_is_recorded_as_new(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("incoming", "should_skip"),
+    ("incoming", "pending", "should_skip"),
     [
-        ("Bot-edited announcement", False),
-        ("Streamer changed this", True),
+        ("Bot-edited announcement", None, False),
+        ("Streamer changed this", None, True),
+        ("Original restored", "Original restored", False),
+        ("Streamer changed this", "Original restored", True),
     ],
 )
 async def test_edited_announcement_distinguishes_bot_echo_from_manual_edit(
-    monkeypatch, incoming, should_skip
+    monkeypatch, incoming, pending, should_skip
 ):
-    session = FakeSession([FakeResult()])
+    monkeypatch.setattr(handlers, "_sync_announcement_photo", AsyncMock())
+    session = FakeSession([FakeResult(pending)])
     monkeypatch.setattr(handlers, "AsyncSessionLocal", lambda: session)
     existing = SimpleNamespace(
         id=8,

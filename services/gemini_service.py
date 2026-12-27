@@ -6,8 +6,7 @@ import asyncio
 import os
 import re
 
-from google import genai
-from google.genai import types
+from importlib import import_module
 
 from utils.logger import get_logger
 
@@ -43,41 +42,54 @@ class GeminiServiceError(RuntimeError):
     """Gemini could not return a usable response."""
 
 
-def _client() -> genai.Client:
+async def _generate(
+    contents: str, system_instruction: str, max_output_tokens: int, *, timeout: float = REQUEST_TIMEOUT,
+) -> str:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise GeminiServiceError("GEMINI_API_KEY is not configured")
-    return genai.Client(api_key=api_key)
-
-
-async def _generate(contents: str, system_instruction: str, max_output_tokens: int) -> str:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
     try:
-        response = await asyncio.wait_for(
-            _client().aio.models.generate_content(
-                model=GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=0.7,
-                    max_output_tokens=max_output_tokens,
+        async with asyncio.timeout_at(deadline):
+            genai = await asyncio.to_thread(import_module, "google.genai")
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                raise TimeoutError
+            client = genai.Client(
+                api_key=api_key,
+                http_options=genai.types.HttpOptions(
+                    timeout=max(1, int(remaining * 1000)),
+                    retry_options=genai.types.HttpRetryOptions(attempts=1),
                 ),
-            ),
-            timeout=REQUEST_TIMEOUT,
-        )
-        text = (response.text or "").strip()
+            )
+            try:
+                async with client.aio as api:
+                    response = await api.models.generate_content(
+                        model=GEMINI_MODEL,
+                        contents=contents,
+                        config=genai.types.GenerateContentConfig(
+                            system_instruction=system_instruction,
+                            temperature=0.7,
+                            max_output_tokens=max_output_tokens,
+                        ),
+                    )
+                    text = (response.text or "").strip()
+            finally:
+                client.close()
     except Exception as exc:
-        raise GeminiServiceError(f"Gemini request failed: {exc}") from exc
+        raise GeminiServiceError(f"Gemini request failed: {type(exc).__name__}") from exc
 
     if not text:
         raise GeminiServiceError("Gemini returned an empty response")
     return text
 
 
-async def ask_gemini(user_prompt: str) -> str:
+async def ask_gemini(user_prompt: str, *, timeout: float = REQUEST_TIMEOUT) -> str:
     """Answer a Twitch chat question using Gemini's chat constraints."""
     if not isinstance(user_prompt, str) or not user_prompt.strip():
         raise GeminiServiceError("Prompt must be a non-empty string")
-    return await _generate(user_prompt.strip(), CHAT_SYSTEM_PROMPT, max_output_tokens=250)
+    return await _generate(user_prompt.strip(), CHAT_SYSTEM_PROMPT, max_output_tokens=250, timeout=timeout)
 
 
 def _is_valid_description(text: str) -> bool:

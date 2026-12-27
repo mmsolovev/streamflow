@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import type { ReleaseView } from '@/api/types'
@@ -217,6 +217,9 @@ function makeColumns(
 }
 
 export function ReleasesView() {
+  const [params] = useSearchParams()
+  const id = Number(params.get('game_id'))
+  const gameId = Number.isSafeInteger(id) && id > 0 ? id : undefined
   const { user, canEdit } = useAuth()
   const deleteMutation = useDeleteRecommendation()
   const interestedMutation = useSetReleaseInterested()
@@ -313,6 +316,7 @@ export function ReleasesView() {
 
   // Сортировка, поиск, фильтры и пагинация — на сервере.
   const query = useReleasesList({
+    game_id: gameId,
     search: debouncedSearch.trim() || undefined,
     sort: sortKey,
     direction: sortDir,
@@ -361,6 +365,7 @@ export function ReleasesView() {
     <div className="flex flex-1 flex-col">
       <SectionHeader
         title="Релизы"
+        titleAction={gameId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/releases">Все релизы</Link>}
         subtitle={
           query.isSuccess
             ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}`

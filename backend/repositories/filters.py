@@ -23,42 +23,20 @@ _LIGHT_PLATFORM_NAMES = {"PC (Microsoft Windows)", "PlayStation 4", "PlayStation
 _LIGHT_PLATFORM_ABBR = {"PC", "PS4", "PS5"}
 
 
-def _tag_match(game_id_column, value: str) -> ColumnElement:
-    """Совпадение тега (жанра или платформы) со значением из фильтра."""
-    like = value.strip().lower()
-    genre_match = (
-        select(game_tag_links.c.game_id)
-        .join(Tag, Tag.id == game_tag_links.c.tag_id)
-        .where(
-            game_tag_links.c.game_id == game_id_column,
-            Tag.tag_type == "genre",
-            func.lower(func.coalesce(Tag.abbreviation, Tag.name)) == like,
-        )
-        .exists()
-    )
-    platform_match = (
-        select(game_tag_links.c.game_id)
-        .join(Tag, Tag.id == game_tag_links.c.tag_id)
-        .where(
-            game_tag_links.c.game_id == game_id_column,
-            Tag.tag_type == "platform",
-            func.lower(func.coalesce(Tag.abbreviation, Tag.name)) == like,
-            or_(
-                Tag.name.in_(_LIGHT_PLATFORM_NAMES),
-                Tag.abbreviation.in_(_LIGHT_PLATFORM_ABBR),
-            ),
-        )
-        .exists()
-    )
-    return or_(genre_match, platform_match)
-
-
 def tag_condition(game_id_column, values: list[str]) -> ColumnElement | None:
-    """Игра (или релиз/совет) имеет хотя бы один из указанных тегов."""
+    """Match any requested genre or light platform in one pass over the links."""
     if not values:
         return None
-    parts = [_tag_match(game_id_column, value) for value in values]
-    return and_(*parts) if len(parts) == 1 else or_(*parts)
+    names = sorted({value.strip().lower() for value in values})
+    light = or_(Tag.name.in_(_LIGHT_PLATFORM_NAMES), Tag.abbreviation.in_(_LIGHT_PLATFORM_ABBR))
+    return game_id_column.in_(
+        select(game_tag_links.c.game_id)
+        .join(Tag, Tag.id == game_tag_links.c.tag_id)
+        .where(
+            or_(Tag.tag_type == "genre", and_(Tag.tag_type == "platform", light)),
+            func.lower(func.coalesce(Tag.abbreviation, Tag.name)).in_(names),
+        )
+    )
 
 
 def recommender_condition(game_id_column, logins: list[str]) -> ColumnElement | None:

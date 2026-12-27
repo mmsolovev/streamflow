@@ -14,6 +14,7 @@
     "format": "prettier --write .",
     "gen:api": "openapi-typescript http://127.0.0.1:8001/openapi.json -o src/api/schema.d.ts",
     "gen:api:file": "openapi-typescript ./openapi.json -o src/api/schema.d.ts",
+    "check:api": "npm run gen:api:file -- --check",
     "preview": "vite preview"
   },
   "dependencies": {

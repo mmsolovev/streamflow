@@ -1,14 +1,17 @@
+import asyncio
+
 from twitchio.ext import commands
 
 from services.command_registry import register_command
 from services.hltb_service import clean_user_query, get_hltb_info
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 from utils.inflight import run_once
 from utils.logger import get_logger
 
 logger = get_logger("commands.hltb")
 
 HLTB_DEDUP_COOLDOWN_SECONDS = 30
+LOOKUP_TIMEOUT = 15
 
 
 def _dedupe_key(game: str | None) -> str:
@@ -27,11 +30,18 @@ def setup(bot):
 
     @commands.command(name="hltb")
     async def hltb_command(ctx, *, game: str | None = None):
-        await human_delay()
 
         async def _answer() -> bool:
             try:
-                result = await get_hltb_info(game)
+                async with asyncio.timeout(LOOKUP_TIMEOUT):
+                    result = await with_reply_delay(get_hltb_info(game), human_delay)
+            except TimeoutError:
+                await ctx.send("HLTB долго не отвечает. Попробуйте позже.")
+                return False
+            except Exception:
+                logger.exception("!hltb: lookup failed")
+                return False
+            try:
                 await ctx.send(result)
                 return True
             except Exception:

@@ -118,7 +118,15 @@ async def update_stream_tags(
     session: SessionDep,
     _actor: EditorDep,
 ) -> StreamTagsView:
-    item = await repo.update_stream_tags(session, stream_id, body.tags)
+    try:
+        item = await repo.update_stream_tags(
+            session, stream_id, body.tags, expected_tags=body.expected_tags, reset_tags=body.reset_tags,
+        )
+    except repo.StreamTagsChanged as exc:
+        raise HTTPException(status_code=409, detail={
+            "code": "stream_tags_changed",
+            "message": "Теги изменились. Откройте редактор заново.",
+        }) from exc
     if not item:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Стрим не найден.")
     await session.commit()

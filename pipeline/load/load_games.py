@@ -4,12 +4,12 @@ from __future__ import annotations
 Load layer: writes targeting `games` table (Game).
 """
 
-from datetime import datetime
 from weakref import WeakKeyDictionary
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from utils.time_utils import utc_now_naive
 from database.models import Game, GameAlias
 
 # Lazy per-session cache of slugs already present in the DB:
@@ -26,7 +26,6 @@ SOURCE_RANK = {
     "twitchtracker": 3,
     "stream": 3,
     "igdb": 2,
-    "twitch": 2,
     "manual": 1,
 }
 
@@ -66,7 +65,7 @@ async def adopt_game_name(
     adopted[int(game.id)] = source
 
     game.name = name
-    game.updated_at = datetime.utcnow()
+    game.updated_at = utc_now_naive()
 
     result = await session.execute(
         select(GameAlias).where(
@@ -141,7 +140,7 @@ async def get_or_create_game(
             )
             game = alias_result.scalar_one_or_none()
         if game is None:
-            now = datetime.utcnow()
+            now = utc_now_naive()
             slug = await make_unique_slug(session, name)
             game = Game(name=name, slug=slug, created_at=now, updated_at=now)
             session.add(game)

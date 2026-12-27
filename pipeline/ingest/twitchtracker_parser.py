@@ -14,11 +14,11 @@ from utils.time_utils import tracker_to_utc
 @dataclass(frozen=True, slots=True)
 class TwitchTrackerStreamRow:
     date: datetime
-    duration_hours: float
-    avg_viewers: int
-    max_viewers: int
-    followers: int
-    views: int
+    duration_hours: float | None
+    avg_viewers: int | None
+    max_viewers: int | None
+    followers: int | None
+    views: int | None
     title: str
     games: list[str]
 
@@ -75,10 +75,18 @@ def _stream_date_cell_text(td: Any) -> str:
     return td.get_text(strip=True)
 
 
-def _stream_metric_cell_int(td: Any) -> int:
+def _optional_metric(value: Any) -> int | None:
+    return None if value is None or not str(value).strip() else clean_int(value)
+
+
+def _optional_duration(value: Any) -> float | None:
+    return None if value is None or not str(value).strip() else clean_duration_hours(value)
+
+
+def _stream_metric_cell_int(td: Any) -> int | None:
     span = td.find("span")
     raw = span.get_text(strip=True) if span else td.get_text(strip=True)
-    return clean_int(raw)
+    return _optional_metric(raw)
 
 
 def _stream_duration_cell_text(td: Any) -> str:
@@ -101,7 +109,7 @@ def _parse_stream_row_cells(cols: list[Any]) -> TwitchTrackerStreamRow | None:
 
     return TwitchTrackerStreamRow(
         date=date,
-        duration_hours=clean_duration_hours(_stream_duration_cell_text(cols[1])),
+        duration_hours=_optional_duration(_stream_duration_cell_text(cols[1])),
         avg_viewers=_stream_metric_cell_int(cols[2]),
         max_viewers=_stream_metric_cell_int(cols[3]),
         followers=_stream_metric_cell_int(cols[4]),
@@ -257,13 +265,13 @@ def load_streams_json(path: Path) -> list[TwitchTrackerStreamRow]:
         out.append(
             TwitchTrackerStreamRow(
                 date=parse_stream_date(str(item.get("date") or "")),
-                duration_hours=clean_duration_hours(item.get("duration")),
-                avg_viewers=clean_int(item.get("avg_viewers")),
-                max_viewers=clean_int(item.get("max_viewers")),
-                followers=clean_int(item.get("followers")),
-                views=clean_int(item.get("views")),
+                duration_hours=_optional_duration(item.get("duration")),
+                avg_viewers=_optional_metric(item.get("avg_viewers")),
+                max_viewers=_optional_metric(item.get("max_viewers")),
+                followers=_optional_metric(item.get("followers")),
+                views=_optional_metric(item.get("views")),
                 title=str(item.get("title") or ""),
-                games=[str(x) for x in (item.get("games") or []) if str(x).strip()],
+                games=[str(x) for x in (item.get("games") or []) if x and str(x).strip()],
             )
         )
 

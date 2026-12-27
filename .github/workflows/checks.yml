@@ -1,0 +1,94 @@
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TEST_PG_BIN: /usr/lib/postgresql/16/bin
+      TELEGRAM_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+          cache: pip
+      - run: python -m pip install -r requirements.txt && python -m pip check
+      - name: Compare FastAPI routes and schemas with the OpenAPI snapshot
+        run: python -m tests.openapi
+      - name: Prepare PostgreSQL 16 tools
+        run: |
+          if ! test -x "$TEST_PG_BIN/initdb"; then
+            sudo apt-get update
+            sudo apt-get install -y postgresql-16
+          fi
+          "$TEST_PG_BIN/postgres" --version | grep 'PostgreSQL) 16\.'
+      - name: Run tests with a temporary cluster
+        run: python -m pytest tests -q -ra --cov --cov-report=term --cov-report=xml
+      - name: Report coverage and check the configured minimum
+        env:
+          MIN_COVERAGE: ${{ vars.PYTHON_COVERAGE_MIN || '85' }}
+        run: |
+          python -m coverage report --format=markdown --skip-covered >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --format=total --fail-under="$MIN_COVERAGE"
+          python -m coverage report --fail-under=85 services/{clip_sync,vod_archive}.py \
+            pipeline/ingest/twitch_clips.py pipeline/load/load_clips.py \
+            pipeline/orchestrator/{catalog_import,catalog_enrichment}.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: python-coverage
+          path: coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Check TypeScript declarations against the OpenAPI snapshot
+        run: npm run check:api
+      - run: npm run lint && npm run typecheck && npm test && npm run build
+      - name: Run browser tests with local API fixtures
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: playwright-failures
+          path: |
+            frontend/test-results/**/error-context.md
+            frontend/test-results/**/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check migrations, restart and backup restore
+        run: python3 tests/compose_smoke.py

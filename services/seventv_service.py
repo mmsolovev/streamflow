@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import aiohttp
@@ -16,8 +15,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config.settings as app_settings
-from backend.security.twitch_tokens import get_streamer_access_token
+from services.twitch.tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
+from utils.time_utils import parse_twitch_time, utc_now_naive
+from services.reward_queue import checkpoint, claim_reward, lock_claim, recover_failure
 from database.models import (
     SevenTvPoolEntry,
     SevenTvRedemption,
@@ -27,7 +28,7 @@ from database.models import (
     UserProfile,
 )
 from services.streamer_service import resolve_primary_streamer_id
-from services.vip_steal_service import TwitchVipApi, TwitchVipError
+from services.twitch.vip import TwitchVipApi, TwitchVipError
 from utils.logger import get_logger
 
 
@@ -40,20 +41,6 @@ _ALIAS_RE = re.compile(r"[^A-Za-z0-9_]+")
 
 class SevenTvError(RuntimeError):
     pass
-
-
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None)
-
-
-def _parse_twitch_time(value: str | None) -> datetime:
-    if not value:
-        return _utcnow()
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return _utcnow()
-    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
 def extract_emote_id(value: str | None) -> str | None:
@@ -183,7 +170,7 @@ async def get_or_create_settings(session: AsyncSession, streamer_id: int) -> Sev
         await session.execute(select(SevenTvSettings).where(SevenTvSettings.streamer_id == streamer_id))
     ).scalar_one_or_none()
     if row is None:
-        now = _utcnow()
+        now = utc_now_naive()
         row = SevenTvSettings(streamer_id=streamer_id, created_at=now, updated_at=now, **_defaults())
         session.add(row)
         await session.flush()
@@ -203,7 +190,7 @@ async def _ensure_user(session: AsyncSession, twitch_id: str, login: str, displa
     if not twitch_id:
         return None
     user = (await session.execute(select(User).where(User.twitch_user_id == twitch_id))).scalar_one_or_none()
-    now = _utcnow()
+    now = utc_now_naive()
     if user is None:
         user = User(twitch_user_id=twitch_id, created_at=now)
         session.add(user)
@@ -264,7 +251,7 @@ async def _sync_reward(
             )
         )
     ).scalar_one_or_none()
-    now = _utcnow()
+    now = utc_now_naive()
     if row is None:
         row = TwitchReward(
             streamer_id=settings.streamer_id,
@@ -322,7 +309,7 @@ async def _ingest(
             user_id=user.id if user else None,
             user_input=remote.get("user_input") or None,
             status="queued",
-            redeemed_at=_parse_twitch_time(remote.get("redeemed_at")),
+            redeemed_at=parse_twitch_time(remote.get("redeemed_at")),
         )
         session.add(redemption)
         await session.flush()
@@ -332,24 +319,7 @@ async def _ingest(
 
 
 async def _claim(session: AsyncSession, settings_id: int) -> SevenTvRedemption | None:
-    row = (
-        await session.execute(
-            select(SevenTvRedemption)
-            .where(
-                SevenTvRedemption.settings_id == settings_id,
-                SevenTvRedemption.status.in_(["queued", "awaiting_fulfillment"]),
-            )
-            .order_by(SevenTvRedemption.redeemed_at, SevenTvRedemption.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        return None
-    row.status = "processing"
-    row.processing_started_at = _utcnow()
-    await session.commit()
-    return row
+    return await claim_reward(session, SevenTvRedemption, settings_id, utc_now_naive())
 
 
 async def _update_redemption(
@@ -362,7 +332,7 @@ async def _update_redemption(
 ) -> None:
     await api.update_redemption(broadcaster_id, reward_id, redemption.twitch_redemption_id, status)
     redemption.status = "completed" if status == "FULFILLED" else "refunded"
-    redemption.processed_at = _utcnow()
+    redemption.processed_at = utc_now_naive()
 
 
 async def _process(
@@ -374,14 +344,10 @@ async def _process(
     seventv_api: SevenTvApi,
     broadcaster_id: str,
 ) -> None:
-    if redemption.status == "processing" and redemption.emote_id:
-        try:
-            await _update_redemption(session, twitch_api, broadcaster_id, reward.twitch_reward_id, redemption, "FULFILLED")
-            await session.commit()
-        except Exception as exc:
-            redemption.status = "awaiting_fulfillment"
-            redemption.error_message = str(exc)[:1000]
-            await session.commit()
+    if not await lock_claim(session, redemption):
+        return
+    if redemption.emote_id:
+        await _confirm_emote(session, twitch_api, broadcaster_id, reward, redemption)
         return
 
     emote_id = extract_emote_id(redemption.user_input)
@@ -422,6 +388,7 @@ async def _process(
         return
 
     evicted = active[0] if len(active) >= settings.pool_size else None
+    await checkpoint(session, redemption, "applying", utc_now_naive())
     if evicted is not None:
         await seventv_api.remove_emote(settings.emote_set_id, evicted.emote_id, evicted.alias)
     try:
@@ -440,7 +407,7 @@ async def _process(
         await session.commit()
         return
 
-    now = _utcnow()
+    now = utc_now_naive()
     entry = SevenTvPoolEntry(
         settings_id=settings.id,
         emote_id=emote_id,
@@ -454,8 +421,17 @@ async def _process(
         evicted.removed_at = now
     redemption.emote_id = emote_id
     redemption.alias = alias
+    await checkpoint(session, redemption, "processing", utc_now_naive())
+    await _confirm_emote(session, twitch_api, broadcaster_id, reward, redemption)
+
+
+async def _confirm_emote(
+    session: AsyncSession, twitch_api: TwitchVipApi, broadcaster_id: str,
+    reward: TwitchReward, redemption: SevenTvRedemption,
+) -> None:
     try:
         await _update_redemption(session, twitch_api, broadcaster_id, reward.twitch_reward_id, redemption, "FULFILLED")
+        redemption.error_message = None
     except Exception as exc:
         redemption.status = "awaiting_fulfillment"
         redemption.error_message = str(exc)[:1000]
@@ -481,16 +457,13 @@ async def _tick(logger) -> None:
                 inserted = await _ingest(work_session, settings, reward, twitch_api, broadcaster_id)
                 redemption = await _claim(work_session, settings.id)
                 if redemption is not None:
+                    # A rollback expires ORM attributes, including the primary key.
+                    redemption_id = redemption.id
                     try:
                         await _process(work_session, settings, redemption, reward, twitch_api, seventv_api, broadcaster_id)
                     except Exception as exc:
-                        await work_session.rollback()
-                        retry = await work_session.get(SevenTvRedemption, redemption.id)
-                        if retry is not None:
-                            retry.status = "queued"
-                            retry.error_message = str(exc)[:1000]
-                            await work_session.commit()
-                        logger.warning("[7TV] redemption %s returned to queue: %s", redemption.id, exc)
+                        await recover_failure(work_session, SevenTvRedemption, redemption_id, exc)
+                        logger.warning("[7TV] redemption %s interrupted: %s", redemption_id, exc)
                 if inserted:
                     logger.info("[7TV] queued %s new Channel Points redemption(s)", inserted)
         except Exception:
@@ -560,12 +533,12 @@ async def set_seventv_enabled(session: AsyncSession, enabled: bool) -> dict:
             raise SevenTvError("Сначала укажите ID набора смайликов 7TV")
         _, broadcaster_id, twitch_token = await _context(session)
         settings.enabled = True
-        settings.updated_at = _utcnow()
+        settings.updated_at = utc_now_naive()
         await session.flush()
         await _sync_reward(session, settings, TwitchVipApi(twitch_token), broadcaster_id)
     else:
         settings.enabled = False
-        settings.updated_at = _utcnow()
+        settings.updated_at = utc_now_naive()
     await session.commit()
     return await get_seventv_status(session)
 
@@ -576,7 +549,7 @@ async def update_seventv_settings(session: AsyncSession, values: dict) -> dict:
     for key, value in values.items():
         if key in {"emote_set_id", "pool_size", "reward_cost"}:
             setattr(settings, key, value)
-    settings.updated_at = _utcnow()
+    settings.updated_at = utc_now_naive()
     await session.flush()
     if settings.enabled:
         _, broadcaster_id, twitch_token = await _context(session)

@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from config import settings
 from tests.conftest import invoke
 
 
@@ -513,7 +514,9 @@ async def test_gpt_rejects_non_admin_without_calling_provider(
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
-        (None, "!вопрос"),
+        (None, "!gpt"),
+        ("   ", "!gpt"),
+        ("HTTPS://example.test", "Ссылки запрещены"),
         ("x" * 201, "слишком длинный"),
         ("https://example.test", "Ссылки запрещены"),
     ],
@@ -558,6 +561,51 @@ def test_registered_command_names_are_documented(command_harness):
         for call in module.register_command.call_args_list:
             assert f"!{call.args[0]}" in documentation
             assert call.args[1].strip()
+
+
+@pytest.mark.parametrize(
+    "module_name,command,args,operation",
+    [
+        ("recommendations", "рек", {"game_query": "Celeste"}, "recommend_game"),
+        ("recommendations", "рек", {"game_query": "-"}, "delete_own_last_recommendation"),
+        ("recommendations", "рек", {"game_query": "- Celeste"}, "delete_own_recommendation_by_title"),
+        ("recommendations", "рек", {"game_query": "-- viewer Celeste"}, "admin_delete_recommendations"),
+        ("recommendations", "рек", {"game_query": "+ Celeste"}, "can_recommend_as_streamer"),
+        ("timer", "таймер", {"args": "стоп"}, "stop_timer"),
+        ("movies", "фильм", ["+"], "resolve_actor"),
+        ("admin", "отбой", {}, "resolve_actor"),
+        ("lotto", "лото", {}, "AsyncSessionLocal"),
+    ],
+)
+async def test_project_write_policy_ignores_chat_changes(
+    command_harness, make_ctx, monkeypatch, module_name, command, args, operation,
+):
+    module, commands = command_harness(module_name)
+    monkeypatch.setattr(settings, "PROJECT_READ_ONLY_TWITCH_IDS", frozenset({"123"}))
+    if hasattr(module, "human_delay"):
+        monkeypatch.setattr(module, "human_delay", AsyncMock())
+    if hasattr(module, "check_cooldown"):
+        monkeypatch.setattr(module, "check_cooldown", Mock(return_value=True))
+    attempted = Mock()
+    monkeypatch.setattr(module, operation, attempted)
+    ctx = make_ctx(channel=SimpleNamespace(name=settings.TWITCH_PRIMARY_CHANNEL))
+    ctx.author.moderator = True
+    if isinstance(args, dict):
+        await invoke(commands, command, ctx, **args)
+    else:
+        await invoke(commands, command, ctx, *args)
+    attempted.assert_not_called()
+    ctx.send.assert_not_awaited()
+
+
+async def test_project_write_policy_keeps_recommendation_help(command_harness, make_ctx, monkeypatch):
+    module, commands = command_harness("recommendations")
+    monkeypatch.setattr(settings, "PROJECT_READ_ONLY_TWITCH_IDS", frozenset({"123"}))
+    monkeypatch.setattr(module, "check_cooldown", Mock(return_value=True))
+    monkeypatch.setattr(module, "build_recommendations_help_message", Mock(return_value="Справка"))
+    ctx = make_ctx()
+    await invoke(commands, "рек", ctx)
+    ctx.send.assert_awaited_once_with("Справка")
 
 
 @pytest.mark.asyncio
@@ -992,8 +1040,7 @@ async def test_gpt_reports_empty_answer_and_provider_failure(
 def test_time_message_handles_missing_and_invalid_start(command_harness):
     module, _commands = command_harness("time_runtime")
 
-    assert module._parse_iso(None) is None
-    assert module._parse_iso("not a date") is None
+    assert module._build_time_message({"started_at": None}) is None
     assert module._build_time_message({"started_at": "not a date"}) is None
 
 

@@ -6,7 +6,7 @@
 Роутер-функции вызываются напрямую; внешние зависимости (Twitch API,
 шифрование, куки, бан-синк) подменяются фейками.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -16,8 +16,10 @@ from fastapi.responses import RedirectResponse
 
 import backend.routers.auth as auth
 import backend.security.sessions as sessions_mod
-import backend.security.token_crypto as token_crypto_mod
+import services.twitch.token_crypto as token_crypto_mod
 import services.twitch_ban_service as twitch_ban_service
+
+from utils.time_utils import utc_now_naive
 from backend.schemas.auth import UserView
 from backend.security.sessions import IssuedSession
 from database.models import TwitchAuthorization, TwitchStreamerAuthorization, User, UserProfile, WebSession
@@ -281,7 +283,7 @@ async def test_store_login_authorization_creates_row():
 
 async def test_store_login_authorization_updates_existing_row():
     user = User(id=5, twitch_user_id="123", role="user")
-    existing = TwitchAuthorization(user_id=5, created_at=datetime.utcnow())
+    existing = TwitchAuthorization(user_id=5, created_at=utc_now_naive())
     session = FakeAuthSession(gets={TwitchAuthorization: existing})
 
     await auth._store_login_authorization(session, user, TOKEN_DATA)
@@ -292,7 +294,7 @@ async def test_store_login_authorization_updates_existing_row():
 
 async def test_store_login_authorization_reuses_stored_refresh():
     user = User(id=5, twitch_user_id="123", role="user")
-    existing = TwitchAuthorization(user_id=5, created_at=datetime.utcnow())
+    existing = TwitchAuthorization(user_id=5, created_at=utc_now_naive())
     existing.refresh_token_encrypted = token_crypto_mod.encrypt_token("old-rt")
     session = FakeAuthSession(gets={TwitchAuthorization: existing})
 
@@ -572,7 +574,7 @@ async def test_callback_streamer_flow_allowed_for_streamer_login(monkeypatch):
 
 async def test_streamer_status_lists_logins(env):
     row = TwitchStreamerAuthorization(user_id=1, twitch_login="tabula", scopes="a b")
-    row.expires_at = datetime.utcnow() + timedelta(days=1)
+    row.expires_at = utc_now_naive() + timedelta(days=1)
     session = FakeAuthSession(results=[FakeResult(rows=[row])])
 
     status = await auth.streamer_status(session=session, _admin=object())
@@ -602,9 +604,9 @@ async def test_logout_deletes_web_session(env):
         user_id=1,
         token_hash=sessions_mod.hash_secret("tok"),
         csrf_hash="x",
-        created_at=datetime.utcnow(),
-        last_activity_at=datetime.utcnow(),
-        expires_at=datetime.utcnow() + timedelta(hours=1),
+        created_at=utc_now_naive(),
+        last_activity_at=utc_now_naive(),
+        expires_at=utc_now_naive() + timedelta(hours=1),
     )
     session = FakeAuthSession(results=[FakeResult(web_session)])
     response = Response()

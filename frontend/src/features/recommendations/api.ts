@@ -43,9 +43,10 @@ export function listRecommendationsFilterOptions(): Promise<{
 /** Варианты игр для окна «Предложить игру» (поиск по IGDB). */
 export function searchRecommendationCandidates(
   query: string,
+  signal?: AbortSignal,
 ): Promise<RecommendationSearchOut> {
   return api
-    .get<RecommendationSearchOut>('/recommendations/search', { params: { q: query } })
+    .get<RecommendationSearchOut>('/recommendations/search', { params: { query }, signal })
     .then((response) => response.data)
 }
 
@@ -67,7 +68,7 @@ export function addRecommendation(
     .then((response) => response.data)
 }
 
-/** Удалить рекомендацию (свою или чужую — для админа). */
+/** Для удаления чужой рекомендации требуется EDIT_TABLES. */
 export function deleteRecommendation(
   gameId: number,
   login?: string,

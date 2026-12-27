@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -29,3 +29,8 @@ engine = create_engine(_SYNC_DATABASE_URL, echo=False)
 SessionLocal = sessionmaker(bind=engine)
 
 Base = declarative_base()
+
+
+async def limit_editor_lock_wait(session: AsyncSession) -> None:
+    """Do not tie up a web connection for the duration of a bulk import."""
+    await session.execute(text("SET LOCAL lock_timeout = '2s'"))

@@ -54,11 +54,11 @@ def write_streams_json(path: Path, streams: list[TwitchTrackerStreamRow], *, mer
         new_rows.append(
             {
                 "date": _fmt_stream_date(s.date),
-                "duration": _fmt_duration_hours(s.duration_hours),
-                "avg_viewers": int(s.avg_viewers),
-                "max_viewers": int(s.max_viewers),
-                "followers": int(s.followers),
-                "views": int(s.views),
+                "duration": _fmt_duration_hours(s.duration_hours) if s.duration_hours is not None else None,
+                "avg_viewers": s.avg_viewers,
+                "max_viewers": s.max_viewers,
+                "followers": s.followers,
+                "views": s.views,
                 "title": s.title,
                 "games": list(s.games),
             }
@@ -77,7 +77,11 @@ def write_streams_json(path: Path, streams: list[TwitchTrackerStreamRow], *, mer
         for row in new_rows:
             key = str(row.get("date") or "").strip()
             if key:
-                by_date[key] = row
+                previous = by_date.get(key, {})
+                for field, value in row.items():
+                    if field in previous and (value is None or value == [] or value == ""):
+                        row[field] = previous[field]
+                by_date[key] = {**previous, **row}
 
         def sort_key(item: dict[str, Any]) -> datetime:
             try:

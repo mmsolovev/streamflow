@@ -58,11 +58,13 @@ async def reschedule_waiting(session: AsyncSession, delay_seconds: int) -> None:
     result = await session.execute(
         select(TelegramAnnouncementVod).where(
             TelegramAnnouncementVod.status == "waiting",
+            TelegramAnnouncementVod.claim_id.is_(None),
+            TelegramAnnouncementVod.selected_by_admin.is_not(True),
             TelegramAnnouncementVod.announcement_id.is_not(None),
             # NULL check_at marks a broadcast intentionally deferred after a
             # reconnect; changing the template must not wake it mid-stream.
             TelegramAnnouncementVod.check_at.is_not(None),
-        )
+        ).with_for_update(skip_locked=True)
     )
     for job in result.scalars().all():
         ended_at = job.stream_ended_at or job.stream_started_at

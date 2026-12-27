@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 from database.db import AsyncSessionLocal
 from database.models import GameMetadataIGDB
 from sqlalchemy import select
+from pipeline.transform.igdb_transform import parse_igdb_score
 from pipeline.ingest.igdb_api import fetch_recommendation_metadata
 from pipeline.load.load_recommendations import (
     create_game_with_igdb,
@@ -24,6 +25,7 @@ from pipeline.load.load_recommendations import (
     add_upcoming_release_note,
 )
 from pipeline.load.load_games import adopt_game_name
+from pipeline.orchestrator.catalog_import import run_import
 from utils.logger import get_logger
 
 WISHLIST_HTML_PATH = Path(__file__).resolve().parent.parent.parent / "storage" / "pages" / "steam_wishlist.html"
@@ -77,6 +79,7 @@ def _steam_urls_match(wishlist_steam_url: str | None, igdb_steam_url: str | None
 
 async def _process_single_game(
     session,
+    metadata,
     item: dict,
     logger,
     index: int,
@@ -88,7 +91,6 @@ async def _process_single_game(
 
     logger.info("[%d/%d] Processing: %s (app %s)", index, total, name, app_id or "?")
 
-    metadata = await fetch_recommendation_metadata(name)
     if metadata is None:
         logger.warning("[%d/%d] Game not found in IGDB: %s", index, total, name)
         return "skipped (not in IGDB)"
@@ -112,7 +114,7 @@ async def _process_single_game(
         igdb_id=metadata.source_game_id,
         release_date=metadata.release_date,
         steam_url=metadata.steam_url,
-        igdb_score=_parse_igdb_score(metadata.rating_text),
+        igdb_score=parse_igdb_score(metadata.rating_text),
         description_en=metadata.description_short,
         cover_url=metadata.cover_url,
         raw_payload=metadata.source_payload,
@@ -129,16 +131,11 @@ async def _process_single_game(
     return "added"
 
 
-def _parse_igdb_score(rating_text: str | None) -> float | None:
-    if not rating_text:
-        return None
-    match = re.search(r"(\d+(?:\.\d+)?)", rating_text)
-    if match:
-        return float(match.group(1))
-    return None
-
-
 async def _sync_all():
+    return await run_import(_import)
+
+
+async def _import(reservation):
     logger = get_logger("orchestrator.sync_wishlist")
 
     if not WISHLIST_HTML_PATH.exists():
@@ -156,59 +153,66 @@ async def _sync_all():
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(GameMetadataIGDB.steam_url).where(GameMetadataIGDB.steam_url.isnot(None)))
         existing_steam_urls = {row[0] for row in result.all() if row[0]}
-        existing_app_ids = set()
-        for url in existing_steam_urls:
-            app_id = _extract_app_id(url)
-            if app_id:
-                existing_app_ids.add(app_id)
+    existing_app_ids = set()
+    for url in existing_steam_urls:
+        app_id = _extract_app_id(url)
+        if app_id:
+            existing_app_ids.add(app_id)
 
-        pending = []
-        skipped_existing = 0
-        skipped_non_english = 0
-        for item in items:
-            if item["app_id"] and item["app_id"] in existing_app_ids:
-                skipped_existing += 1
-                continue
-            if not _is_english_name(item["name"]):
-                skipped_non_english += 1
-                continue
-            pending.append(item)
+    pending = []
+    skipped_existing = 0
+    skipped_non_english = 0
+    for item in items:
+        if item["app_id"] and item["app_id"] in existing_app_ids:
+            skipped_existing += 1
+            continue
+        if not _is_english_name(item["name"]):
+            skipped_non_english += 1
+            continue
+        pending.append(item)
 
-        logger.info(
-            "Pre-filter: %d already in DB, %d non-English, %d pending IGDB lookup",
-            skipped_existing, skipped_non_english, len(pending),
-        )
+    logger.info(
+        "Pre-filter: %d already in DB, %d non-English, %d pending IGDB lookup",
+        skipped_existing, skipped_non_english, len(pending),
+    )
 
-        if not pending:
-            return
+    if not pending:
+        return
 
-        stats = {"added": 0, "skipped": 0, "errors": 0}
+    stats = {"added": 0, "skipped": 0, "errors": 0}
 
-        for idx, item in enumerate(pending, start=1):
+    for idx, item in enumerate(pending, start=1):
+        await reservation.renew_if_due()
+        try:
+            metadata = await fetch_recommendation_metadata(item["name"])
+        except Exception:
+            logger.exception("IGDB lookup failed for %s", item["name"])
+            stats["errors"] += 1
+            continue
+        async with AsyncSessionLocal() as session:
+            if metadata is not None and not await reservation.begin_write(session):
+                logger.warning("Catalog busy. Retry the wishlist import later.")
+                return 1
             try:
-                result = await _process_single_game(session, item, logger, idx, len(pending))
-                if result == "added":
-                    stats["added"] += 1
-                else:
-                    stats["skipped"] += 1
-            except Exception as exc:
+                outcome = await _process_single_game(session, metadata, item, logger, idx, len(pending))
+                await session.commit()
+            except Exception:
                 await session.rollback()
-                logger.exception(
-                    "[%d/%d] Error processing '%s': %s",
-                    idx, len(pending), item["name"], exc,
-                )
+                logger.exception("[%d/%d] Error processing '%s'", idx, len(pending), item["name"])
                 stats["errors"] += 1
+                continue
+            stats["added" if outcome == "added" else "skipped"] += 1
 
-        await session.commit()
-        logger.info(
-            "Sync complete: added=%d, skipped=%d, errors=%d",
-            stats["added"], stats["skipped"], stats["errors"],
-        )
+    logger.info(
+        "Sync complete: added=%d, skipped=%d, errors=%d",
+        stats["added"], stats["skipped"], stats["errors"],
+    )
+    return int(bool(stats["errors"]))
 
 
 def sync_wishlist():
-    asyncio.run(_sync_all())
+    return asyncio.run(_sync_all())
 
 
 if __name__ == "__main__":
-    sync_wishlist()
+    raise SystemExit(sync_wishlist())

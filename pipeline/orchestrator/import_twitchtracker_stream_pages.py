@@ -38,6 +38,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 from database.db import AsyncSessionLocal
+from pipeline.load.load_game_meta import try_catalog_import
 from database.models import (
     Game,
     GameAlias,
@@ -51,6 +52,8 @@ from pipeline.ingest.twitchtracker_parser import (
     StreamPageData,
     parse_stream_page_html,
 )
+from pipeline.load.load_participants import sync_stream_participants_from_titles
+from services.stream_tags import sync_many as sync_stream_tags
 from services import stats_aggregation_service, stats_history
 from utils.time_utils import tracker_to_utc, utc_to_tracker
 
@@ -992,6 +995,9 @@ async def run(
     report = Report()
 
     async with AsyncSessionLocal() as session:
+        if apply and not await try_catalog_import(session):
+            print("Another catalog import is running. Retry after it finishes.")
+            return 1
         games = (await session.execute(select(Game).order_by(Game.id))).scalars().all()
         aliases = (await session.execute(select(GameAlias))).scalars().all()
         twitch_categories = (
@@ -1054,6 +1060,16 @@ async def run(
             report,
             authoritative=authoritative,
         )
+        await session.flush()
+        titles = {plan.stream.id: [plan.stream.title] for plan in plans}
+        for sid, title in await session.execute(
+            select(StreamTitle.stream_id, StreamTitle.title)
+            .where(StreamTitle.stream_id.in_(titles.keys())).order_by(StreamTitle.started_at)
+        ):
+            titles[sid].append(title)
+        for plan in plans:
+            await sync_stream_participants_from_titles(session, plan.stream, titles[plan.stream.id])
+        await sync_stream_tags(session, titles.keys())
         await session.commit()
         print("Import committed:")
         print(f"  History change rows: {history_changes}")

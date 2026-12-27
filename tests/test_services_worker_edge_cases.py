@@ -126,6 +126,7 @@ async def test_chat_log_worker_drains_queue_on_stop(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_deferred_scheduler_debounce_and_exception(monkeypatch):
+    monkeypatch.setattr(deferred_service.settings, "DATA_SYNC_SHEETS_ENABLED", False)
     scheduler = deferred_service.RecommendationSheetsSyncScheduler(debounce_seconds=0.02)
     recs_sync = AsyncMock(side_effect=RuntimeError("sheets"))
     releases_sync = AsyncMock(return_value=True)

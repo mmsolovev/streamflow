@@ -2,7 +2,7 @@ from twitchio.ext import commands
 
 from utils.args import split_command_args
 from utils.cooldowns import check_cooldown
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 from services.command_registry import register_command
 
 from services.holiday_service import (
@@ -30,11 +30,9 @@ def setup(bot):
 
         args = split_command_args(ctx.message.text)
 
-        await human_delay()
-
         # 🔹 без аргументов → случайный
         if not args:
-            holiday = await get_random_today()
+            holiday = await with_reply_delay(get_random_today(), human_delay)
 
             if not holiday:
                 await ctx.send("Сегодня праздников не найдено")
@@ -50,7 +48,7 @@ def setup(bot):
 
         # 🔹 все
         if arg1 == "все":
-            names = await get_all_today_names()
+            names = await with_reply_delay(get_all_today_names(), human_delay)
 
             if not names:
                 await ctx.send("Сегодня праздников не найдено")
@@ -61,7 +59,7 @@ def setup(bot):
 
         # 🔹 дата
         if "-" in arg1:
-            holidays = await get_holidays_by_date(arg1)
+            holidays = await with_reply_delay(get_holidays_by_date(arg1), human_delay)
 
             if not holidays:
                 await ctx.send("Не найдено праздников на эту дату")
@@ -91,7 +89,7 @@ def setup(bot):
             idx = int(arg1) - 1
             today = get_today_key()
 
-            holiday = await get_by_index(today, idx)
+            holiday = await with_reply_delay(get_by_index(today, idx), human_delay)
 
             if not holiday:
                 await ctx.send("Нет такого номера damn")
@@ -103,7 +101,7 @@ def setup(bot):
             return
 
         # 🔹 поиск
-        results = await search_holiday(arg1)
+        results = await with_reply_delay(search_holiday(arg1), human_delay)
 
         if not results:
             await ctx.send("Ничего не найдено damn")

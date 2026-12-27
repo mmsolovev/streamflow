@@ -6,19 +6,11 @@ from twitchio.ext import commands
 
 from database.db import AsyncSessionLocal
 from runtime import repository
+from runtime.utils import parse_iso
 from services.command_registry import register_command
 from utils.cooldowns import check_cooldown
-from utils.delays import human_delay
+from utils.delays import human_delay, with_reply_delay
 from utils.time_format import format_duration_compact
-
-
-def _parse_iso(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except ValueError:
-        return None
 
 
 async def _load_active_session() -> dict | None:
@@ -31,7 +23,7 @@ async def _load_active_session() -> dict | None:
 
 
 def _build_time_message(session: dict) -> str | None:
-    started_at = _parse_iso(session.get("started_at"))
+    started_at = parse_iso(session.get("started_at"))
     if started_at is None:
         return None
 
@@ -48,8 +40,8 @@ def _build_time_message(session: dict) -> str | None:
     parts: list[str] = []
     for seg in segments:
         name = seg.get("category_name") or "?"
-        seg_start = _parse_iso(seg.get("started_at"))
-        seg_end = _parse_iso(seg.get("ended_at")) or now
+        seg_start = parse_iso(seg.get("started_at"))
+        seg_end = parse_iso(seg.get("ended_at")) or now
         if seg_start is None:
             continue
         dur = format_duration_compact((seg_end - seg_start).total_seconds())
@@ -82,19 +74,16 @@ def setup(bot):
         if not check_cooldown(ctx, "время", 5):
             return
 
-        session = await _load_active_session()
+        session = await with_reply_delay(_load_active_session(), human_delay)
         if not session or session.get("status") != "active":
-            await human_delay()
             await ctx.send("Сейчас стрим не идет")
             return
 
         message = _build_time_message(session)
         if not message:
-            await human_delay()
             await ctx.send("Не смог посчитать время стрима damn")
             return
 
-        await human_delay()
         await ctx.send(message)
 
     bot.add_command(time_command)

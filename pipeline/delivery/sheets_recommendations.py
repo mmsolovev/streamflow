@@ -4,30 +4,20 @@ from __future__ import annotations
 Google Sheets delivery: Recommendations worksheet sync (released games list).
 """
 
-from datetime import datetime
 
+from utils.time_utils import utc_now_naive
 from database.db import AsyncSessionLocal
-from database.models import (
-    Game,
-    GameMetadataIGDB,
-    Tag,
-    User,
-    UserProfile,
-    game_tags,
-    game_recommendations,
-)
+from pipeline.delivery.game_data import recommended_games
 from config.settings import RECOMMENDATIONS_SHEET_NAME
 from pipeline.delivery.sheets_utils import (
     build_hyperlink_formula,
     build_recommenders_text,
     build_tags_text,
-    comparable_row,
     format_rating_value,
-    get_client,
+    open_spreadsheet,
     get_or_create_worksheet as _get_or_create_worksheet,
+    replace_table_rows,
 )
-from services.recommendations_service import refresh_recommendation_lifecycle
-from sqlalchemy import select, func
 
 
 def _format_recommendations_sheet(sheet, row_count):
@@ -65,6 +55,7 @@ def _format_recommendations_sheet(sheet, row_count):
     )
 
     sheet.format(f"D{start_row}:D{end_row}", {
+        "hyperlinkDisplayType": "LINKED",
         "textFormat": {
             "fontFamily": "Orbitron",
             "fontSize": 14,
@@ -97,46 +88,6 @@ def _format_recommendations_sheet(sheet, row_count):
     })
 
 
-async def _get_game_tags(session, game_id: int) -> tuple[str, str]:
-    genres_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(game_tags.c.game_id == game_id, Tag.tag_type == "genre")
-    )
-    genres_text = ", ".join(row[0] for row in genres_result.all())
-
-    from sqlalchemy import or_
-    platforms_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(
-            game_tags.c.game_id == game_id,
-            Tag.tag_type == "platform",
-            or_(
-                Tag.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
-                Tag.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
-        )
-        .order_by(Tag.name)
-    )
-    platforms_text = ", ".join(row[0] for row in platforms_result.all())
-
-    return platforms_text, genres_text
-
-
-async def _get_game_recommenders(session, game_id: int) -> list[dict]:
-    result = await session.execute(
-        select(UserProfile.login, UserProfile.display_name)
-        .join(User, User.id == UserProfile.user_id)
-        .join(game_recommendations, game_recommendations.c.user_id == User.id)
-        .where(
-            game_recommendations.c.game_id == game_id,
-            UserProfile.is_current.is_(True),
-        )
-    )
-    return [{"user_login": row[0], "display_name": row[1]} for row in result.all()]
-
-
 def _build_recommendation_row(data):
     steam = build_hyperlink_formula(data.get("steam_url"))
     platforms_text, genres_text = data.get("platforms_text", ""), data.get("genres_text", "")
@@ -153,75 +104,23 @@ def _build_recommendation_row(data):
     ]
 
 
-async def sync_recommendations_safe() -> None:
-    await refresh_recommendation_lifecycle()
+async def sync_recommendations_safe(*, spreadsheet=None) -> None:
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = _get_or_create_worksheet(spreadsheet, RECOMMENDATIONS_SHEET_NAME)
 
-    client = get_client()
-    sheet = _get_or_create_worksheet(client, RECOMMENDATIONS_SHEET_NAME)
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
-
-    now = datetime.utcnow()
+    now = utc_now_naive()
 
     async with AsyncSessionLocal() as session:
-        subq = (
-            select(game_recommendations.c.game_id)
-            .group_by(game_recommendations.c.game_id)
-            .having(func.count() > 0)
-        )
-
-        games_result = await session.execute(
-            select(Game)
-            .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
-            .where(
-                Game.id.in_(subq),
-                GameMetadataIGDB.release_date.is_not(None),
-                GameMetadataIGDB.release_date <= now,
-            )
-            .order_by(GameMetadataIGDB.release_date.asc(), Game.name.asc())
-        )
-        games = games_result.scalars().unique().all()
-
-        dataset_rows = []
-        for game in games:
-            igdb_result = await session.execute(
-                select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id).limit(1)
-            )
-            igdb = igdb_result.scalar_one_or_none()
-
-            votes_result = await session.execute(
-                select(func.count()).where(game_recommendations.c.game_id == game.id)
-            )
-            votes_count = votes_result.scalar_one() or 0
-
-            platforms_text, genres_text = await _get_game_tags(session, game.id)
-            recommenders = await _get_game_recommenders(session, game.id)
-
-            dataset_rows.append({
-                "name": game.name,
-                "release_date": igdb.release_date if igdb else None,
-                "steam_url": igdb.steam_url if igdb else None,
-                "igdb_score": igdb.igdb_score if igdb else None,
-                "votes_count": votes_count,
-                "platforms_text": platforms_text,
-                "genres_text": genres_text,
-                "recommenders": recommenders,
-            })
+        dataset_rows = await recommended_games(session, now)
 
     rows = [_build_recommendation_row(data) for data in dataset_rows]
 
-    current_rows = [comparable_row(row, 9) for row in data_rows]
-    comparable_final_rows = [comparable_row(row, 9) for row in rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:I1000"])
-        if rows:
-            _format_recommendations_sheet(sheet, len(rows))
-            sheet.update("A9", rows, value_input_option="USER_ENTERED")
-        print(f"Recommendations synced: {len(rows)}")
-    else:
-        print("Recommendations already in sync")
+    replace_table_rows(
+        sheet, rows, width=9, formula_columns=(3,), hyperlink_columns=(3,),
+        format_rows=_format_recommendations_sheet,
+    )
+    print(f"Recommendations synced: {len(rows)}")
 
 
 __all__ = ["sync_recommendations_safe"]

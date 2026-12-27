@@ -210,10 +210,12 @@ def original_of(announcement: TelegramAnnouncement) -> tuple[str | None, list[di
 async def get_by_id(
     session: AsyncSession,
     announcement_id: int,
+    *, lock: bool = False,
 ) -> TelegramAnnouncement | None:
-    result = await session.execute(
-        select(TelegramAnnouncement).where(TelegramAnnouncement.id == announcement_id)
-    )
+    query = select(TelegramAnnouncement).where(TelegramAnnouncement.id == announcement_id)
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await session.execute(query)
     return result.scalar_one_or_none()
 
 
@@ -283,30 +285,6 @@ async def recent_bound_ids(
     return {row for row in result.scalars().all()}
 
 
-async def mark_edited(
-    session: AsyncSession,
-    *,
-    announcement_id: int,
-    text: str,
-) -> None:
-    """Помечает анонс отредактированным ботом.
-
-    Вызывается ДО вызова Bot API, и `text` кладётся в `edited_text`. Тогда
-    собственный `edited_channel_post`, который вернётся следом, будет
-    узнан как эхо, а не как ручная правка стримера.
-    """
-    await session.execute(
-        update(TelegramAnnouncement)
-        .where(TelegramAnnouncement.id == announcement_id)
-        .values(
-            status="edited",
-            edited_text=text,
-            manually_edited=False,
-            updated_at=_now(),
-        )
-    )
-
-
 async def mark_skipped(
     session: AsyncSession,
     *,
@@ -373,7 +351,6 @@ __all__ = [
     "get_by_id",
     "load_entities",
     "load_link_urls",
-    "mark_edited",
     "mark_skipped",
     "original_of",
     "recent_bound_ids",

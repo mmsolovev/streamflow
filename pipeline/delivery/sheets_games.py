@@ -5,84 +5,21 @@ Google Sheets delivery: Games worksheet sync.
 """
 
 from database.db import AsyncSessionLocal
-from database.models import (
-    Game,
-    GameStats,
-    GameMetadataHLTB,
-    GameMetadataIGDB,
-    Stream,
-    StreamGame,
-    streamer_games,
-    Tag,
-    game_tags,
-)
-from config.settings import SPREADSHEET_NAME, GAMES_SHEET_NAME
+from pipeline.delivery.game_data import played_games
+from config.settings import GAMES_SHEET_NAME
 from services.streamer_service import resolve_primary_streamer_id
 from utils.time_utils import utc_to_tracker
 from pipeline.delivery.sheets_utils import (
     build_hyperlink_formula,
-    comparable_row,
     format_dt,
-    get_client,
+    open_spreadsheet,
     protect_columns,
+    replace_table_rows,
 )
-from pipeline.transform.sheets_transform import normalize_row as _normalize_row
-from sqlalchemy import func, or_, select
 
 # H — «Понравилось», J — «Пройдено». Управляются только на сайте.
 _GAMES_FLAG_COLUMNS = (7, 9)
 _GAMES_FLAG_PROTECTION = "Флаги «Понравилось» и «Пройдено» меняются только на сайте"
-
-
-async def _build_tags_text(session, game_id: int) -> str:
-    genres_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(game_tags.c.game_id == game_id, Tag.tag_type == "genre")
-    )
-    genres = ", ".join(row[0] for row in genres_result.all())
-
-    platforms_result = await session.execute(
-        select(func.coalesce(Tag.abbreviation, Tag.name))
-        .join(game_tags, game_tags.c.tag_id == Tag.id)
-        .where(
-            game_tags.c.game_id == game_id,
-            Tag.tag_type == "platform",
-            or_(
-                Tag.name.in_({"PC (Microsoft Windows)", "PlayStation 4", "PlayStation 5"}),
-                Tag.abbreviation.in_({"PC", "PS4", "PS5"}),
-            ),
-        )
-        .order_by(Tag.name)
-    )
-    platforms = ", ".join(row[0] for row in platforms_result.all())
-
-    parts = [p for p in [platforms, genres] if p]
-    return " | ".join(parts)
-
-
-async def _get_game_streamer_flags(session, game_id: int) -> dict:
-    streamer_id = await resolve_primary_streamer_id(session)
-    result = await session.execute(
-        select(
-            streamer_games.c.liked,
-            streamer_games.c.completed,
-        ).where(
-            streamer_games.c.game_id == game_id,
-            streamer_games.c.streamer_id == streamer_id,
-        ).limit(1)
-    )
-    row = result.first()
-    return {"liked": bool(row[0]) if row else False, "completed": bool(row[1]) if row else False}
-
-
-async def _get_game_last_stream(session, game_id: int):
-    result = await session.execute(
-        select(func.max(Stream.started_at))
-        .join(StreamGame, StreamGame.stream_id == Stream.id)
-        .where(StreamGame.game_id == game_id)
-    )
-    return result.scalar_one_or_none()
 
 
 def _build_games_dataset(rows):
@@ -189,6 +126,7 @@ def _format_games_sheet(sheet, row_count):
     sheet.format(
         f"G{start_row}:G{end_row}",
         {
+            "hyperlinkDisplayType": "LINKED",
             "textFormat": {
                 "fontFamily": "Orbitron",
                 "fontSize": 14,
@@ -201,74 +139,23 @@ def _format_games_sheet(sheet, row_count):
     )
 
 
-def _game_comparable_row(row):
-    return comparable_row(_normalize_row(row, 12), 12)
-
-
-def _game_expected_row(data) -> list[str]:
-    """
-    Comparable view of a sheet row: formula columns are replaced with the values
-    Google Sheets renders for the flags stored in the database.
-    """
-    row = _build_game_row(data)
-    row[8] = "❤️" if data["liked"] else ""
-    row[10] = "✅" if data["completed"] else ""
-    return _game_comparable_row(row)
-
-
-async def sync_games() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(GAMES_SHEET_NAME)
+async def sync_games(*, spreadsheet=None) -> None:
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = spreadsheet.worksheet(GAMES_SHEET_NAME)
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Game).join(StreamGame, StreamGame.game_id == Game.id).distinct()
-        )
-        games = result.scalars().unique().all()
+        streamer_id = await resolve_primary_streamer_id(session)
+        dataset_rows = await played_games(session, streamer_id)
 
-        dataset_rows = []
-        for game in games:
-            stats_result = await session.execute(
-                select(GameStats).where(GameStats.game_id == game.id).limit(1)
-            )
-            stats = stats_result.scalar_one_or_none()
-            if not stats:
-                continue
+    ranked_rows = _build_games_dataset(dataset_rows)
+    final_rows = [_build_game_row(data) for data in ranked_rows]
+    _finalize_game_row_formulas(final_rows)
 
-            igdb_result = await session.execute(
-                select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id).limit(1)
-            )
-            igdb = igdb_result.scalar_one_or_none()
-
-            hltb_result = await session.execute(
-                select(GameMetadataHLTB).where(GameMetadataHLTB.game_id == game.id).limit(1)
-            )
-            hltb = hltb_result.scalar_one_or_none()
-
-            flags = await _get_game_streamer_flags(session, game.id)
-            tags = await _build_tags_text(session, game.id)
-            last_stream = await _get_game_last_stream(session, game.id)
-
-            dataset_rows.append({
-                "name": game.name,
-                "last_stream": last_stream,
-                "streams_count": stats.streams_count,
-                "duration_minutes": stats.duration_minutes,
-                "hltb_all_styles": hltb.hltb_all_styles if hltb else None,
-                "steam_url": igdb.steam_url if igdb else None,
-                "liked": flags["liked"],
-                "completed": flags["completed"],
-                "tags": tags,
-            })
-
-        ranked_rows = _build_games_dataset(dataset_rows)
-        final_rows = [_build_game_row(data) for data in ranked_rows]
-        _finalize_game_row_formulas(final_rows)
-
-    sheet.batch_clear(["A9:L1000"])
-    if final_rows:
-        sheet.update("A9", final_rows, value_input_option="USER_ENTERED")
-        _format_games_sheet(sheet, len(final_rows))
+    replace_table_rows(
+        sheet, final_rows, width=12, formula_columns=(6, 8, 10), hyperlink_columns=(6,),
+        format_rows=_format_games_sheet,
+    )
 
     protect_columns(
         sheet,
@@ -279,75 +166,7 @@ async def sync_games() -> None:
     print(f"Games synced: {len(final_rows)}")
 
 
-async def sync_games_safe() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(GAMES_SHEET_NAME)
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
-
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Game).join(StreamGame, StreamGame.game_id == Game.id).distinct()
-        )
-        games = result.scalars().unique().all()
-
-        dataset_rows = []
-        for game in games:
-            stats_result = await session.execute(
-                select(GameStats).where(GameStats.game_id == game.id).limit(1)
-            )
-            stats = stats_result.scalar_one_or_none()
-            if not stats:
-                continue
-
-            igdb_result = await session.execute(
-                select(GameMetadataIGDB).where(GameMetadataIGDB.game_id == game.id).limit(1)
-            )
-            igdb = igdb_result.scalar_one_or_none()
-
-            hltb_result = await session.execute(
-                select(GameMetadataHLTB).where(GameMetadataHLTB.game_id == game.id).limit(1)
-            )
-            hltb = hltb_result.scalar_one_or_none()
-
-            flags = await _get_game_streamer_flags(session, game.id)
-            tags = await _build_tags_text(session, game.id)
-            last_stream = await _get_game_last_stream(session, game.id)
-
-            dataset_rows.append({
-                "name": game.name,
-                "last_stream": last_stream,
-                "streams_count": stats.streams_count,
-                "duration_minutes": stats.duration_minutes,
-                "hltb_all_styles": hltb.hltb_all_styles if hltb else None,
-                "steam_url": igdb.steam_url if igdb else None,
-                "liked": flags["liked"],
-                "completed": flags["completed"],
-                "tags": tags,
-            })
-
-        ranked_rows = _build_games_dataset(dataset_rows)
-        final_rows = [_build_game_row(data) for data in ranked_rows]
-        _finalize_game_row_formulas(final_rows)
-
-    current_rows = [_game_comparable_row(row) for row in data_rows]
-    comparable_final_rows = [_game_expected_row(data) for data in ranked_rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:L1000"])
-        if final_rows:
-            _format_games_sheet(sheet, len(final_rows))
-            sheet.update("A9", final_rows, value_input_option="USER_ENTERED")
-        print(f"Reordered and synced {len(final_rows)} games")
-    else:
-        print("Games already in sync")
-
-    protect_columns(
-        sheet,
-        _GAMES_FLAG_COLUMNS,
-        description=_GAMES_FLAG_PROTECTION,
-    )
-
+# Preserve entry points used by existing callers.
+sync_games_safe = sync_games
 
 __all__ = ["sync_games", "sync_games_safe"]

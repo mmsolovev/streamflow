@@ -10,6 +10,17 @@ TWITCH_REFRESH_TOKEN = os.getenv("TWITCH_REFRESH_TOKEN")
 TWITCH_NICK = os.getenv("TWITCH_NICK")
 TWITCH_CHANNEL = os.getenv("TWITCH_CHANNEL")
 
+
+def _chat_delay_multiplier(value: str) -> float:
+    try:
+        multiplier = float(value)
+    except ValueError:
+        return 0.4
+    return multiplier if 0 <= multiplier <= 1 else 0.4
+
+
+CHAT_DELAY_MULTIPLIER = _chat_delay_multiplier(os.getenv("CHAT_DELAY_MULTIPLIER", "0.4"))
+
 # Периодический список пользователей, подключённых к чату Tabula.
 # Для Helix используется основной токен бота (аккаунт mishgan_sol), который
 # должен быть авторизован со scope moderator:read:chatters.
@@ -83,6 +94,8 @@ def _parse_bool(value: str | None, default: bool = False) -> bool:
     return value.strip().casefold() in {"1", "true", "yes", "on", "y"}
 
 
+HLTB_AUTO_UPGRADE = _parse_bool(os.getenv("HLTB_AUTO_UPGRADE"), default=False)
+
 # Можно подключаться сразу к нескольким каналам (IRC). Первый в списке — основной:
 # для EventSub/статистики/анонсов. Второй и далее — только чат/команды.
 _channels_from_env = _parse_channels(os.getenv("TWITCH_CHANNELS"))
@@ -104,6 +117,7 @@ IGDB_CLIENT_SECRET = os.getenv("IGDB_CLIENT_SECRET") or CLIENT_SECRET
 BOT_ID = os.getenv("BOT_ID")
 RAWG_API_KEY = os.getenv("RAWG_API_KEY")
 GAMES_SHEET_URL = os.getenv("GAMES_SHEET_URL")
+DATA_SYNC_SHEETS_ENABLED = _parse_bool(os.getenv("DATA_SYNC_SHEETS_ENABLED"), default=True)
 STREAM_RUNTIME_SAMPLE_SECONDS = int(os.getenv("STREAM_RUNTIME_SAMPLE_SECONDS", "60"))
 STREAM_RUNTIME_OFFLINE_GRACE_SECONDS = max(
     STREAM_RUNTIME_SAMPLE_SECONDS * 2,
@@ -204,6 +218,7 @@ COOLDOWN = 60
 # чтобы восстановить доступ, если роль случайно потеряна.
 OWNER_TWITCH_USER_ID = os.getenv("OWNER_TWITCH_USER_ID", "137727939").strip()
 OWNER_TWITCH_LOGIN = os.getenv("OWNER_TWITCH_LOGIN", "mishgan_sol").strip()
+PROJECT_READ_ONLY_TWITCH_IDS = frozenset(_parse_csv(os.getenv("PROJECT_READ_ONLY_TWITCH_IDS")))
 
 TWITCH_BAN_CHECK_TTL_SECONDS = int(os.getenv("TWITCH_BAN_CHECK_TTL_SECONDS", "600"))
 TWITCH_BAN_SYNC_INTERVAL_SECONDS = int(os.getenv("TWITCH_BAN_SYNC_INTERVAL_SECONDS", "900"))
@@ -214,11 +229,7 @@ TWITCH_BAN_FAIL_OPEN = os.getenv("TWITCH_BAN_FAIL_OPEN", "true").strip().lower()
     "on",
 }
 
-# Legacy-списки. Используются только одноразовым database/seed_roles.py и
-# больше не участвуют в проверках прав. После seed их можно удалить из env.
-ADMINS = ["mishgan_sol", "tabula", "orfeylefontu"]
-ALLOWED_USERS = {"mishgan_sol", "tabula", "orfeylefontu", "eternalchilll", "wraith8", "kampacha", "angrys2l"}
-RECOMMENDATIONS_LIMIT = int(os.getenv("RECOMMENDATIONS_LIMIT", "10"))
+RECOMMENDATIONS_LIMIT = int(os.getenv("RECOMMENDATIONS_LIMIT", "0"))
 RECOMMENDATIONS_BANNED_USERS = {
     user.strip().casefold()
     for user in os.getenv("RECOMMENDATIONS_BANNED_USERS", "").split(",")
@@ -244,6 +255,8 @@ STREAMS_SHEET_NAME = "СТРИМЫ"
 RELEASES_SHEET_NAME = "РЕЛИЗЫ"
 RECOMMENDATIONS_SHEET_NAME = "СОВЕТЫ"
 BOT_INFO_SHEET_NAME = "БОТ"
+MOVIES_SHEET_NAME = "ФИЛЬМЫ"
+COMMANDS_SHEET_NAME = "КОМАНДЫ"
 
 
 # =====================================================

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from utils.time_utils import utc_now_naive
 from pipeline.ingest.twitchtracker_parser import (
     StreamGameEntry,
     StreamPageData,
@@ -11,7 +12,10 @@ from pipeline.ingest.twitchtracker_parser import (
     TwitchTrackerGameRow,
 )
 from pipeline.load.load_game_stats import _divergence
-from pipeline.load.load_participants import extract_participants_from_title
+from pipeline.load.load_participants import (
+    extract_participants_from_title,
+    extract_participants_from_titles,
+)
 from pipeline.load.load_stream_games import unique_in_order
 from pipeline.load.load_stream_page import _parse_title_time
 from pipeline.transform import (
@@ -216,7 +220,7 @@ def test_recommendation_normalization_and_status_rules():
     assert recommendations_transform.normalize_user_login("  MIXed   Name ") == "mixed name"
     assert recommendations_transform.normalize_recommendation_name("Hades: II!") == "hades ii"
 
-    now = datetime.utcnow()
+    now = utc_now_naive()
     assert recommendations_transform.determine_recommendation_status(
         release_date=None, source_name="igdb"
     ) == recommendations_transform.STATUS_UPCOMING
@@ -276,6 +280,10 @@ def test_games_transform_only_fills_blank_fields_and_normalizes_genres():
 def test_load_layer_pure_mappers_cover_titles_participants_and_divergence():
     assert unique_in_order(["Hades", "Hades", "Portal"]) == ["Hades", "Portal"]
     assert extract_participants_from_title("with @Alice and @ALICE + @Bob") == ["alice", "bob"]
+    assert extract_participants_from_titles(["Game", "with @Alice", "later @Bob and @alice"]) == [
+        "alice",
+        "bob",
+    ]
     assert _parse_title_time("12:45", datetime(2026, 1, 1, 0)) == datetime(2026, 1, 1, 9, 45)
     assert _parse_title_time("invalid", datetime(2026, 1, 1, 1)) == datetime(2025, 12, 31, 22, 0)
     assert _divergence(1, "duration", 10, None) is None

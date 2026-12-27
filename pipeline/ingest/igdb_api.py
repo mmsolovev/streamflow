@@ -7,14 +7,16 @@ Ingest layer: fetch datasets from IGDB (upcoming games list, single-game metadat
 import asyncio
 import json
 import random
-import time as _time
+from contextlib import asynccontextmanager
+from itertools import batched
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from weakref import WeakKeyDictionary
 
 import aiohttp
 
+from services.shared_requests import shared_read
 from services.igdb_service import build_igdb_auth_headers
 from pipeline.transform.igdb_transform import (
     build_platforms_text,
@@ -31,8 +33,8 @@ from utils.logger import get_logger
 IGDB_GAMES_URL = "https://api.igdb.com/v4/games"
 
 # IGDB docs: 4 req/sec and up to 8 open requests. We enforce both locally to avoid 429 spikes.
-_IGDB_RATE_LIMIT_RPS = 4
-_IGDB_MAX_INFLIGHT = 8
+_IGDB_RATE_LIMIT_RPS = 1
+_IGDB_MAX_INFLIGHT = 2
 
 # Cache is intentionally short-ish: it protects IGDB from spam and speeds up repeated lookups.
 _META_CACHE_TTL_SECONDS = 60 * 60  # 1 hour
@@ -77,7 +79,10 @@ class _IGDBLoopState:
     inflight: asyncio.Semaphore
     rate: _SlidingWindowRateLimiter
     meta_cache: dict[str, _IGDBCacheEntry]
-    meta_inflight: dict[str, asyncio.Task["RecommendationMetadata | None"]]
+    session: aiohttp.ClientSession | None = None
+    search_cache: dict[tuple[str, int], tuple[float, list[RecommendationMetadata]]] = field(default_factory=dict)
+    searches: int = 0
+    owners: int = 0
 
 
 _state_by_loop: "WeakKeyDictionary[asyncio.AbstractEventLoop, _IGDBLoopState]" = WeakKeyDictionary()
@@ -93,7 +98,6 @@ def _get_state() -> _IGDBLoopState:
         inflight=asyncio.Semaphore(_IGDB_MAX_INFLIGHT),
         rate=_SlidingWindowRateLimiter(max_calls=_IGDB_RATE_LIMIT_RPS, period_seconds=1.0),
         meta_cache={},
-        meta_inflight={},
     )
     _state_by_loop[loop] = state
     return state
@@ -137,122 +141,160 @@ def _metadata_from_payload(game: dict) -> RecommendationMetadata:
     )
 
 
-async def _igdb_query(state: _IGDBLoopState, session: aiohttp.ClientSession, body: str) -> list[dict]:
-    await state.rate.acquire()
-    async with state.inflight:
-        headers = await build_igdb_auth_headers()
+@asynccontextmanager
+async def igdb_pool(*, requests_per_second: int):
+    """One API, one bot and one ETL process split the IGDB account budget 2/1/1."""
+    state = _get_state()
+    if not state.owners:
+        state.rate = _SlidingWindowRateLimiter(max_calls=requests_per_second, period_seconds=1)
+        state.session = aiohttp.ClientSession(
+            timeout=aiohttp.ClientTimeout(total=30),
+            connector=aiohttp.TCPConnector(limit=_IGDB_MAX_INFLIGHT, ttl_dns_cache=60),
+            cookie_jar=aiohttp.DummyCookieJar(),
+        )
+    state.owners += 1
+    try:
+        yield
+    finally:
+        state.owners -= 1
+        if not state.owners:
+            _state_by_loop.pop(asyncio.get_running_loop(), None)
+            await state.session.close()
+            state.session = None
 
-        for attempt in range(1, 6):
-            try:
+
+async def _request(state: _IGDBLoopState, body: str) -> list[dict] | None:
+    async def fetch():
+        if state.session is not None:
+            return await _igdb_query(state, state.session, body)
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
+            return await _igdb_query(state, session, body)
+
+    # Bound time spent in the queue, authorization and all attempts together.
+    try:
+        async with asyncio.timeout(30):
+            return await shared_read("igdb-query", body, fetch)
+    except TimeoutError:
+        return None
+
+
+async def _igdb_query(state: _IGDBLoopState, session: aiohttp.ClientSession, body: str) -> list[dict] | None:
+    """None means unavailable, an empty list means a successful lookup with no matches."""
+    headers = await build_igdb_auth_headers()
+    refreshed = False
+    for attempt in range(1, 6):
+        try:
+            async with state.inflight:
+                await state.rate.acquire()
                 async with session.post(IGDB_GAMES_URL, data=body.encode("utf-8"), headers=headers) as resp:
-                    # Handle token expiration / 429 / transient 5xx
-                    if resp.status == 401:
-                        headers = await build_igdb_auth_headers(force_refresh=True)
-                        continue
-                    if resp.status == 429 or resp.status >= 500:
-                        await asyncio.sleep(min(5.0, 0.25 * (2**attempt)) + random.random() * 0.1)
-                        continue
+                    status = resp.status
+                    if status == 200:
+                        data = await resp.json()
+                        return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else None
+                    await resp.read()
+        except (asyncio.TimeoutError, aiohttp.ClientError, ValueError):
+            status = 503
 
-                    data = await resp.json()
-            except (asyncio.TimeoutError, aiohttp.ClientError):
-                await asyncio.sleep(min(5.0, 0.25 * (2**attempt)) + random.random() * 0.1)
-                continue
-
-            if isinstance(data, list):
-                return [d for d in data if isinstance(d, dict)]
-
-            return []
-
-    return []
+        # Neither the response nor an in-flight slot is held during OAuth or backoff.
+        if attempt == 5:
+            break
+        if status == 401 and not refreshed:
+            headers = await build_igdb_auth_headers(force_refresh=True, rejected=headers.get("Authorization"))
+            refreshed = True
+        elif status == 429 or status >= 500:
+            await asyncio.sleep(min(5.0, 0.25 * (2**attempt)) + random.random() * 0.1)
+        else:
+            break
+    return None
 
 
 async def fetch_recommendation_metadata(search_query: str) -> RecommendationMetadata | None:
-    logger = get_logger("recommendations.metadata")
     state = _get_state()
-
     key = " ".join((search_query or "").casefold().split())
     if not key:
         return None
-
-    now = asyncio.get_running_loop().time()
     cached = state.meta_cache.get(key)
-    if cached is not None and cached.expires_at > now:
+    if cached and cached.expires_at > asyncio.get_running_loop().time():
         return cached.value
 
-    inflight = state.meta_inflight.get(key)
-    if inflight is not None:
-        return await inflight
-
-    timeout = aiohttp.ClientTimeout(total=30)
-
-    async def _do_fetch() -> RecommendationMetadata | None:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            body = f"""
-            fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
-                   genres.name,platforms.name,websites.url,cover.url;
-            search "{search_query.replace('"', '')}";
-            limit 10;
-            """
-            results = await _igdb_query(state, session, body)
-            if not results:
+    async def fetch():
+        body = f"""
+        fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
+               genres.name,platforms.name,websites.url,cover.url;
+        search "{search_query.replace('"', '')}";
+        limit 10;
+        """
+        try:
+            results = await _request(state, body)
+            if results is None:
                 return None
+            best = pick_best_match(results, search_query) if results else None
+            value = _metadata_from_payload(best) if best else None
+        except Exception:
+            get_logger("recommendations.metadata").exception("IGDB fetch failed")
+            return None
+        ttl = _META_CACHE_TTL_SECONDS if value else _META_NEGATIVE_CACHE_TTL_SECONDS
+        if len(state.meta_cache) >= 512 and key not in state.meta_cache:
+            state.meta_cache.pop(next(iter(state.meta_cache)))
+        state.meta_cache[key] = _IGDBCacheEntry(value, asyncio.get_running_loop().time() + ttl)
+        return value
 
-            best_match = pick_best_match(results, search_query)
-            if best_match is None:
-                return None
+    return await shared_read("igdb-name", key, fetch)
 
-            return _metadata_from_payload(best_match)
-            return meta
 
-    task = asyncio.create_task(_do_fetch())
-    state.meta_inflight[key] = task
-    try:
-        result = await task
-    except Exception:
-        logger.exception("IGDB fetch failed", extra={"query": search_query})
-        result = None
-    finally:
-        state.meta_inflight.pop(key, None)
+class IGDBSearchBusy(Exception):
+    """The suggestions endpoint already has enough distinct outstanding searches."""
 
-    ttl = _META_CACHE_TTL_SECONDS if result is not None else _META_NEGATIVE_CACHE_TTL_SECONDS
-    state.meta_cache[key] = _IGDBCacheEntry(value=result, expires_at=asyncio.get_running_loop().time() + ttl)
-    return result
+
+class IGDBSearchUnavailable(Exception):
+    """A provider failure must not look like a successful empty search."""
 
 
 async def search_recommendation_candidates(
-    search_query: str, limit: int = 8
+    search_query: str, limit: int = 8,
 ) -> list[RecommendationMetadata]:
-    """Несколько наиболее подходящих вариантов из IGDB (для окна «Предложить игру»).
-
-    В отличие от `fetch_recommendation_metadata` возвращает не один лучший
-    матч, а список — в порядке релевантности IGDB.
-    """
-    logger = get_logger("recommendations.search")
+    """Return suggestions in IGDB relevance order without queueing unlimited searches."""
     state = _get_state()
-
-    key = " ".join((search_query or "").casefold().split())
-    if not key:
+    query = " ".join((search_query or "").replace('"', "").split())
+    if not query or limit <= 0:
         return []
+    key = (query.casefold(), int(limit))
+    loop = asyncio.get_running_loop()
+    cached = state.search_cache.get(key)
+    if cached and cached[0] > loop.time():
+        return cached[1].copy()
 
-    timeout = aiohttp.ClientTimeout(total=30)
-    safe_query = (search_query or "").replace('"', "")
-
-    try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+    async def fetch():
+        if state.searches >= 4:
+            raise IGDBSearchBusy
+        state.searches += 1
+        try:
             body = f"""
             fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
                    genres.name,platforms.name,websites.url,cover.url;
-            search "{safe_query}";
+            search "{query}";
             limit {int(limit)};
             """
-            results = await _igdb_query(state, session, body)
-            return [_metadata_from_payload(item) for item in results]
-    except Exception:
-        logger.exception("IGDB search failed", extra={"query": search_query})
-        return []
+            results = await _request(state, body)
+            if results is None:
+                raise IGDBSearchUnavailable
+            items = [_metadata_from_payload(item) for item in results]
+            if len(state.search_cache) >= 64 and key not in state.search_cache:
+                state.search_cache.pop(next(iter(state.search_cache)))
+            state.search_cache[key] = (loop.time() + (30 if items else 10), items)
+            return items
+        except IGDBSearchUnavailable:
+            raise
+        except Exception as exc:
+            get_logger("recommendations.search").exception("IGDB search failed")
+            raise IGDBSearchUnavailable from exc
+        finally:
+            state.searches -= 1
+
+    return (await shared_read("igdb-suggestions", key, fetch)).copy()
 
 
-async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetadata]:
+async def fetch_top_upcoming_games(limit: int = 15, *, strict: bool = False) -> list[RecommendationMetadata]:
     if limit <= 0:
         return []
 
@@ -260,50 +302,50 @@ async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetada
     now_dt = datetime.now(timezone.utc)
     now = int(now_dt.timestamp())
     month_later = int((now_dt + timedelta(days=30)).timestamp())
-    timeout = aiohttp.ClientTimeout(total=30)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        body = f"""
-        fields
-            id,name,summary,
-            first_release_date,
-            hypes,follows,
-            genres.name,platforms.name,
-            websites.url,cover.url;
-        where
-            first_release_date != null &
-            first_release_date >= {now} &
-            first_release_date <= {month_later} &
-            platforms.name = ("PC (Microsoft Windows)", "PlayStation 5", "PlayStation 4");
-        sort hypes desc;
-        limit 50;
-        """
+    body = f"""
+    fields
+        id,name,summary,
+        first_release_date,
+        hypes,follows,
+        genres.name,platforms.name,
+        websites.url,cover.url;
+    where
+        first_release_date != null &
+        first_release_date >= {now} &
+        first_release_date <= {month_later} &
+        platforms.name = ("PC (Microsoft Windows)", "PlayStation 5", "PlayStation 4");
+    sort hypes desc;
+    limit 50;
+    """
 
-        results = await _igdb_query(state, session, body)
-        if not results:
-            return []
+    results = await _request(state, body)
+    if results is None and strict:
+        raise IGDBSearchUnavailable("IGDB upcoming releases unavailable")
+    if not results:
+        return []
 
-        output: list[RecommendationMetadata] = []
+    output: list[RecommendationMetadata] = []
 
-        for game in results:
-            try:
-                release_ts = int(game.get("first_release_date"))
-            except (TypeError, ValueError):
-                continue
-            if release_ts < now or release_ts > month_later:
-                continue
+    for game in results:
+        try:
+            release_ts = int(game.get("first_release_date"))
+        except (TypeError, ValueError):
+            continue
+        if release_ts < now or release_ts > month_later:
+            continue
 
-            if not build_platforms_text(game.get("platforms")):
-                continue
+        if not build_platforms_text(game.get("platforms")):
+            continue
 
-            output.append(_metadata_from_payload(game))
+        output.append(_metadata_from_payload(game))
 
-            if len(output) >= limit:
-                break
+        if len(output) >= limit:
+            break
 
-        return output
+    return output
 
 
-async def fetch_games_by_ids(game_ids: list[str]) -> list[dict]:
+async def fetch_games_by_ids(game_ids: list[str], *, strict: bool = False) -> list[dict]:
     """
     Fetches game data from IGDB for a given list of game IDs.
     """
@@ -311,16 +353,21 @@ async def fetch_games_by_ids(game_ids: list[str]) -> list[dict]:
         return []
 
     state = _get_state()
-    timeout = aiohttp.ClientTimeout(total=30)
-
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        # IGDB allows up to 500 IDs per request
+    ids = dict.fromkeys(str(value) for value in game_ids if str(value).isascii() and str(value).isdigit())
+    output = []
+    for batch in batched(ids, 500):
         body = f"""
             fields id, name, first_release_date;
-            where id = ({",".join(game_ids)});
+            where id = ({",".join(batch)});
             limit 500;
         """
-        return await _igdb_query(state, session, body)
+        rows = await _request(state, body)
+        if rows is None:
+            if strict:
+                raise IGDBSearchUnavailable("IGDB release dates unavailable")
+            return []
+        output.extend(rows)
+    return output
 
 
 async def fetch_igdb_metadata(game_name: str) -> RecommendationMetadata | None:
@@ -335,16 +382,14 @@ async def fetch_igdb_metadata_by_id(igdb_id: str | int) -> RecommendationMetadat
         return None
 
     state = _get_state()
-    timeout = aiohttp.ClientTimeout(total=30)
 
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        body = f"""
-        fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
-               genres.name,platforms.name,websites.url,cover.url;
-        where id = {numeric_id};
-        limit 1;
-        """
-        results = await _igdb_query(state, session, body)
+    body = f"""
+    fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
+           genres.name,platforms.name,websites.url,cover.url;
+    where id = {numeric_id};
+    limit 1;
+    """
+    results = await _request(state, body)
 
     if not results:
         return None
@@ -360,23 +405,21 @@ async def fetch_igdb_metadata_by_slug(igdb_slug: str) -> RecommendationMetadata 
         return None
 
     state = _get_state()
-    timeout = aiohttp.ClientTimeout(total=30)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        body = f"""
-        fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
-               genres.name,platforms.name,websites.url,cover.url;
-        where slug = "{slug}";
-        limit 1;
-        """
-        results = await _igdb_query(state, session, body)
+    body = f"""
+    fields id,name,summary,first_release_date,total_rating,total_rating_count,aggregated_rating,aggregated_rating_count,
+           genres.name,platforms.name,websites.url,cover.url;
+    where slug = "{slug}";
+    limit 1;
+    """
+    results = await _request(state, body)
 
     if not results:
         return None
     return _metadata_from_payload(results[0])
 
 
-async def ingest_top_upcoming_games(limit: int = 15) -> list[RecommendationMetadata]:
-    return await fetch_top_upcoming_games(limit=int(limit))
+async def ingest_top_upcoming_games(limit: int = 15, *, strict: bool = False) -> list[RecommendationMetadata]:
+    return await fetch_top_upcoming_games(limit=int(limit), strict=strict)
 
 
 async def ingest_recommendation_metadata(game_name: str) -> RecommendationMetadata | None:

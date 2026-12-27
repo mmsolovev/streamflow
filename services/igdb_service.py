@@ -7,11 +7,14 @@ This module only contains shared Twitch/IGDB auth primitives.
 """
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from weakref import WeakKeyDictionary
 
 import aiohttp
 
+from services import twitch_http
+from services.shared_requests import shared_read
+from utils.time_utils import utc_now_naive
 from config.settings import IGDB_CLIENT_ID, IGDB_CLIENT_SECRET
 from utils.logger import get_logger
 
@@ -40,40 +43,49 @@ def _get_state() -> _IGDBLoopState:
     return state
 
 
-async def _get_token(state: _IGDBLoopState, *, force_refresh: bool = False) -> str:
+async def _get_token(state: _IGDBLoopState, *, force_refresh: bool = False, rejected: str | None = None) -> str:
     logger = get_logger("igdb.token")
     async with state.token_lock:
-        if (not force_refresh) and state.token and state.token_expires_at and state.token_expires_at > datetime.utcnow():
+        # A different request may already have replaced the rejected credential.
+        refresh = force_refresh and (not rejected or rejected == f"Bearer {state.token}")
+        if not refresh and state.token and state.token_expires_at and state.token_expires_at > utc_now_naive():
             return state.token
 
         timeout = aiohttp.ClientTimeout(total=15)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
+        async with twitch_http.client() as session:
             params = {
                 "client_id": IGDB_CLIENT_ID,
                 "client_secret": IGDB_CLIENT_SECRET,
                 "grant_type": "client_credentials",
             }
-            async with session.post(TWITCH_TOKEN_URL, params=params) as resp:
+            async with session.post(
+                TWITCH_TOKEN_URL, data=params, timeout=timeout, allow_redirects=False,
+            ) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"IGDB token unavailable (HTTP {resp.status})")
                 data = await resp.json()
 
         token = str(data.get("access_token") or "")
         expires_in = int(data.get("expires_in") or 0)
         if not token or expires_in <= 0:
-            logger.warning("Failed to fetch IGDB token", extra={"data": data})
+            logger.warning("Failed to fetch IGDB token", extra={"status": resp.status})
             raise RuntimeError("IGDB token fetch failed")
 
         state.token = token
-        state.token_expires_at = datetime.utcnow() + timedelta(seconds=expires_in - 30)
+        state.token_expires_at = utc_now_naive() + timedelta(seconds=expires_in - 30)
         return token
 
 
-async def get_igdb_token(*, force_refresh: bool = False) -> str:
+async def get_igdb_token(*, force_refresh: bool = False, rejected: str | None = None) -> str:
     state = _get_state()
-    return await _get_token(state, force_refresh=force_refresh)
+    return await shared_read(
+        "igdb-auth", force_refresh,
+        lambda: _get_token(state, force_refresh=force_refresh, rejected=rejected),
+    )
 
 
-async def build_igdb_auth_headers(*, force_refresh: bool = False) -> dict[str, str]:
-    token = await get_igdb_token(force_refresh=force_refresh)
+async def build_igdb_auth_headers(*, force_refresh: bool = False, rejected: str | None = None) -> dict[str, str]:
+    token = await get_igdb_token(force_refresh=force_refresh, rejected=rejected)
     return {
         "Client-ID": IGDB_CLIENT_ID,
         "Authorization": f"Bearer {token}",

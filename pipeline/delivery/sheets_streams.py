@@ -6,78 +6,73 @@ Google Sheets delivery: Streams worksheet sync.
 
 from database.db import AsyncSessionLocal
 from database.models import (
-    Stream, StreamGame, User, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
+    Game, Stream, StreamGame, UserProfile, StreamRecording, Tag, stream_tags, streamers_on_stream,
 )
-from config.settings import SPREADSHEET_NAME, STREAMS_SHEET_NAME
-from pipeline.delivery.sheets_utils import build_hyperlink_formula, get_client
-from pipeline.transform.sheets_transform import normalize_row as _normalize_row
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from config.settings import STREAMS_SHEET_NAME
+from pipeline.delivery.sheets_utils import build_hyperlink_formula, open_spreadsheet, replace_table_rows
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from utils.time_utils import utc_to_tracker
 
 
-def _stream_display_date(stream: Stream) -> str:
-    """Время в таблице — по часовому поясу канала, а не UTC."""
+def _stream_query():
+    # Aggregate each collection before joining. A stream may have several
+    # participants, categories and recordings at the same time.
+    games = (
+        select(StreamGame.stream_id, func.string_agg(
+            Game.name, aggregate_order_by(" -> ", StreamGame.position, StreamGame.id)
+        ).label("games"))
+        .join(Game, Game.id == StreamGame.game_id)
+        .group_by(StreamGame.stream_id).subquery()
+    )
+    members = streamers_on_stream.c
+    participants = (
+        select(members.stream_id, func.string_agg(
+            UserProfile.display_name, aggregate_order_by(" ", members.streamer_id)
+        ).label("participants"))
+        .join(UserProfile, UserProfile.user_id == members.streamer_id)
+        .where(UserProfile.is_current.is_(True), UserProfile.display_name != "")
+        .group_by(members.stream_id).subquery()
+    )
+    tags = (
+        select(stream_tags.c.stream_id, func.string_agg(
+            func.coalesce(func.nullif(Tag.abbreviation, ""), Tag.name), aggregate_order_by(", ", Tag.name)
+        ).label("tags"))
+        .join(Tag, Tag.id == stream_tags.c.tag_id)
+        .where(Tag.tag_type.in_(("genre", "stream")))
+        .group_by(stream_tags.c.stream_id).subquery()
+    )
+    recordings = (
+        select(StreamRecording.stream_id, StreamRecording.url)
+        .where(StreamRecording.source == "twitch", StreamRecording.is_available.is_(True))
+        .distinct(StreamRecording.stream_id)
+        .order_by(StreamRecording.stream_id, StreamRecording.recorded_at.asc().nulls_last(), StreamRecording.id)
+        .subquery()
+    )
+    return (
+        select(Stream.started_at, Stream.title, Stream.duration_minutes, games.c.games,
+               participants.c.participants, tags.c.tags, recordings.c.url)
+        .select_from(Stream)
+        .outerjoin(games, games.c.stream_id == Stream.id)
+        .outerjoin(participants, participants.c.stream_id == Stream.id)
+        .outerjoin(tags, tags.c.stream_id == Stream.id)
+        .outerjoin(recordings, recordings.c.stream_id == Stream.id)
+        .order_by(Stream.started_at.desc(), Stream.id.desc())
+    )
+
+
+def _build_stream_row(stream) -> list:
     started_at = utc_to_tracker(stream.started_at)
-    return started_at.strftime("%d.%m.%Y\n%H:%M") if started_at else ""
-
-
-async def _build_stream_row(session: AsyncSession, stream: Stream) -> list:
-    stream_games = [sg.game for sg in stream.stream_games if sg.game]
-    games = " -> ".join(game.name for game in stream_games)
-
-    result = await session.execute(
-        select(UserProfile.display_name)
-        .join(User, User.id == UserProfile.user_id)
-        .join(streamers_on_stream, streamers_on_stream.c.streamer_id == User.id)
-        .where(
-            streamers_on_stream.c.stream_id == stream.id,
-            UserProfile.is_current.is_(True),
-        )
-    )
-    participant_names = [row[0] for row in result.all() if row[0]]
-    participants = " ".join(participant_names)
-
-    tags_result = await session.execute(
-        select(Tag.abbreviation, Tag.name)
-        .join(stream_tags, stream_tags.c.tag_id == Tag.id)
-        .where(stream_tags.c.stream_id == stream.id, Tag.tag_type.in_(["genre", "stream"]))
-        .order_by(Tag.name)
-    )
-    tag_names = [abbreviation or name for abbreviation, name in tags_result.all() if abbreviation or name]
-    stream_tag_values = [", ".join(tag_names)] if tag_names else []
-
-    vod_result = await session.execute(
-        select(StreamRecording.url)
-        .where(
-            StreamRecording.stream_id == stream.id,
-            StreamRecording.source == "twitch",
-            StreamRecording.is_available.is_(True),
-        )
-        .limit(1)
-    )
-    vod_url = vod_result.scalar_one_or_none()
-
-    duration_str = ""
-    if stream.duration_minutes is not None:
-        hours = stream.duration_minutes / 60
-        duration_str = f"{hours:.1f}".rstrip("0").rstrip(".")
-
     return [
-        _stream_display_date(stream),
-        duration_str,
+        started_at.strftime("%d.%m.%Y\n%H:%M") if started_at else "",
+        round(stream.duration_minutes / 60, 1) if stream.duration_minutes is not None else "",
         stream.title or "",
-        games,
-        build_hyperlink_formula(vod_url, "Twitch") if vod_url else "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        ", ".join(stream_tag_values),
-        participants,
+        stream.games or "",
+        build_hyperlink_formula(stream.url, "Twitch") if stream.url else "",
+        "", "", "", "", "",
+        stream.tags or "",
+        stream.participants or "",
     ]
 
 
@@ -87,38 +82,6 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
 
     start_row = 9
     end_row = start_row + row_count - 1
-
-    requests = [
-        {
-            "unmergeCells": {
-                "range": {
-                    "sheetId": sheet.id,
-                    "startRowIndex": start_row - 1,
-                    "endRowIndex": end_row,
-                    "startColumnIndex": 5,
-                    "endColumnIndex": 10,
-                }
-            }
-        }
-    ]
-
-    for row in range(start_row, end_row + 1):
-        requests.append(
-            {
-                "mergeCells": {
-                    "range": {
-                        "sheetId": sheet.id,
-                        "startRowIndex": row - 1,
-                        "endRowIndex": row,
-                        "startColumnIndex": 5,
-                        "endColumnIndex": 10,
-                    },
-                    "mergeType": "MERGE_ALL",
-                }
-            }
-        )
-
-    sheet.spreadsheet.batch_update({"requests": requests})
 
     sheet.format(
         f"A{start_row}:L{end_row}",
@@ -147,8 +110,6 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
         },
     )
 
-    sheet.format(f"F{start_row}:J{end_row}", {"horizontalAlignment": "LEFT"})
-
     sheet.format(
         f"K{start_row}:K{end_row}",
         {
@@ -161,8 +122,9 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
     )
 
     sheet.format(
-        f"E{start_row}:E{end_row}",
+        f"E{start_row}:J{end_row}",
         {
+            "hyperlinkDisplayType": "LINKED",
             "textFormat": {
                 "fontFamily": "Orbitron",
                 "fontSize": 14,
@@ -175,87 +137,34 @@ def _format_streams_sheet(sheet, row_count: int) -> None:
     )
 
 
-def _stream_comparable_row(row):
-    normalized_row = _normalize_row(row, 12)
-    return [str(value) for value in normalized_row]
-
-
-def _build_stream_comparable_row(row: list, manual_columns=None) -> list[str]:
-    comparable = [str(value) for value in row]
-    if manual_columns is not None:
-        comparable[5:11] = [str(value) for value in manual_columns]
-    return comparable
-
-
-async def sync_streams() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(STREAMS_SHEET_NAME)
+async def sync_streams(*, spreadsheet=None) -> None:
+    if spreadsheet is None:
+        spreadsheet = open_spreadsheet()
+    sheet = spreadsheet.worksheet(STREAMS_SHEET_NAME)
 
     async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Stream)
-            .options(selectinload(Stream.stream_games).selectinload(StreamGame.game))
-            .order_by(Stream.started_at.desc())
-        )
-        streams = result.scalars().unique().all()
-        rows = [await _build_stream_row(session, stream) for stream in streams]
+        rows = [_build_stream_row(row) for row in await session.execute(_stream_query())]
 
-    sheet.batch_clear(["A9:L1000"])
-    if rows:
-        sheet.update("A9", rows, value_input_option="USER_ENTERED")
-    _format_streams_sheet(sheet, len(rows))
+    recording_header = {
+        "sheetId": sheet.id, "startRowIndex": 7, "endRowIndex": 8,
+        "startColumnIndex": 4, "endColumnIndex": 10,
+    }
+    replace_table_rows(
+        sheet, rows, width=12, formula_columns=(4,), hyperlink_columns=(4,),
+        merge_columns=(4, 10), format_rows=_format_streams_sheet,
+        layout=(
+            {"unmergeCells": {"range": recording_header}},
+            {"updateCells": {
+                "range": dict(recording_header, startColumnIndex=5),
+                "fields": "userEnteredValue,textFormatRuns",
+            }},
+            {"mergeCells": {"range": recording_header, "mergeType": "MERGE_ALL"}},
+        ),
+    )
 
     print(f"Streams synced: {len(rows)}")
 
 
-async def sync_streams_safe() -> None:
-    client = get_client()
-    sheet = client.open(SPREADSHEET_NAME).worksheet(STREAMS_SHEET_NAME)
-
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(
-            select(Stream)
-            .options(selectinload(Stream.stream_games).selectinload(StreamGame.game))
-            .order_by(Stream.started_at.desc())
-        )
-        streams = result.scalars().unique().all()
-
-    values = sheet.get_all_values()
-    data_rows = values[8:] if len(values) > 8 else []
-
-    existing = {}
-    for row in data_rows:
-        normalized_row = _normalize_row(row, 12)
-        key = (normalized_row[0], normalized_row[2])
-        if key[0] and key[1]:
-            existing[key] = normalized_row
-
-    final_rows = []
-    comparable_final_rows = []
-
-    async with AsyncSessionLocal() as session:
-        for stream in streams:
-            row = await _build_stream_row(session, stream)
-            row_key = (_stream_display_date(stream), stream.title)
-            if row_key in existing:
-                old_row = existing[row_key]
-                row[5:11] = old_row[5:11]
-                comp_row = _build_stream_comparable_row(row, manual_columns=old_row[5:11])
-            else:
-                comp_row = _build_stream_comparable_row(row)
-            final_rows.append(row)
-            comparable_final_rows.append(comp_row)
-
-    current_rows = [_stream_comparable_row(row) for row in data_rows]
-
-    if current_rows != comparable_final_rows:
-        sheet.batch_clear(["A9:L1000"])
-        if final_rows:
-            _format_streams_sheet(sheet, len(final_rows))
-            sheet.update("A9", final_rows, value_input_option="USER_ENTERED")
-        print(f"Reordered and synced {len(final_rows)} streams")
-    else:
-        print("Streams already in sync")
-
+sync_streams_safe = sync_streams
 
 __all__ = ["sync_streams", "sync_streams_safe"]
