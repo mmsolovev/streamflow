@@ -28,19 +28,30 @@ SQLite и `storage/streams.db` — legacy, не использовать для 
 | Telegram | `telegram/service.py` | aiogram |
 | Фронтенд | `frontend/src/main.tsx` | React 19, TypeScript, Vite, Tailwind 4 |
 | Синхронизация Sheets | `pipeline/delivery/`, `services/sheets_service.py` | gspread |
+| Sandbox | `dev.ps1` → `sandbox/launch.py` | временный процесс API, локальный PostgreSQL, Vite |
+| Веб-сервер Compose | `frontend/` | Caddy, статика и прокси API |
 
-Docker: `docker-compose.yml` поднимает `db` (PostgreSQL 16), `bot` и `backend`.
-`backend` при старте выполняет `alembic upgrade head`.
+В `docker-compose.yml` сервис `migrate` ждёт готовности `db` (PostgreSQL 16)
+и однократно выполняет `alembic upgrade head`. `bot` и `backend` ждут
+успешного завершения `migrate`, `frontend` ждёт готовности `backend`.
+Статус `Exited (0)` для `migrate` штатный. Запуск Uvicorn сам схему не обновляет.
 
 ## 3. Быстрый старт
 
+Для разработки с вымышленными данными на Windows используйте `.\dev.ps1`
+и `http://127.0.0.1:15174/dev`. Подготовка и профили — в `docs/SANDBOX.md`.
+Docker, рабочий `.env` и токены для стенда не нужны. Виртуальный Telegram
+проверяйте только в Sandbox или на заглушках. Обычный запуск бота, API
+и отдельных CLI использует настроенные интеграции и может менять данные.
+
+### Обычная среда с настроенной БД
+
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 
-# заполнить .env по .env.example
-docker compose up -d db
+# Заполните .env по .env.example и укажите доступный PostgreSQL в DATABASE_URL.
 
 # миграции
 .venv\Scripts\python.exe -m alembic upgrade head
@@ -48,18 +59,18 @@ docker compose up -d db
 # Twitch-бот
 .venv\Scripts\python.exe bot.py
 
-# API
+# API в отдельном терминале из корня проекта
 .venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8001
 ```
 
 ```powershell
-# фронтенд
+# фронтенд в отдельном терминале
 cd frontend
 npm install
 npm run dev
 ```
 
-Проверки:
+Проверки из корня проекта (настройка временного PostgreSQL — в `README.md`):
 
 ```powershell
 .venv\Scripts\python.exe -m pytest tests -q
@@ -79,6 +90,9 @@ commands/                 обработчики чат-команд (по од�
 services/                 бизнес-логика, интеграции, авторизация
   authz_service.py        роли, capability, ограничения, resolve_actor
   chat_service.py         диспетчеризация/очереди сообщений
+  twitch/                 OAuth, шифрование и ротация токенов, клиент VIP
+  lotto_service.py        раунды и билеты, lotto_vip.py — выдача и истечение призов
+  clip_sync.py            импорт клипов, vod_archive.py — сверка записей
   twitch_service.py       Twitch Helix API, токены
   eventsub_service.py     EventSub-подписки
   recommendations_service.py
@@ -92,18 +106,21 @@ pipeline/
   transform/              чистые функции нормализации
   load/                   запись в PostgreSQL
   delivery/               выгрузка в Google Sheets / legacy JSON
-  orchestrator/           CLI-скрипты ETL
+  orchestrator/           команды ETL, резервирование и обогащение каталога
 telegram/                 aiogram-бот и правка постов
 backend/
   main.py, app.py         сборка FastAPI-приложения
   routers/                HTTP-эндпоинты
   schemas/                Pydantic-схемы
   repositories/           запросы к БД для API
-  security/               cookie-сессии, CSRF, OAuth
+  security/               cookie-сессии, CSRF, OAuth state, обслуживание сессий
+config/web.py             настройки веб-приложения и Twitch, также доступны через backend.config
 frontend/src/             React-приложение
+frontend/sandbox/         панели /dev и симуляторов, только режим Vite sandbox
+sandbox/                  изолированный запуск, тестовые данные и провайдеры
 alembic/versions/         миграции (не редактировать применённые)
 storage/                  локальные данные, кэш, логи, runtime-файлы
-tests/                    pytest-тесты (backend, authz, telegram)
+tests/                    pytest, интеграции PostgreSQL и проверка OpenAPI
 docs/                     профильная документация
 ```
 
@@ -125,7 +142,14 @@ docs/                     профильная документация
 
 - Роли: `owner` (100), `streamer` (80), `admin` (60), `editor` (40), `user` (20).
 - Capability: `RECOMMEND`, `EDIT_TABLES`, `ADMIN_COMMANDS`,
-  `MANAGE_EDITORS`, `MANAGE_STAFF`, `MANAGE_SERVICE_BAN`.
+  `MANAGE_EDITORS`, `MANAGE_STAFF`, `MANAGE_SERVICE_BAN`, `HOST_LOTTO`.
+- `HOST_LOTTO` есть у владельца и стримера. Они управляют раундами и VIP
+  через сайт. Регистрация зрителя в чате не требует этой capability.
+- Добавление рекомендаций от чужого имени через сайт требует `EDIT_TABLES`.
+  Эта возможность есть у редактора, администратора, стримера и владельца.
+- `PROJECT_READ_ONLY_TWITCH_IDS` задаёт список Twitch ID через запятую.
+  Для изменяющих команд учитывайте `project_write_blocked`. В API общая
+  проверка находится в `backend/deps.py`, специальные случаи — в роутерах.
 - Проверка: `resolve_actor(...)` → `Actor.can_command(Capability.X)` для команд;
   `Actor.can(...)` — для веб-записей (учитывает service ban).
 - Owner задаётся bootstrap-переменными `OWNER_TWITCH_USER_ID` /
@@ -148,14 +172,23 @@ docs/                     профильная документация
 - Авторизация — Twitch OAuth + HttpOnly cookie `backend_session_id`.
 - Для `POST/PATCH/DELETE` нужен `X-CSRF-Token` из cookie `backend_csrf_token`.
 - OpenAPI-типы фронтенда генерируются в `frontend/src/api/schema.d.ts`
-  командой `npm run gen:api`; не редактировать файл вручную.
+  из `frontend/openapi.json`. Из корня обновить оба файла без сервера можно через
+  `python -m tests.openapi --write` и `npm --prefix frontend run gen:api:file`.
+  Проверки без записи — `python -m tests.openapi` и `npm --prefix frontend run check:api`.
 - Фронтенд ходит через `/api` (Vite proxy) с `withCredentials: true`.
 - UI-токены и палитра разделов — в `frontend/src/index.css`.
+
+Сервисы не импортируют `backend` и CLI из `pipeline/orchestrator/`. Общую
+логику выносите в модули, доступные боту и API. Границы проверяет
+`tests/test_module_boundaries.py`.
 
 ## 6. Чат-команды (актуальный набор)
 
 | Команда | Назначение |
 |---|---|
+| `!лото` | билет во время регистрации в основном канале, без аргументов. Билет виден на сайте |
+| `!видел <ник>`, `!seen` | последнее появление зрителя в чате |
+| `!билд`, `!build` | ссылка на билд Path of Exile 2 |
 | `!игры [игра]`, `!игра` | статистика по игре |
 | `!стримы [ДД.ММ.ГГ]`, `!стрим` | информация о стриме за дату |
 | `!hltb [игра]` | время прохождения из HowLongToBeat |
@@ -230,7 +263,10 @@ docs/                     профильная документация
 ## 10. Документация
 
 - `README.md` — обзор, запуск, конфигурация.
-- `docs/ARCHITECTURE.md` — архитектура, ETL, runtime, Telegram, backend.
+- `docs/ARCHITECTURE.md` — архитектура и карта фоновых задач.
+- `docs/CLI.md` — команды обслуживания, режимы записи и внешние действия.
+- `docs/SANDBOX.md` — локальная разработка и симуляция отказов.
+- `docs/DEPLOYMENT.md` — развёртывание и восстановление.
 - `docs/CHAT_COMMANDS.md` — команды чата и права.
 - `docs/DATABASE.md` — таблицы, связи, миграции.
 - `docs/DATA_SOURCES.md` — внешние источники и пайплайны.

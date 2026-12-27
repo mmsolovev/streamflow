@@ -27,6 +27,7 @@ Twitch-бот для стримерского чата, локальной ав�
 Подробная инструкция для зрителей и модераторов — [docs/CHAT_COMMANDS.md](docs/CHAT_COMMANDS.md).
 
 Кратко:
+- `!лото` — получить билет в основном канале во время открытой регистрации. Раундом и призами управляют владелец и стример на сайте.
 - `!команды` или `!команды <имя>`: список команд или справка по конкретной команде;
 - `!время`: продолжительность стрима и отдельных категорий;
 - `!видел <никнейм>` / `!seen <никнейм>`: когда пользователь последний раз был замечен в чате Tabula;
@@ -117,16 +118,10 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
 
 ## CLI-оркестраторы
 
-Для управления ETL-пайплайном используются следующие CLI-скрипты:
-- `sync_sheets.py`: Синхронизирует данные с Google Sheets.
-- `parse_games_json.py`: Парсит JSON-файлы с информацией об играх.
-- `import_json_to_db.py`: Импортирует JSON-данные в базу данных.
-- `parse_streams_json.py`: Парсит JSON-файлы с информацией о стримах.
-- `import_igdb_releases.py`: Импортирует информацию о релизах игр из IGDB.
-- `enrich_descriptions_with_gpt.py`: Обогащает описания с помощью GPT.
-- `aggregate_streams.py`: Догоняет отложенную агрегацию `game_stats`
-  (`--due`, `--stream`, `--all`, `--drift`).
-- `rollback_stats.py`: Откатывает батч истории статистики (`--batch`/`--stream`).
+В [справочнике CLI](docs/CLI.md) для каждой команды указаны назначение,
+пример запуска, изменяемые данные, обращения к внешним сервисам и режим
+предпросмотра. Перед ручным запуском проверьте, не выполняет ли ту же работу
+[фоновая задача](docs/ARCHITECTURE.md#background-jobs).
 
 ## Google Sheets как UI
 
@@ -179,8 +174,8 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
   npm run dev
   ```
 
-- запуск в Docker: сервис `backend` в `docker-compose.yml`
-  (`docker compose up -d --build backend`);
+- в Compose за API отвечает `backend`, за статику и проксирование — `frontend`.
+  Порядок запуска описан в [инструкции по развёртыванию](docs/DEPLOYMENT.md);
 - контракт API: [docs/API.md](docs/API.md);
 - структура и дизайн-токены фронтенда: [docs/FRONTEND.md](docs/FRONTEND.md).
 
@@ -252,21 +247,21 @@ PostgreSQL), веб-бэкенд [backend/](backend) (`FastAPI`) и React-фро
 
 ## Запуск
 
-Локально:
+При обычном запуске бот и API используют рабочие подключения. Для проверки
+с вымышленными данными используйте [Sandbox](docs/SANDBOX.md).
 
-```bash
+```powershell
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 
-# PostgreSQL
-docker compose up -d db
+# Укажите доступную локальную БД PostgreSQL в DATABASE_URL.
 python -m alembic upgrade head
 
 # бот
 python bot.py
 
-# веб-бэкенд (API + OAuth)
+# веб-бэкенд (API + OAuth, в отдельном терминале с активированной .venv)
 python -m uvicorn backend.main:app --host 127.0.0.1 --port 8001
 
 # фронтенд (в отдельном терминале)
@@ -282,7 +277,7 @@ npm run dev
 docker compose up -d --build
 
 # после запуска проверьте состояние контейнеров
-docker compose ps
+docker compose ps -a
 ```
 
 В production внешний вход идёт через Caddy из контейнера `frontend` по домену,
@@ -315,7 +310,7 @@ docker compose ps
 - Без `storage/info.json` команда `!инфо` использует пример из репозитория.
 - Веб-бэкенд требует настроенного Twitch OAuth (`TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `TWITCH_REDIRECT_URI`); иначе `/api/v1/auth/login` отвечает `503`.
 - Telegram-анонсы по умолчанию выключены (`TELEGRAM_ENABLED=false`).
-- В Docker сервисы `bot` и `backend` поднимаются с `restart: unless-stopped`, миграции применяются при старте `backend`.
+- В Docker сервисы `bot` и `backend` поднимаются с `restart: unless-stopped`, оба ждут успешного завершения `migrate`. Сервис `frontend` запускается после проверки готовности `backend`.
 
 ## Зависимости
 
