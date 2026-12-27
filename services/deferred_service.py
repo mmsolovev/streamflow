@@ -1,5 +1,6 @@
 import asyncio
 
+from config import settings
 from config.settings import RECOMMENDATION_SHEETS_SYNC_DEBOUNCE_SECONDS
 from pipeline.delivery.sheets_recommendations import sync_recommendations_safe
 from pipeline.delivery.sheets_releases import sync_releases_safe
@@ -15,6 +16,8 @@ class RecommendationSheetsSyncScheduler:
         self._pending = False
 
     async def schedule_sync(self, reason: str = "recommendation_changed"):
+        if settings.DATA_SYNC_SHEETS_ENABLED:
+            return
         self._pending = True
 
         if self._task is None or self._task.done():

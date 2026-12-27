@@ -9,15 +9,41 @@ This module combines:
 """
 
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 import re
 
 from gspread.exceptions import WorksheetNotFound
+from sqlalchemy import func, select
 
 from services.sheets_service import get_client
+from config import settings
 from config.settings import SPREADSHEET_NAME
+from database.db import async_engine
+
+
+@asynccontextmanager
+async def sheets_publish_slot():
+    """Coordinate scheduled publication with the existing bot publisher."""
+    if not settings.DATA_SYNC_SHEETS_ENABLED:
+        yield True
+        return
+    key = (4701, 2)
+    async with async_engine.connect() as connection:
+        acquired = await connection.scalar(select(func.pg_try_advisory_lock(*key)))
+        try:
+            await connection.commit()
+            yield acquired
+        finally:
+            if acquired:
+                try:
+                    await connection.execute(select(func.pg_advisory_unlock(*key)))
+                    await connection.commit()
+                except BaseException:
+                    await connection.invalidate()
+                    raise
 
 
 def format_dt(dt: datetime | None, with_time: bool = False) -> str:

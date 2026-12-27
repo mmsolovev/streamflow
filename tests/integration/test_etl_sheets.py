@@ -28,6 +28,7 @@ async def spreadsheet(pg_session, monkeypatch):
     pg_session.add(host)
     await pg_session.flush()
     monkeypatch.setattr(sheets_utils, "get_client", lambda: client)
+    monkeypatch.setattr(sheets_utils, "async_engine", pg_session.bind.engine)
     for module in (sheets_commands, sheets_movies, sheets_games, sheets_releases,
                    sheets_recommendations, sheets_streams):
         monkeypatch.setattr(module, "AsyncSessionLocal", lambda: nullcontext(pg_session))
