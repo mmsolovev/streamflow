@@ -4,7 +4,10 @@ from __future__ import annotations
 Orchestrator to update release dates for upcoming games.
 """
 
+import argparse
 import asyncio
+from datetime import timedelta
+from functools import partial
 import sys
 from pathlib import Path
 
@@ -22,17 +25,18 @@ from pipeline.transform.igdb_transform import parse_release_date
 from utils.logger import get_logger
 
 
-async def _run():
-    return await run_import(_import)
+async def _run(*, scheduled=False):
+    return await run_import(partial(_import, scheduled=scheduled))
 
 
-async def _import(reservation):
+async def _import(reservation, *, scheduled=False):
     logger = get_logger("release_dates_updater")
     logger.info("Starting release dates update for upcoming games...")
 
+    cutoff = utc_now_naive() - timedelta(days=30 if scheduled else 0)
     query = select(
         GameMetadataIGDB.game_id, GameMetadataIGDB.igdb_id, GameMetadataIGDB.release_date,
-    ).where(GameMetadataIGDB.release_date > utc_now_naive()).order_by(GameMetadataIGDB.game_id)
+    ).where(GameMetadataIGDB.release_date > cutoff).order_by(GameMetadataIGDB.game_id)
     async with AsyncSessionLocal() as session:
         candidates = (await session.execute(query)).all()
     if not candidates:
@@ -40,7 +44,8 @@ async def _import(reservation):
         return
 
     # Don't hold a transaction while IGDB responds. An editor may remap a game meanwhile.
-    games = await fetch_games_by_ids([row.igdb_id for row in candidates])
+    options = {"strict": True} if scheduled else {}
+    games = await fetch_games_by_ids([row.igdb_id for row in candidates], **options)
     by_id = {str(game["id"]): game for game in games or [] if game.get("id")}
     if not by_id:
         return
@@ -76,7 +81,9 @@ async def _import(reservation):
 
 
 def main():
-    raise SystemExit(asyncio.run(_run()))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scheduled", action="store_true", help="also check dates from the last 30 days")
+    raise SystemExit(asyncio.run(_run(scheduled=parser.parse_args().scheduled)))
 
 
 if __name__ == "__main__":

@@ -294,7 +294,7 @@ async def search_recommendation_candidates(
     return (await shared_read("igdb-suggestions", key, fetch)).copy()
 
 
-async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetadata]:
+async def fetch_top_upcoming_games(limit: int = 15, *, strict: bool = False) -> list[RecommendationMetadata]:
     if limit <= 0:
         return []
 
@@ -319,6 +319,8 @@ async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetada
     """
 
     results = await _request(state, body)
+    if results is None and strict:
+        raise IGDBSearchUnavailable("IGDB upcoming releases unavailable")
     if not results:
         return []
 
@@ -343,7 +345,7 @@ async def fetch_top_upcoming_games(limit: int = 15) -> list[RecommendationMetada
     return output
 
 
-async def fetch_games_by_ids(game_ids: list[str]) -> list[dict]:
+async def fetch_games_by_ids(game_ids: list[str], *, strict: bool = False) -> list[dict]:
     """
     Fetches game data from IGDB for a given list of game IDs.
     """
@@ -361,6 +363,8 @@ async def fetch_games_by_ids(game_ids: list[str]) -> list[dict]:
         """
         rows = await _request(state, body)
         if rows is None:
+            if strict:
+                raise IGDBSearchUnavailable("IGDB release dates unavailable")
             return []
         output.extend(rows)
     return output
@@ -414,8 +418,8 @@ async def fetch_igdb_metadata_by_slug(igdb_slug: str) -> RecommendationMetadata 
     return _metadata_from_payload(results[0])
 
 
-async def ingest_top_upcoming_games(limit: int = 15) -> list[RecommendationMetadata]:
-    return await fetch_top_upcoming_games(limit=int(limit))
+async def ingest_top_upcoming_games(limit: int = 15, *, strict: bool = False) -> list[RecommendationMetadata]:
+    return await fetch_top_upcoming_games(limit=int(limit), strict=strict)
 
 
 async def ingest_recommendation_metadata(game_name: str) -> RecommendationMetadata | None:

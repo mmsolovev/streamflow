@@ -122,6 +122,26 @@ async def test_release_refresh_ignores_remapped_game(pg_sessions, monkeypatch):
         assert (await db.get(GameMetadataIGDB, b.id)).release_date == initial
 
 
+async def test_scheduled_release_refresh_checks_recently_passed_dates(pg_sessions, monkeypatch):
+    async with pg_sessions() as db:
+        recent, old = Game(name="Recently due"), Game(name="Long released")
+        db.add_all([recent, old])
+        await db.flush()
+        db.add_all([
+            GameMetadataIGDB(game_id=recent.id, igdb_id="1", release_date=datetime(2026, 12, 17)),
+            GameMetadataIGDB(game_id=old.id, igdb_id="2", release_date=datetime(2026, 10, 1)),
+        ])
+        await db.commit()
+    fetch = AsyncMock(return_value=[{"id": 1, "name": "Recently due", "first_release_date": 1893456000}])
+    monkeypatch.setattr(dates, "fetch_games_by_ids", fetch)
+    monkeypatch.setattr(dates, "utc_now_naive", lambda: datetime(2026, 12, 27))
+    await dates._run(scheduled=True)
+    fetch.assert_awaited_once_with(["1"], strict=True)
+    async with pg_sessions() as db:
+        assert (await db.get(GameMetadataIGDB, recent.id)).release_date == datetime(2030, 1, 1)
+        assert (await db.get(GameMetadataIGDB, old.id)).release_date == datetime(2026, 10, 1)
+
+
 async def seed_job(sessions):
     async with sessions() as db:
         game, stream = Game(name="Game"), Stream(external_id="1", started_at=START)

@@ -2,7 +2,9 @@
 Orchestrates the import of upcoming game releases from IGDB into recommendations.
 """
 
+import argparse
 import asyncio
+from functools import partial
 import sys
 from pathlib import Path
 
@@ -12,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from database.db import AsyncSessionLocal
-from database.models import Game
+from database.models import Game, GameMetadataIGDB
 from pipeline.transform.igdb_transform import parse_igdb_score
 from pipeline.ingest.igdb_api import ingest_top_upcoming_games
 from pipeline.load.load_recommendations import (
@@ -26,16 +28,17 @@ from pipeline.transform.recommendations_transform import normalize_recommendatio
 from utils.logger import get_logger
 
 
-async def _run():
-    return await run_import(_import)
+async def _run(*, scheduled=False):
+    return await run_import(partial(_import, scheduled=scheduled))
 
 
-async def _import(reservation):
+async def _import(reservation, *, scheduled=False):
     logger = get_logger("orchestrator.import_igdb_releases")
 
     logger.info("Starting IGDB upcoming games import...")
 
-    games_meta = await ingest_top_upcoming_games(limit=15)
+    options = {"strict": True} if scheduled else {}
+    games_meta = await ingest_top_upcoming_games(limit=15, **options)
     if not games_meta:
         logger.info("No upcoming games returned from IGDB.")
         return
@@ -50,6 +53,10 @@ async def _import(reservation):
         for meta in games_meta:
             normalized = normalize_recommendation_name(meta.title)
             if not meta.title or not normalized:
+                continue
+            if scheduled and await session.scalar(
+                select(GameMetadataIGDB.game_id).where(GameMetadataIGDB.igdb_id == meta.source_game_id)
+            ) is not None:
                 continue
 
             existing = await find_game_by_normalized_name(session, normalized)
@@ -92,6 +99,8 @@ async def _import(reservation):
                         logger.warning("Conflicting IGDB release skipped: %s", meta.title)
                         continue
 
+            if scheduled:
+                continue
             try:
                 async with session.begin_nested():
                     await adopt_game_name(session, existing, meta.title, source="igdb")
@@ -115,5 +124,11 @@ def import_igdb_releases():
     return asyncio.run(_run())
 
 
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scheduled", action="store_true", help="add new releases and preserve existing entries")
+    raise SystemExit(asyncio.run(_run(scheduled=parser.parse_args().scheduled)))
+
+
 if __name__ == "__main__":
-    raise SystemExit(import_igdb_releases())
+    main()
