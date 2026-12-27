@@ -40,7 +40,8 @@
 | `games_franchises` | франшизы |
 | `genres`, `platforms`, `game_genres`, `game_platforms` | справочники и M2M-связи |
 | `game_metadata_igdb` | IGDB-метаданные: `igdb_id`, дата релиза, оценки, описания и `raw_payload`; обложки находятся в медиатеке |
-| `game_metadata_hltb` | HLTB-метаданные: main story / extra / completionist, coop, multiplayer |
+| `game_metadata_hltb` | Времена прохождения HLTB. `games.hltb_last_refresh_attempt_at` ограничивает частоту проверок, включая игры, для которых HLTB ещё не вернул результат. |
+| `data_sync_schedules` | Срок и резерв задания, последний успех, состояние повторов и отметка агрегации, включённой в выгрузку Sheets. |
 | `game_metadata_twitchtracker` | последняя импортированная сводка игры со страницы игр TT: rank, hours, avg/max viewers, followers/hour, last stream; исходные метрики отделены от вычисляемых |
 | `game_stats` | производные агрегаты по игре: минуты, streams count, last stream, max/средние зрители и followers/hour; строятся из `stream_games` / `streams`, если детализация полная |
 | `streams` | стримы: `external_id` (unique), title, `started_at`, `ended_at`, `duration_minutes`, viewers, followers/views gained; заполняется runtime и TT |

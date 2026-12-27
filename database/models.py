@@ -44,6 +44,7 @@ class Game(Base):
     twitch_category_id = Column(Text)
     parent_game_id = Column(Integer, ForeignKey("games.id"))
     franchise_id = Column(Integer, ForeignKey("games_franchises.id"))
+    hltb_last_refresh_attempt_at = Column(DateTime)
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
 
@@ -1289,6 +1290,21 @@ class StreamRuntimeBucket(Base):
             "stream_id", "bucket_start", name="uq_stream_runtime_buckets_stream_start"
         ),
     )
+
+
+class DataSyncSchedule(Base):
+    __tablename__ = "data_sync_schedules"
+
+    name = Column(Text, primary_key=True)
+    next_run_at = Column(DateTime, nullable=False)
+    started_at = Column(DateTime)
+    finished_at = Column(DateTime)
+    last_success_at = Column(DateTime)
+    failure_count = Column(Integer, nullable=False, server_default="0")
+    last_error = Column(Text)
+    lease_until = Column(DateTime)
+    run_id = Column(UUID(as_uuid=True))
+    published_through = Column(DateTime)
 
 
 class CatalogImportLease(Base):
