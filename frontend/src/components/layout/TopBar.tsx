@@ -1,7 +1,7 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
 import { ChannelMenu } from '@/components/layout/ChannelMenu'
-import { NAV_TABS } from '@/config/nav'
+import { activeNavGroup, NAV_TABS } from '@/config/nav'
 import { AuthControls } from '@/features/auth/AuthControls'
 import { useAuth } from '@/features/auth/context'
 import { cn } from '@/lib/cn'
@@ -10,6 +10,7 @@ import { cn } from '@/lib/cn'
 export function TopBar() {
   const { isAdmin } = useAuth()
   const { pathname } = useLocation()
+  const activeGroup = activeNavGroup(pathname)
   const tabs = NAV_TABS.filter((tab) => tab.enabled)
 
   return (
@@ -22,9 +23,7 @@ export function TopBar() {
       {/* Группирующие вкладки начинаются после правой границы боковой панели. */}
       <nav className="flex min-w-0 items-center gap-0.5 overflow-x-auto pl-1 sm:gap-1 sm:pl-2">
         {tabs.map((tab) => {
-          const isActive = tab.bases.some(
-            (base) => pathname === base || pathname.startsWith(`${base}/`),
-          )
+          const isActive = activeGroup === tab.key
           return (
             <NavLink
               key={tab.key}
@@ -45,11 +44,11 @@ export function TopBar() {
       <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-4">
         {isAdmin ? (
           <NavLink
-            to="/admin"
+            to="/tabula/admin"
             className={({ isActive }) =>
               cn(
                 'rounded-md px-2 py-2 text-xs transition-colors sm:px-3 sm:text-sm',
-                isActive
+                isActive && activeGroup !== 'bot'
                   ? 'bg-white/10 text-[var(--text)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]',
               )

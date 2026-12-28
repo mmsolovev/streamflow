@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <style>
+    #vertical, #vertical:target ~ #horizontal { display: none; }
+    #vertical:target { display: inline; }
+  </style>
+  <defs>
+    <!-- The short, tapered needles of one shoot. Its base is at (0,0). -->
+    <g id="shoot">
+      <path fill="#021822" d="M0 0 10-4 9-2 17-5 15-3 25-2 22 0 26 2 13 4 7 3Z"/>
+      <path fill="#063743" d="M0 0 7-5 5-2 13-6 10-2 18-5 15-2 23-4 19-1 29 0 20 2 24 4 15 2 18 5 10 2 12 6 5 2 6 4Z"/>
+      <path fill="#075058" d="M1 0 8-6 4 0 12-4 9 0 17-6 12 0 21-5 16 0 25-3 19 1 26 3 16 2 21 6 11 1 15 6 7 1 9 5Z"/>
+      <path fill="#166474" d="M2 0 6-5 4 0 10-6 7 0 15-5 10 0 20-4 13 1 23-2 15 1 21 4 12 1 16 5 8 1 10 5Z"/>
+      <path fill="#508c9e" d="M5 0 12-5 7 0M10 0 18-5 12 0M16 0 24-4 18 0M21 0 29-1 23 1M13 1 19 5 11 1M7 1 12 5 6 1"/>
+      <path fill="#083b47" d="M0 0 11-1 23 0 8 2Z"/>
+      <path fill="#77a9b8" d="M7 0 16-2 10 0M15 0 23-1 17 1M19 1 25 3 17 1"/>
+    </g>
+
+    <!-- Staggered fans leave air between the tips of the needles. -->
+    <g id="fan">
+      <use href="#shoot" transform="rotate(-29) scale(.88 .94)"/>
+      <use href="#shoot" transform="rotate(30) scale(.81 1)"/>
+      <use href="#shoot" transform="translate(3 -1) rotate(-13) scale(.93 .86)"/>
+      <use href="#shoot" transform="translate(2 1) rotate(14) scale(.96 .84)"/>
+      <use href="#shoot" transform="translate(5 0) rotate(-2) scale(.91 .73)"/>
+    </g>
+    <g id="run">
+      <use href="#fan" transform="translate(0 18)"/>
+      <use href="#fan" transform="translate(13 18) scale(.93 -1)"/>
+      <use href="#fan" transform="translate(27 19) rotate(-4) scale(1 .9)"/>
+      <use href="#fan" transform="translate(43 17) rotate(4) scale(.92 -.94)"/>
+      <use href="#fan" transform="translate(56 18) scale(.94 .86)"/>
+      <use href="#fan" transform="translate(70 18) scale(1 -1)"/>
+      <use href="#fan" transform="translate(85 17) rotate(3) scale(.92 .94)"/>
+      <use href="#fan" transform="translate(98 19) rotate(-2) scale(.91 -.87)"/>
+    </g>
+    <pattern id="pine" patternUnits="userSpaceOnUse" width="112" height="36">
+      <path stroke="#073239" stroke-width="12" d="M0 18H112"/>
+      <use href="#run" x="-112"/>
+      <use href="#run"/>
+    </pattern>
+    <pattern id="upright" href="#pine" patternTransform="translate(36 0) rotate(90)"/>
+
+    <!-- A complete terminal tuft, drawn from the stem out towards the free end. -->
+    <g id="tip" transform="translate(46 18) scale(-1 1)">
+      <use href="#fan" transform="scale(.91 .88)"/>
+      <use href="#fan" transform="translate(8 0) scale(1 -1)"/>
+      <use href="#shoot" transform="translate(16 -1) rotate(-28) scale(.82 .93)"/>
+      <use href="#shoot" transform="translate(15 1) rotate(29) scale(.87 .94)"/>
+      <use href="#shoot" transform="translate(17 0) rotate(-14) scale(.89 .83)"/>
+      <use href="#shoot" transform="translate(16 1) rotate(13) scale(.93 .92)"/>
+      <use href="#shoot" transform="translate(19 0) scale(.88 .8)"/>
+    </g>
+    <g id="right"><use href="#tip" transform="scale(-1 1)"/></g>
+    <g id="top"><use href="#tip" transform="translate(36 0) rotate(90)"/></g>
+    <g id="bottom"><use href="#tip" transform="rotate(-90)"/></g>
+
+    <!-- Lacquer, reflected light from the needles, and the ribbed brass cap. -->
+    <radialGradient id="ruby" cx=".43" cy=".39" r=".62" fx=".29" fy=".24">
+      <stop stop-color="#ff996c"/><stop offset=".26" stop-color="#fc3431"/>
+      <stop offset=".56" stop-color="#bd031b"/><stop offset=".8" stop-color="#690824"/>
+      <stop offset=".95" stop-color="#370d1b"/><stop offset="1" stop-color="#b63135"/>
+    </radialGradient>
+    <radialGradient id="gold" cx=".44" cy=".4" r=".62" fx=".28" fy=".24">
+      <stop stop-color="#fffbe2"/><stop offset=".28" stop-color="#ffdc80"/>
+      <stop offset=".54" stop-color="#e7992c"/><stop offset=".8" stop-color="#985013"/>
+      <stop offset=".94" stop-color="#56270f"/><stop offset="1" stop-color="#db903b"/>
+    </radialGradient>
+    <linearGradient id="brass">
+      <stop stop-color="#764011"/><stop offset=".18" stop-color="#fec666"/>
+      <stop offset=".33" stop-color="#fff8ce"/><stop offset=".46" stop-color="#b57529"/>
+      <stop offset=".7" stop-color="#f6ce76"/><stop offset="1" stop-color="#653517"/>
+    </linearGradient>
+    <radialGradient id="shadow">
+      <stop offset=".48" stop-color="#010913" stop-opacity=".94"/>
+      <stop offset="1" stop-color="#010e19" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="bounce" cx=".47" cy=".8" r=".55">
+      <stop stop-color="#ffb95f" stop-opacity=".56"/>
+      <stop offset="1" stop-color="#ff9029" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glaze" x2=".1" y2="1">
+      <stop stop-color="#ffeed3" stop-opacity=".58"/>
+      <stop offset=".72" stop-color="#fff7e9" stop-opacity=".02"/>
+    </linearGradient>
+    <g id="cap">
+      <circle cy="-10.1" r="1.22" fill="none" stroke="url(#brass)" stroke-width=".55"/>
+      <path d="M-2.1-7.1L-1.8-9.4Q0-10 1.8-9.4L2.1-7.1Q0-6.5-2.1-7.1" fill="url(#brass)"/>
+      <path d="M-1.6-9.3Q0-9 1.6-9.3M-1.9-7.5Q0-7 1.9-7.5" fill="none" stroke="#fff5c3" stroke-width=".34"/>
+    </g>
+    <g id="glass">
+      <circle cx="1.1" cy="2" r="11" fill="url(#shadow)"/>
+      <circle r="7.8"/>
+      <ellipse cx=".4" cy="3.4" rx="6.2" ry="3.8" fill="url(#bounce)"/>
+      <path d="M-7.5.2Q-6.9-7.4 0-7.5Q6.6-7.1 7.4-.8Q2.4-3.4-1.7-.5T-7.5.2" fill="url(#glaze)"/>
+      <path d="M-7.3 1Q-6.8 5.8-1 7.3Q-6.1 7-7.3 1M4-5.5Q8-2.9 6.6 1.4Q6.7-3.1 4-5.5" fill="#c0edff" opacity=".63"/>
+      <path d="M-5.9-2.2Q-5-5.4-1.5-5.8L-2-3.9Q-3.6-3.7-4.8-1.8Z" fill="#fffceb" opacity=".95"/>
+      <path d="M-.9-5.9L.7-5.7.5-4.1-1.2-4Z" fill="#fff7d6" opacity=".72"/>
+      <circle cx="4.8" cy="2.3" r=".85" fill="#ffdb89"/>
+      <circle cx="3.4" cy="3.3" r=".38" fill="#fff6c6"/>
+      <circle cx="-5.8" cy=".7" r=".42" fill="#c3f5ff"/>
+    </g>
+    <g id="ball">
+      <use href="#glass"/>
+      <use href="#cap"/>
+    </g>
+    <g id="red">
+      <use href="#glass" fill="url(#ruby)"/>
+      <use href="#cap" transform="rotate(-13)"/>
+      <use href="#ball" fill="url(#gold)" transform="translate(9 4.5) scale(.56) rotate(14)"/>
+    </g>
+    <g id="pair">
+      <use href="#ball" fill="url(#gold)" transform="translate(-8.5 3) scale(.64) rotate(-16)"/>
+      <use href="#glass" fill="url(#ruby)"/>
+      <use href="#cap" transform="rotate(19)"/>
+    </g>
+  </defs>
+  <g id="vertical">
+    <rect y="23" width="36" height="calc(100% - 46px)" fill="url(#upright)"/>
+    <use href="#top"/>
+    <use href="#bottom" y="100%"/>
+    <use href="#red" x="16" y="22%"/>
+    <use href="#ball" x="16" y="50%" fill="url(#gold)"/>
+    <use href="#pair" x="18" y="78%"/>
+  </g>
+  <g id="horizontal">
+    <rect x="23" width="calc(100% - 46px)" height="36" fill="url(#pine)"/>
+    <use href="#tip"/>
+    <use href="#right" x="100%"/>
+    <use href="#red" x="21%" y="19"/>
+    <use href="#ball" x="50%" y="19" fill="url(#gold)"/>
+    <use href="#pair" x="77%" y="16"/>
+  </g>
+</svg>

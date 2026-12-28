@@ -34,7 +34,7 @@ test('сверка сохраняет решение без повторной �
     }
     return route.fallback()
   })
-  await page.goto('/admin/telegram?tab=end')
+  await page.goto('/tabula/admin/telegram?tab=end')
   await expect(page.getByText('Нужна сверка', { exact: true })).toBeVisible()
   await expect(page.getByText(/В этом статусе с/)).toBeVisible()
   await expect(page.getByText('Старый текст')).toBeVisible()
@@ -85,7 +85,7 @@ test('минута ожидания, смена статуса и чернови
     responses.push(Buffer.byteLength(JSON.stringify(state)))
     return route.fulfill({ json: state })
   })
-  await page.goto('/admin/telegram?tab=end')
+  await page.goto('/tabula/admin/telegram?tab=end')
   await expect(page.getByText('Ждёт VOD', { exact: true })).toBeVisible()
   for (let i = 1; i <= 12; i++) {
     const response = page.waitForResponse(r => r.url().includes(base + '/version'))

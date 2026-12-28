@@ -143,7 +143,7 @@ export function TelegramPanel({ actor, close }: { actor: number; close: () => vo
           : 'Создайте пост со ссылкой на канал, проведите эфир и создайте VOD в панели «Эфир».'}</p>
         <div className="ss-row">
           <small>{data.enabled ? 'Автопроверка через ' + data.delay + ' с' : 'Автопроверка выключена'}</small>
-          <a href="/admin/telegram" onClick={close}>Настройки и выбор поста ↗</a>
+          <a href="/tabula/admin/telegram" onClick={close}>Настройки и выбор поста ↗</a>
         </div>
         {data.jobs.length > 0 && <>
           <h3>Очередь</h3>

@@ -11,7 +11,7 @@ test('редактор сбрасывает исключение и добавл
       overrides: [{ name: 'Кооп', decision: 'exclude' }],
     } })
   })
-  await page.goto('/streams')
+  await page.goto('/tabula/streams')
   await page.getByRole('button', { name: 'Редактировать', exact: true }).click()
   await page.getByRole('button', { name: 'Редактировать теги: Первый эфир' }).click()
   await page.getByRole('checkbox', { name: /Кооп/ }).check()

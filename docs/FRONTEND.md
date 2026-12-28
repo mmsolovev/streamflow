@@ -72,29 +72,33 @@ e2e/            Playwright
 
 | Путь | Компонент | Статус |
 |---|---|---|
-| `/` | `Navigate → /games` | |
-| `/stats/*` | `Navigate → /games` | legacy-редирект |
-| `/games` | `StatsPage section="games"` | готово |
-| `/games/:gameId` | `GameDetailPage` | готово |
-| `/streams` | `StatsPage section="streams"` | готово |
-| `/calendar` | `StatsPage section="calendar"` | месячная сетка стримов и релизов с переходами по ID, праздники из чата с фильтром видимости |
-| `/releases` | `StatsPage section="releases"` | готово |
-| `/recommendations` | `StatsPage section="recommendations"` | готово |
-| `/movies` | `StatsPage section="movies"` | готово |
-| `/hltb` | `StatsPage section="hltb"` | готово |
-| `/media/recordings` | `MediaPage section="recordings"` | готово |
-| `/media/clips` | `MediaPage section="clips"` | готово |
-| `/bot/commands` | `BotPage section="commands"` | готово |
-| `/bot/commands/:commandName` | `BotCommandDetailPage` | готово |
-| `/events` → `/events/ng2027` | `RecapPage` | итоги 2026 года и редактируемая нарезка YouTube |
-| `/interactive` → `/interactive/lotto` | `LottoPage` | билеты, розыгрыш, история и временные VIP |
-| `/admin` | `ProtectedRoute → /admin/management` | admin |
-| `/admin/management` | `AdminPage section="management"` | admin |
-| `/admin/connections` | `AdminPage section="connections"` | admin |
-| `/admin/telegram` | `AdminPage section="telegram"` | admin |
-| `/admin/links` | `AdminPage section="links"` | admin |
-| `/privacy` | `PrivacyPage` | публичный |
+| `/`, `/tabula` | `Navigate → /tabula/streams` | вход на страницу канала |
+| `/tabula/games` | `StatsPage section="games"` | |
+| `/tabula/games/:gameId` | `GameDetailPage` | |
+| `/tabula/streams` | `StatsPage section="streams"` | |
+| `/tabula/calendar` | `StatsPage section="calendar"` | месячная сетка стримов, релизов и праздников |
+| `/tabula/releases` | `StatsPage section="releases"` | |
+| `/tabula/recs` | `StatsPage section="recommendations"` | |
+| `/tabula/movies` | `StatsPage section="movies"` | |
+| `/tabula/hltb` | `StatsPage section="hltb"` | |
+| `/tabula/recordings` | `MediaPage section="recordings"` | |
+| `/tabula/clips` | `MediaPage section="clips"` | |
+| `/tabula/commands`, `/tabula/commands/:commandName` | `BotPage`, `BotCommandDetailPage` | |
+| `/tabula/logs` | `BotPage section="logs"` | после входа |
+| `/tabula/ng2027` | `RecapPage` | итоги 2026 года и редактируемая нарезка YouTube |
+| `/tabula/lotto` | `LottoPage` | билеты, розыгрыш, история и временные VIP |
+| `/tabula/admin` | `ProtectedRoute → /tabula/admin/management` | admin |
+| `/tabula/admin/management` | `AdminPage section="management"` | admin |
+| `/tabula/admin/connections` | `AdminPage section="connections"` | admin |
+| `/tabula/admin/telegram` | `AdminPage section="telegram"` | admin |
+| `/tabula/admin/links` | `AdminPage section="links"` | admin |
+| `/tabula/admin/vip`, `/tabula/admin/7tv` | `BotPage` | admin |
+| `/tabula/privacy` | `PrivacyPage` | публичный |
 | `*` | `NotFoundPage` | |
+
+Названия групп используются в навигации. Старые адреса страниц, например
+`/streams` и `/media/clips`, перенаправляются на новые с сохранением параметров и якоря.
+Маршруты API по-прежнему находятся под `/api/v1`.
 
 В `src/config/nav.ts` включены вкладки «Статистика», «Бот», «Медиа» и
 «Ивенты» и «Интерактив». В «Медиа» доступны

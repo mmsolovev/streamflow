@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { isAxiosError } from 'axios'
 import { Clapperboard, Snowflake } from 'lucide-react'
 import { useAuth } from '@/features/auth/context'
+import { FirBranch } from './FirBranch'
 import { useSaveVideo } from './useRecap'
 
 export function Highlights({ id }: { id: string | null }) {
@@ -82,6 +83,7 @@ export function Highlights({ id }: { id: string | null }) {
           Скоро здесь появятся лучшие моменты 2026 года
         </div>
       )}
+      <FirBranch />
     </section>
   )
 }

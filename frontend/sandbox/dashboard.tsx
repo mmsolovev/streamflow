@@ -139,7 +139,7 @@ export function Dashboard({ open }: { open: (name: Panel) => void }) {
       <span className={isError ? 'sd-error' : ''}><Server />{isError ? 'Нет связи с API' : 'API работает · ' + (data.uptime < 60 ? data.uptime + ' с' : Math.floor(data.uptime / 60) + ' мин')}</span>
       <span><Database />PostgreSQL {data.postgres}</span>
       <span><ShieldCheck />Локальный режим</span>
-      <a href="/games">Открыть сайт <ArrowUpRight /></a>
+      <a href="/tabula/games">Открыть сайт <ArrowUpRight /></a>
     </div>
     {isError && <p role="alert">Отображается последний снимок. Подключаемся повторно…</p>}
     <div className="sd-cards">
@@ -153,7 +153,7 @@ export function Dashboard({ open }: { open: (name: Panel) => void }) {
           <h2>Сценарии</h2>
           <div className="sd-task">
             <div><h3>Лото</h3><p>Выберите стримера или владельца, добавьте случайных участников и разыграйте тестовый VIP.</p></div>
-            <a href="/interactive/lotto">Открыть лото <ArrowUpRight /></a>
+            <a href="/tabula/lotto">Открыть лото <ArrowUpRight /></a>
           </div>
           {!data.admin && <p>Для запуска всех сценариев выберите администратора, стримера или владельца в верхней полосе.</p>}
           <div className="sd-task">
@@ -175,10 +175,10 @@ export function Dashboard({ open }: { open: (name: Panel) => void }) {
           <h2>Данные профиля · {data.profile}</h2>
           <p>{stream.title ? 'Эфир #' + stream.stream_db_id + ' · ' + stream.title + ' · замеров ' + stream.samples : 'Пока нет тестового эфира.'}</p>
           {stream.live && <button onClick={() => open('stream')}>Перейти к эфиру</button>}
-          {stream.vod && <a href={'/media/recordings?filters=recording%3A' + stream.vod}>Открыть VOD <ArrowUpRight /></a>}
+          {stream.vod && <a href={'/tabula/recordings?filters=recording%3A' + stream.vod}>Открыть VOD <ArrowUpRight /></a>}
           {job?.error && <p className="sd-error">{job.error}</p>}
           {rules.map(([key, rule]) => <p key={key}>{key.toUpperCase()} · {rule.mode} · {rule.delay_ms} мс {rule.once && '· 1 раз'}</p>)}
-          {sources?.games.map(game => <a key={game.id} href={'/games/' + game.id}>{game.title}<ArrowUpRight /></a>)}
+          {sources?.games.map(game => <a key={game.id} href={'/tabula/games/' + game.id}>{game.title}<ArrowUpRight /></a>)}
         </section>
       </div>
       <Journal key={data.actor} data={data} />

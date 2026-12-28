@@ -6,11 +6,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import DateTime, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from utils.time_utils import utc_now_naive
 from database.models import (
+    GameMetadataIGDB,
     Tag,
     User,
     UserProfile,
@@ -69,6 +70,10 @@ def build_recommenders_tooltip(recommender_data: list[dict]) -> str:
     if parts:
         return "\n".join(parts)
     return build_recommenders_text(recommender_data)
+
+
+def effective_release_date():
+    return func.coalesce(cast(GameMetadataIGDB.steam_release_date, DateTime), GameMetadataIGDB.release_date)
 
 
 def release_delta_days(release_date: datetime | None) -> int | None:

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { expect, test, recommendation } from './fixtures.ts'
 
 async function submit(page: Page, selectCandidate = false) {
-  await page.goto('/recommendations')
+  await page.goto('/tabula/recs')
   await page.getByRole('button', { name: 'Редактировать' }).waitFor()
   await page.getByRole('button', { name: 'Предложить игру' }).click()
   const title = page.getByPlaceholder('Название игры…')
@@ -25,7 +25,7 @@ test('свой совет появляется в списке и удаляет
   api,
 }) => {
   const item = recommendation(85, 'Celeste', 'tester')
-  await page.route('/api/v1/recommendations', (route) => {
+  await page.route('/api/v1/recs', (route) => {
     const request = route.request()
     if (request.method() !== 'POST') return route.fallback()
     expect(request.postDataJSON()).toEqual({
@@ -44,7 +44,7 @@ test('свой совет появляется в списке и удаляет
       },
     })
   })
-  await page.route('/api/v1/recommendations/85?user_login=tester', (route) => {
+  await page.route('/api/v1/recs/85?user_login=tester', (route) => {
     expect(route.request().method()).toBe('DELETE')
     api.recommendations = api.recommendations.filter((row) => row.id !== 85)
     return route.fulfill({
@@ -74,7 +74,7 @@ test('повторный голос с HTTP 200 не показывает усп
 }) => {
   api.recommendations.push(recommendation(85, 'Celeste', 'tester'))
   const message = 'Уже рекомендована «Celeste».'
-  await page.route('/api/v1/recommendations', (route) =>
+  await page.route('/api/v1/recs', (route) =>
     route.fulfill({
       json: {
         outcome: 'duplicate_vote',
@@ -95,7 +95,7 @@ for (const [status, message] of [
   [503, 'Сервис временно недоступен'],
 ] as const) {
   test('отказ API ' + status + ' сохраняет игру и комментарий', async ({ page }) => {
-    await page.route('/api/v1/recommendations', (route) =>
+    await page.route('/api/v1/recs', (route) =>
       route.fulfill({ status, json: { detail: { code: 'rejected', message } } }),
     )
     const { title, note } = await submit(page)
@@ -112,7 +112,7 @@ test('401 при записи сбрасывает истёкшую сессию
   page,
   api,
 }) => {
-  await page.route('/api/v1/recommendations', (route) => {
+  await page.route('/api/v1/recs', (route) => {
     api.role = 'guest'
     return route.fulfill({
       status: 401,
@@ -128,7 +128,7 @@ test('401 при записи сбрасывает истёкшую сессию
 
 test('поиск ждёт окончания ввода и позволяет повторить запрос после 429', async ({ page }) => {
   const queries: string[] = []
-  await page.route('**/api/v1/recommendations/search?**', (route) => {
+  await page.route('**/api/v1/recs/search?**', (route) => {
     queries.push(new URL(route.request().url()).searchParams.get('query') ?? '')
     if (queries.length > 1) return route.fallback()
     return route.fulfill({
@@ -136,7 +136,7 @@ test('поиск ждёт окончания ввода и позволяет п
       json: { detail: { code: 'igdb_busy', message: 'Поиск игр занят.' } },
     })
   })
-  await page.goto('/recommendations')
+  await page.goto('/tabula/recs')
   await page.getByRole('button', { name: 'Предложить игру' }).click()
   const title = page.getByPlaceholder('Название игры…')
   await title.pressSequentially('Celeste')

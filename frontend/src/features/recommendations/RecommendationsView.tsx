@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import type { RecommendationView } from '@/api/types'
 import { CoverImage } from '@/components/entity/CoverImage'
+import { SteamReleaseDate } from '@/components/entity/SteamReleaseDate'
 import { DateCell } from '@/components/entity/DateCell'
 import { EntityList } from '@/components/entity/EntityList'
 import { RecommendersCell } from '@/components/entity/RecommendersCell'
@@ -66,7 +67,11 @@ function makeColumns(
       defaultDir: 'asc',
       align: 'center',
       sortValue: (item) => toSortTime(item.release_date) ?? Infinity,
-      render: (item) => <DateCell iso={item.release_date} />,
+      render: (item) => item.steam_release_date ? (
+        <SteamReleaseDate date={item.steam_release_date} time={item.steam_release_at} />
+      ) : item.release_date ? (
+        <DateCell iso={item.release_date} />
+      ) : item.steam_release_label,
     },
     {
       key: 'title',
@@ -76,7 +81,7 @@ function makeColumns(
       render: (item) => (
         <span className="flex min-w-0 items-center gap-2">
           <Link
-            to={`/games/${item.id}`}
+            to={`/tabula/games/${item.id}`}
             title={item.title}
             className="shrink-0 transition-opacity hover:opacity-80"
           >
@@ -87,7 +92,7 @@ function makeColumns(
             />
           </Link>
           <Link
-            to={`/games/${item.id}`}
+            to={`/tabula/games/${item.id}`}
             title={item.title}
             className="min-w-0 truncate font-medium transition-colors hover:text-[var(--accent)]"
           >
@@ -129,8 +134,16 @@ function makeColumns(
       label: 'Оценка',
       align: 'center',
       sortValue: (item) => item.igdb_score ?? -1,
-      render: (item) =>
-        item.igdb_score == null ? null : item.igdb_score.toLocaleString('ru-RU'),
+      render: (item) => (
+        <>
+          {item.igdb_score != null && <span className="block">IGDB · {item.igdb_score.toLocaleString('ru-RU')}</span>}
+          {item.steam_score != null && (
+            <span className="block" title={item.steam_review_count == null ? undefined : `Отзывов: ${item.steam_review_count.toLocaleString('ru-RU')}`}>
+              Steam · {Math.round(item.steam_score)}%
+            </span>
+          )}
+        </>
+      ),
     },
     {
       key: 'votes',

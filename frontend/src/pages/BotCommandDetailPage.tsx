@@ -198,7 +198,7 @@ export function BotCommandDetailPage() {
             title={query.data ? `!${query.data.name.replace(/^!/, '')}` : 'Команда'}
             action={
               <Link
-                to="/bot/commands"
+                to="/tabula/commands"
                 className="inline-flex items-center gap-1.5 text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--accent)]"
               >
                 <ArrowLeft className="h-4 w-4" />

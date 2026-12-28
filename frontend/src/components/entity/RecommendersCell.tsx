@@ -54,7 +54,7 @@ export function RecommendersCell({
   const visible = sorted.slice(0, MAX_VISIBLE)
   const hidden = sorted.slice(MAX_VISIBLE)
   const total = count ?? sorted.length
-  const gameLink = `/games/${gameId}`
+  const gameLink = `/tabula/games/${gameId}`
 
   return (
     <span className="flex min-w-0 items-center gap-1 text-sm">

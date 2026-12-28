@@ -88,8 +88,8 @@ CORS задаётся `BACKEND_CORS_ORIGINS` (конкретные origin, crede
 | POST | `/interactive/lotto` | `HOST_LOTTO` (владелец и стример), `action=open/start/draw/cancel`, `round_id` и `turn` из текущей игры |
 | POST | `/interactive/lotto/vip` | `HOST_LOTTO`, `ticket_id` победителя и `days` от 1 до 365. Нужна авторизация стримера с `channel:manage:vips` |
 | POST | `/interactive/lotto/vip/decision` | `HOST_LOTTO`, поля `ticket_id`, `revision` из `history[].vip_revision` и `decision`. Для `review` доступны `confirm` и `manual`, для `active` только `manual`. Устаревшее решение возвращает 409 |
-| GET | `/events/ng2027` | итоги Tabula за 2026 год по Москве. Эфиры и игры учитываются по началу эфира, сообщения по дате создания. Самый шумный день определяется по числу сообщений за эфир |
-| GET | `/events/ng2027/clips` | клипы 2026 года по дате создания. Рейтинг и сумма просмотров по автору используют последние сохранённые счётчики. Проверка доступности в Twitch кешируется на 5 минут. При сбое проверки возвращается 503 |
+| GET | `/events/ng2027` | итоги Tabula за 2026 год по Москве. Эфиры и игры учитываются по началу эфира, сообщения по дате создания. Топ-5 марафонов по длительности и топ-5 шумных эфиров по возрастанию секунд на сообщение за весь эфир. Нулевые длительности исключены |
+| GET | `/events/ng2027/clips` | 10 самых популярных клипов 2026 года по дате создания и 5 клипмейкеров. Рейтинг и сумма просмотров по автору используют последние сохранённые счётчики. Проверка доступности в Twitch кешируется на 5 минут. При сбое проверки возвращается 503 |
 | PATCH | `/events/ng2027/video` | `EDIT_TABLES`, поле `url` со ссылкой YouTube или `null` для удаления |
 | GET | `/media/clips` | пагинированный каталог клипов; `period=day|week|month|all`, сортировка по просмотрам по умолчанию; фильтры `game:<id>`, `creator:<id>`, `stream:<id>` |
 | GET | `/media/filters?section=recordings|clips` | фильтры игр, авторов клипов и стримов |
@@ -99,9 +99,9 @@ CORS задаётся `BACKEND_CORS_ORIGINS` (конкретные origin, crede
 | GET | `/calendar` | стримы и релизы рекомендованных игр. Интервал в naive UTC от `start` включительно до `end` исключительно |
 | GET | `/releases` | ожидаемые релизы. С `game_id` открывается конкретная рекомендованная игра, включая прошлые релизы |
 | GET | `/releases/filters` | фильтры релизов |
-| GET | `/recommendations` | рекомендации |
-| GET | `/recommendations/filters` | фильтры рекомендаций |
-| GET | `/recommendations/search?query=Celeste` | поиск игры для рекомендации, параметр `query` обязателен. При перегрузке возвращает 429 `igdb_busy` с `Retry-After`, при сбое IGDB — 503 `igdb_unavailable` |
+| GET | `/recs` | рекомендации |
+| GET | `/recs/filters` | фильтры рекомендаций |
+| GET | `/recs/search?query=Celeste` | поиск игры для рекомендации, параметр `query` обязателен. При перегрузке возвращает 429 `igdb_busy` с `Retry-After`, при сбое IGDB — 503 `igdb_unavailable` |
 | GET | `/hltb` | игры с HLTB-данными |
 | GET | `/bot-commands` | публичные команды и команды, разрешённые текущей роли |
 | GET | `/bot-commands/{command_name}` | подробности, примеры, aliases и статистика; скрытая команда возвращает 404 |
@@ -159,8 +159,8 @@ SQL-запросом. `total` учитывает фильтры. `total_all`, `l
 | PUT | `/media/recordings/{recording_id}/preview/url` | `EDIT_TABLES` | `{url}` |
 | POST | `/media/recordings/{recording_id}/preview/file` | `EDIT_TABLES` | multipart `file` |
 | DELETE | `/media/recordings/{recording_id}/preview` | `EDIT_TABLES` | удалить ручное превью |
-| POST | `/recommendations` | `RECOMMEND` | `{query: str}` |
-| DELETE | `/recommendations/{game_id}` | `RECOMMEND` | — |
+| POST | `/recs` | `RECOMMEND` | `{query: str}` |
+| DELETE | `/recs/{game_id}` | `RECOMMEND` | — |
 | POST | `/hltb/lookup` | `EDIT_TABLES` | `{url: str}` |
 | POST | `/hltb` | `EDIT_TABLES` | `{url: str, game_id?: int}` |
 | POST | `/bot-commands` | `ADMIN_COMMANDS` | `{name, description, bot_name?, access_level?, details?, examples?}` |
@@ -178,7 +178,7 @@ CRUD ссылок канала находится в `/admin/links` и треб�
 streamer-токен используется только для чтения активаций Channel Points,
 управления наградой и возврата баллов при ошибке.
 
-`POST /recommendations` при HTTP 200 возвращает `outcome` со значением
+`POST /recs` при HTTP 200 возвращает `outcome` со значением
 `created`, `voted` или `duplicate_vote`. Повторный голос сохраняет исходную
 заметку и не вытесняет другой совет из лимита. При параллельных запросах
 проверки повтора и лимита выполняются под блокировкой строки пользователя.

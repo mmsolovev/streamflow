@@ -145,7 +145,7 @@ function makeColumns(
           <span className="flex flex-col items-center leading-tight">
             {!game.currentStandalone && game.last_stream ? (
               <Link
-                to={`/streams?date=${game.last_stream.slice(0, 10)}${
+                to={`/tabula/streams?date=${game.last_stream.slice(0, 10)}${
                   game.last_stream_id ? `&focus=${game.last_stream_id}` : ''
                 }`}
                 title="Перейти к последнему завершённому стриму"
@@ -161,7 +161,7 @@ function makeColumns(
           </span>
         ) : game.last_stream ? (
           <Link
-            to={`/streams?date=${game.last_stream.slice(0, 10)}${
+            to={`/tabula/streams?date=${game.last_stream.slice(0, 10)}${
               game.last_stream_id ? `&focus=${game.last_stream_id}` : ''
             }`}
             title="Перейти к стриму"
@@ -191,7 +191,7 @@ function makeColumns(
           <span className="flex min-w-0 items-center gap-2">
             {gameId != null ? (
               <Link
-                to={`/games/${gameId}`}
+                to={`/tabula/games/${gameId}`}
                 title={game.name}
                 className="shrink-0 transition-opacity hover:opacity-80"
               >
@@ -202,7 +202,7 @@ function makeColumns(
             )}
             {gameId != null ? (
               <Link
-                to={`/games/${gameId}`}
+                to={`/tabula/games/${gameId}`}
                 title={game.name}
                 className="min-w-0 flex-1 whitespace-normal break-words font-medium transition-colors hover:text-[var(--accent)]"
               >
@@ -225,7 +225,7 @@ function makeColumns(
       sortValue: (game) => game.rank,
       render: (game) => game.currentStandalone ? null : (
         <Link
-          to={`/games/${game.id}`}
+          to={`/tabula/games/${game.id}`}
           className="transition-colors hover:text-[var(--accent)]"
         >
           #{game.rank}
@@ -248,7 +248,7 @@ function makeColumns(
             game.duration_minutes != null &&
             game.duration_minutes > 0 ? (
               <Link
-                to={`/games/${game.id}`}
+                to={`/tabula/games/${game.id}`}
                 className="transition-colors hover:text-[var(--accent)]"
               >
                 {formatHoursMinutes(game.duration_minutes)}
@@ -262,7 +262,7 @@ function makeColumns(
           </span>
         ) : (
           <Link
-            to={`/games/${game.id}`}
+            to={`/tabula/games/${game.id}`}
             className="transition-colors hover:text-[var(--accent)]"
           >
             {game.duration_minutes == null || game.duration_minutes <= 0
@@ -281,7 +281,7 @@ function makeColumns(
           <span className="flex flex-col items-center leading-tight">
             {!game.currentStandalone ? (
               <Link
-                to={`/games/${game.id}`}
+                to={`/tabula/games/${game.id}`}
                 className="transition-colors hover:text-[var(--accent)]"
               >
                 {formatNumber(game.streams_count)}
@@ -291,7 +291,7 @@ function makeColumns(
           </span>
         ) : (
           <Link
-            to={`/games/${game.id}`}
+            to={`/tabula/games/${game.id}`}
             className="transition-colors hover:text-[var(--accent)]"
           >
             {formatNumber(game.streams_count)}
@@ -311,7 +311,7 @@ function makeColumns(
           null
         ) : (
           <Link
-            to={`/hltb?search=${encodeURIComponent(game.name)}&focus=${game.id}`}
+            to={`/tabula/hltb?search=${encodeURIComponent(game.name)}&focus=${game.id}`}
             title="Показать в HowLongToBeat"
             className="transition-colors hover:text-[var(--accent)]"
           >
@@ -379,7 +379,7 @@ function makeColumns(
       render: (game) =>
         game.currentStandalone ? null : (
           <Link
-            to={`/media/clips?period=all&filters=game%3A${game.id}`}
+            to={`/tabula/clips?period=all&filters=game%3A${game.id}`}
             className="font-social text-[var(--accent)] transition-opacity hover:opacity-80"
           >
             Clips

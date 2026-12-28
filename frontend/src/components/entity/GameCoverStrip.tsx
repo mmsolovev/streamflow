@@ -55,7 +55,7 @@ export function GameCoverStrip({
             ) : null}
             {game ? (
               <Link
-                to={`/games/${game.id}`}
+                to={`/tabula/games/${game.id}`}
                 title={name}
                 className="shrink-0 transition-opacity hover:opacity-80"
               >

@@ -69,7 +69,7 @@ export function LoginMenu() {
             <span>
               Я согласен с{' '}
               <Link
-                to="/privacy"
+                to="/tabula/privacy"
                 target="_blank"
                 rel="noreferrer"
                 className="text-[var(--text)] underline decoration-white/30 underline-offset-2 transition-colors hover:decoration-white/70"

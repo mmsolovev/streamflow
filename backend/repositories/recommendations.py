@@ -18,6 +18,7 @@ from backend.repositories._shared import (
     build_recommenders_text,
     build_recommenders_tooltip,
     build_tags_text,
+    effective_release_date,
     game_recommenders,
     game_tags,
     release_delta_days,
@@ -56,7 +57,7 @@ def _visible_games(*columns):
         .join(GameMetadataIGDB, GameMetadataIGDB.game_id == Game.id)
         .where(
             Game.id.in_(subq),
-            GameMetadataIGDB.release_date <= utc_now_naive(),
+            effective_release_date() <= utc_now_naive(),
             ~select(StreamGame.stream_id).where(StreamGame.game_id == Game.id).exists(),
         )
     )
@@ -94,7 +95,7 @@ async def list_recommendations(
     base = _visible_games(
         Game.id.label("id"),
         Game.name.label("name"),
-        GameMetadataIGDB.release_date.label("release_date"),
+        effective_release_date().label("release_date"),
         GameMetadataIGDB.steam_url.label("steam_url"),
         GameMetadataIGDB.igdb_score.label("igdb_score"),
         game_cover_url_expression(Game.id).label("cover_url"),
@@ -102,6 +103,11 @@ async def list_recommendations(
         GameMetadataIGDB.description_short.label("description_short"),
         GameMetadataIGDB.description_en.label("description_en"),
         votes_count.label("votes_count"),
+        GameMetadataIGDB.steam_release_label,
+        GameMetadataIGDB.steam_score,
+        GameMetadataIGDB.steam_review_count,
+        GameMetadataIGDB.steam_release_date,
+        GameMetadataIGDB.steam_release_at,
     )
     sq = base.subquery()
 
@@ -153,6 +159,10 @@ async def list_recommendations(
     items = []
     for row in rows:
         values = tuple(row)
+        steam_release_label, steam_score, steam_review_count, steam_release_date, steam_release_at = (
+            values[10:] or (None, None, None, None, None)
+        )
+        values = values[:10]
         if len(values) == 9:
             game_id, name, release_date, steam_url, igdb_score, cover_url, desc_ru, desc_en, votes = values
             desc_short = None
@@ -176,6 +186,11 @@ async def list_recommendations(
                 "release_delta_days": release_delta_days(release_date),
                 "steam_url": steam_url,
                 "igdb_score": igdb_score,
+                "steam_release_label": steam_release_label,
+                "steam_release_date": steam_release_date,
+                "steam_release_at": steam_release_at,
+                "steam_score": steam_score,
+                "steam_review_count": steam_review_count,
                 "cover_url": cover_url,
                 "description_ru": desc_ru,
                 "description_short": desc_short,

@@ -18,24 +18,25 @@ async def get_recap(session: AsyncSession, streamer_id: int) -> dict:
         .where(Stream.started_at >= START, Stream.started_at < END)
     )).one()
 
-    messages = (ChatMessage.streamer_id == streamer_id, ChatMessage.deleted_at.is_(None),
-                ChatMessage.created_at >= START, ChatMessage.created_at < END)
-    fields = (Stream.id.label("stream_id"), Stream.started_at, Stream.title)
-    marathon = (await session.execute(
-        select(*fields, Stream.duration_minutes.label("value"))
+    messages = (ChatMessage.streamer_id == streamer_id, ChatMessage.deleted_at.is_(None))
+    fields = (Stream.id.label("stream_id"), Stream.started_at, Stream.title, Stream.duration_minutes)
+    marathons = (await session.execute(
+        select(*fields)
         .where(Stream.started_at >= START, Stream.started_at < END, Stream.duration_minutes > 0)
-        .order_by(Stream.duration_minutes.desc(), Stream.id).limit(1)
-    )).mappings().first()
+        .order_by(Stream.duration_minutes.desc(), Stream.id).limit(5)
+    )).mappings().all()
+    interval = Stream.duration_minutes * 60.0 / func.count()
     loudest = (await session.execute(
-        select(*fields, func.count().label("value"))
+        select(*fields, interval.label("seconds_per_message"))
         .join(ChatMessage, ChatMessage.stream_id == Stream.id)
-        .where(*messages).group_by(Stream.id)
-        .order_by(func.count().desc(), Stream.id).limit(1)
-    )).mappings().first()
+        .where(*messages, Stream.started_at >= START, Stream.started_at < END,
+               Stream.duration_minutes > 0).group_by(Stream.id)
+        .order_by(interval.asc(), Stream.id).limit(5)
+    )).mappings().all()
 
     counts = (
         select(ChatMessage.user_id, func.count().label("value"))
-        .where(*messages)
+        .where(*messages, ChatMessage.created_at >= START, ChatMessage.created_at < END)
         .group_by(ChatMessage.user_id)
         .subquery()
     )
@@ -72,7 +73,7 @@ async def get_recap(session: AsyncSession, streamer_id: int) -> dict:
     return dict(
         streams=streams, minutes=minutes or 0, peak=peak,
         messages=chat[0]["total"] if chat else 0, chatters=chat,
-        games=games.mappings().all(), marathon=marathon, loudest=loudest,
+        games=games.mappings().all(), marathons=marathons, loudest=loudest,
         youtube_id=video,
     )
 

@@ -41,7 +41,7 @@ test('администратор видит права и меняет роль 
     return route.fulfill({ json: viewer })
   })
 
-  await page.goto('/admin/management')
+  await page.goto('/tabula/admin/management')
   const matrix = page.getByRole('region', { name: 'Роли и доступ' })
   await expect(matrix.getByRole('columnheader')).toHaveText([
     'Возможность', 'Владелец', 'Стример', 'Администратор', 'Редактор', 'Пользователь',

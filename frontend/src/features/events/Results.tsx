@@ -1,90 +1,145 @@
-import { Crown, Gamepad2, Megaphone, MessageCircle, Play, Timer, Video } from 'lucide-react'
+import {
+  Crown,
+  Gamepad2,
+  Megaphone,
+  MessageCircle,
+  Play,
+  Timer,
+  Video,
+} from 'lucide-react'
 import { Link } from 'react-router-dom'
+import type { components } from '@/api/schema'
 import { useClipAwards } from './useRecap'
 import { number, time, type Recap } from './recap'
+import { FirBranch } from './FirBranch'
 import { Highlights } from './Highlights'
 
-function Ranking({ items, games = false }: { items: Recap['games']; games?: boolean }) {
+type Clipmaker = components['schemas']['Clipmaker']
+
+function Place({ index }: { index: number }) {
   return (
-    <section className="ny-box ny-ranking">
+    <span className="ny-place">
+      {index === 0 ? <Crown size={18} aria-label="Первое место" /> : index + 1}
+    </span>
+  )
+}
+
+function Ranking({
+  items,
+  kind,
+  status,
+}: {
+  items: (Recap['games'][number] | Clipmaker)[]
+  kind: 'games' | 'chat' | 'makers'
+  status?: string
+}) {
+  const games = kind === 'games'
+  return (
+    <section className={'ny-box ny-ranking ny-' + kind}>
+      <FirBranch />
+      <FirBranch position={games ? 'bottom' : 'side'} />
       <h2>
-        {games ? <Gamepad2 /> : <MessageCircle />}
-        {games ? 'Игры года' : 'Сруны года'}
+        {games ? <Gamepad2 /> : kind === 'chat' ? <MessageCircle /> : <Video />}
+        {games ? 'Игры года' : kind === 'chat' ? 'Сруны года' : 'Клипмейкеры года'}
       </h2>
-      <ol className="mt-3">
-        {items.map(({ name, value, image_url }, i) => (
-          <li
-            key={name + i}
-            className="flex items-center gap-2 rounded-lg px-2 py-1 text-sm"
-          >
-            <span className="ny-place">
-              {i === 0 ? <Crown size={19} aria-label="Первое место" /> : i + 1}
-            </span>
-            <span
-              className={
-                'relative grid shrink-0 place-items-center overflow-hidden bg-white/10 ' +
-                (games ? 'rounded-md' : 'rounded-full') +
-                (i === 0 ? ' size-10' : ' size-7')
-              }
-            >
-              {games ? <Gamepad2 size={16} /> : name[0]}
-              {image_url && (
-                <img
-                  src={image_url}
-                  key={image_url}
-                  alt=""
-                  className="absolute size-full object-cover"
-                  onError={(e) => (e.currentTarget.hidden = true)}
-                />
-              )}
-            </span>
-            <span className="min-w-0 flex-1 truncate" title={name}>
-              {name}
-            </span>
-            <strong className="shrink-0">
-              {games ? time(value) : number(value) + ' сообщ.'}
-            </strong>
-          </li>
-        ))}
+      <ol>
+        {items.map((item, i) => {
+          const { name, image_url } = item
+          return (
+            <li key={name + i} className="flex items-center gap-2">
+              <Place index={i} />
+              <span
+                className={
+                  'relative grid shrink-0 place-items-center overflow-hidden bg-white/10 ' +
+                  (games ? 'rounded-md' : 'rounded-full') +
+                  (i === 0 ? ' size-10' : ' size-7')
+                }
+              >
+                {games ? <Gamepad2 size={16} /> : name[0]}
+                {image_url && (
+                  <img
+                    src={image_url}
+                    key={image_url}
+                    alt=""
+                    className="absolute size-full object-cover"
+                    onError={(e) => (e.currentTarget.hidden = true)}
+                  />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate" title={name}>
+                {name}
+              </span>
+              <strong>
+                {'views' in item ? (
+                  <>
+                    {number(item.views)} просм.
+                    <small className="block text-right font-normal">
+                      Клипов — {number(item.count)}
+                    </small>
+                  </>
+                ) : games ? (
+                  time(item.value)
+                ) : (
+                  number(item.value) + ' сообщ.'
+                )}
+              </strong>
+            </li>
+          )
+        })}
       </ol>
-      {!items.length && 'За 2026 год пока нет данных.'}
+      {!items.length && (status ?? 'За 2026 год пока нет данных.')}
     </section>
   )
 }
 
-function StreamWinner({
-  award,
+function Streams({
+  items,
   marathon = false,
 }: {
-  award: Recap['marathon']
+  items: Recap['marathons'] | Recap['loudest']
   marathon?: boolean
 }) {
   return (
-    <section className="ny-box">
+    <section className={'ny-box ny-ranking ' + (marathon ? 'ny-long' : 'ny-loud')}>
+      <FirBranch />
+      <FirBranch position="side" />
       <h2>
         {marathon ? <Timer /> : <Megaphone />}
-        {marathon ? 'Марафон года' : 'Самый шумный день'}
+        {marathon ? 'Марафоны года' : 'Самые шумные дни'}
       </h2>
-      {award ? (
-        <Link
-          to={'/streams?stream_id=' + award.stream_id}
-          className="block hover:underline"
-        >
-          <strong>
-            {marathon ? time(award.value) : number(award.value) + ' сообщений'}
-          </strong>
-          <span>
-            {new Date(award.started_at + 'Z').toLocaleDateString('ru-RU', {
-              timeZone: 'Europe/Moscow',
-              day: 'numeric',
-              month: 'long',
-            })}{' '}
-            · {award.title || 'Стрим Tabula'}
-          </span>
-        </Link>
-      ) : (
-        'Нет данных'
-      )}
+      <ol>
+        {items.map((award, i) => (
+          <li key={award.stream_id}>
+            <Link
+              to={'/tabula/streams?stream_id=' + award.stream_id}
+              className="flex items-center gap-2 hover:underline"
+            >
+              <Place index={i} />
+              <span className="min-w-0 flex-1">
+                {new Date(award.started_at + 'Z').toLocaleDateString('ru-RU', {
+                  timeZone: 'Europe/Moscow',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+                <small
+                  className="block truncate text-slate-300"
+                  title={award.title ?? undefined}
+                >
+                  {award.title || 'Стрим Tabula'}
+                </small>
+              </span>
+              <strong>
+                {'seconds_per_message' in award
+                  ? award.seconds_per_message.toLocaleString('ru-RU', {
+                      maximumSignificantDigits: 3,
+                    }) + ' с/сообщ.'
+                  : time(award.duration_minutes)}
+              </strong>
+            </Link>
+          </li>
+        ))}
+      </ol>
+      {!items.length && 'Нет данных'}
     </section>
   )
 }
@@ -92,15 +147,13 @@ function StreamWinner({
 export function Results({ data }: { data: Recap }) {
   const query = useClipAwards()
   const awards = query.isError ? undefined : query.data
-  const winner = awards?.clipmaker
   const status = query.isError
     ? 'Не удалось проверить клипы на Twitch.'
     : 'Проверяем клипы на Twitch…'
 
   return (
     <>
-      <Highlights id={data.youtube_id} />
-      <dl className="ny-box grid grid-cols-2 gap-y-5 text-center xl:grid-cols-4">
+      <dl className="ny-box ny-stats grid grid-cols-2 gap-y-3 text-center sm:grid-cols-4">
         {[
           [number(data.streams), 'Стримов'],
           [time(data.minutes), 'В эфире'],
@@ -113,41 +166,17 @@ export function Results({ data }: { data: Recap }) {
           </div>
         ))}
       </dl>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Ranking items={data.chatters} />
-        <Ranking items={data.games} games />
-      </div>
-      <div className="ny-awards grid gap-4 xl:grid-cols-3">
-        <StreamWinner award={data.marathon} marathon />
-        <section className="ny-box">
-          <h2>
-            <Video />
-            Клипмейкер года
-          </h2>
-          {winner ? (
-            <>
-              <strong>
-                {winner.image_url && (
-                  <img
-                    className="mr-2 inline-block size-9 rounded-full"
-                    alt=""
-                    src={winner.image_url}
-                    onError={(e) => (e.currentTarget.hidden = true)}
-                  />
-                )}
-                {winner.name}
-              </strong>
-              <span>
-                {number(winner.views)} просмотров · Клипов — {number(winner.count)}
-              </span>
-            </>
-          ) : awards ? (
-            'Нет данных'
-          ) : (
-            status
-          )}
-        </section>
-        <StreamWinner award={data.loudest} />
+      <div className="ny-crest">
+        <Highlights id={data.youtube_id} />
+        <Ranking items={data.chatters} kind="chat" />
+        <Ranking
+          items={awards?.clipmakers ?? []}
+          kind="makers"
+          status={awards ? undefined : status}
+        />
+        <Streams items={data.marathons} marathon />
+        <Streams items={data.loudest} />
+        <Ranking items={data.games} kind="games" />
       </div>
       <section className="ny-box">
         <h2>

@@ -14,7 +14,7 @@ test('вход требует согласия, возврат очищает UR
     api.role = 'guest'
     return route.fulfill({ status: 204 })
   })
-  await page.goto('/games')
+  await page.goto('/tabula/games')
   const login = page.getByRole('button', { name: 'Войти через Twitch' })
   await login.click()
   const confirm = page.getByRole('button', { name: 'Войти', exact: true })
@@ -22,14 +22,14 @@ test('вход требует согласия, возврат очищает UR
   await page.getByRole('checkbox', { name: /Я согласен/ }).check()
   await confirm.click()
   await page.getByRole('button', { name: 'Tester' }).click()
-  await expect(page).toHaveURL('/games')
+  await expect(page).toHaveURL('/tabula/games')
   await page.getByRole('button', { name: 'Выйти' }).click()
   await expect(login).toBeVisible()
   expect(api.role).toBe('guest')
 })
 
 test('гость видит приглашение войти вместо формы и редактирования', async ({ page }) => {
-  await page.goto('/recommendations')
+  await page.goto('/tabula/recs')
   await expect(page.getByRole('button', { name: 'Войти через Twitch' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Редактировать' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Предложить игру' }).click()
@@ -43,7 +43,7 @@ for (const role of ['user', 'editor', 'admin'] as const) {
     role + ' — права на чужую рекомендацию и выбор пользователя',
     async ({ page, api }) => {
       api.role = role
-      await page.goto('/recommendations')
+      await page.goto('/tabula/recs')
       await page.getByRole('button', { name: 'Редактировать' }).click()
       await expect(page.locator('[data-row-key]:visible')).toContainText('Inside')
       const remove = page
@@ -64,7 +64,7 @@ test('редактор отправляет логин выбранного ав
   api,
 }) => {
   api.role = 'editor'
-  await page.route('/api/v1/recommendations', (route) => {
+  await page.route('/api/v1/recs', (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
     expect(route.request().postDataJSON()).toMatchObject({
       query: 'Inside',
@@ -74,7 +74,7 @@ test('редактор отправляет логин выбранного ав
       json: { outcome: 'voted', message: 'Добавлено', target_list: 'recommendations' },
     })
   })
-  await page.goto('/recommendations')
+  await page.goto('/tabula/recs')
   await page.getByRole('button', { name: 'Редактировать' }).waitFor()
   await page.getByRole('button', { name: 'Предложить игру' }).click()
   await page.getByPlaceholder('Никнейм пользователя').fill('tar')

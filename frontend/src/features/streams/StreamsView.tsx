@@ -199,7 +199,7 @@ function makeColumns(
       align: 'center',
       render: (stream) => (
         <Link
-          to={`/media/clips?period=all&filters=stream%3A${stream.id}`}
+          to={`/tabula/clips?period=all&filters=stream%3A${stream.id}`}
           className="font-social text-[var(--brand-twitch)] transition-opacity hover:opacity-80"
         >
           Clips
@@ -436,7 +436,7 @@ export function StreamsView() {
     <div className="flex flex-1 flex-col">
       <SectionHeader
         title="Стримы"
-        titleAction={streamId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/streams">Все стримы</Link>}
+        titleAction={streamId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/tabula/streams">Все стримы</Link>}
         subtitle={
           query.isSuccess
             ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}`

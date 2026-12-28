@@ -106,7 +106,7 @@ export function HltbTable() {
         sortValue: (item) => item.name.toLowerCase(),
         render: (item) => (
           <Link
-            to={`/games/${item.id}`}
+            to={`/tabula/games/${item.id}`}
             title={item.name}
             className="min-w-0 truncate font-medium transition-colors hover:text-[var(--accent)]"
           >

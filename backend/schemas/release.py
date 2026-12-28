@@ -1,7 +1,7 @@
 """Release DTOs (mirror of the РЕЛИЗЫ worksheet)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -21,6 +21,8 @@ class ReleaseView(BaseModel):
     id: int
     name: str
     release_date: Optional[datetime]
+    steam_release_date: date | None = None
+    steam_release_at: datetime | None = None
     release_delta_days: Optional[int]
     steam_url: Optional[str]
     description_ru: Optional[str]

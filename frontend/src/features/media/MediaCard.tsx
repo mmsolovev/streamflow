@@ -123,13 +123,13 @@ export function MediaCard({
             >{item.title}</button>
             {clip ? (
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-[var(--text-muted)]">
-                <Link to={`/streams?stream_id=${item.stream_id}`} className="shrink-0 transition-colors hover:text-[var(--accent)] hover:underline">{formatDateTime(item.created_at)}</Link>
-                {item.stream_title ? <Link to={`/streams?stream_id=${item.stream_id}`} className="min-w-0 flex-1 truncate transition-colors hover:text-[var(--accent)] hover:underline" title={item.stream_title}>{item.stream_title}</Link> : null}
+                <Link to={`/tabula/streams?stream_id=${item.stream_id}`} className="shrink-0 transition-colors hover:text-[var(--accent)] hover:underline">{formatDateTime(item.created_at)}</Link>
+                {item.stream_title ? <Link to={`/tabula/streams?stream_id=${item.stream_id}`} className="min-w-0 flex-1 truncate transition-colors hover:text-[var(--accent)] hover:underline" title={item.stream_title}>{item.stream_title}</Link> : null}
               </div>
             ) : (
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-4 text-[var(--text-muted)]">
-                <Link to={`/streams?stream_id=${item.stream_id}`} className="shrink-0 transition-colors hover:text-[var(--accent)] hover:underline">{formatDateTime(item.recorded_at)}</Link>
-                {item.stream_title ? <Link to={`/streams?stream_id=${item.stream_id}`} className="min-w-0 flex-1 truncate transition-colors hover:text-[var(--accent)] hover:underline" title={item.stream_title}>{item.stream_title}</Link> : null}
+                <Link to={`/tabula/streams?stream_id=${item.stream_id}`} className="shrink-0 transition-colors hover:text-[var(--accent)] hover:underline">{formatDateTime(item.recorded_at)}</Link>
+                {item.stream_title ? <Link to={`/tabula/streams?stream_id=${item.stream_id}`} className="min-w-0 flex-1 truncate transition-colors hover:text-[var(--accent)] hover:underline" title={item.stream_title}>{item.stream_title}</Link> : null}
               </div>
             )}
           </div>

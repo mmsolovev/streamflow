@@ -24,7 +24,7 @@ from backend.schemas.recommendation import (
 )
 from services.authz_service import Capability
 
-router = APIRouter(prefix="/recommendations", tags=["recommendations"])
+router = APIRouter(tags=["recommendations"])
 
 
 def _view(item: dict) -> RecommendationView:

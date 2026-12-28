@@ -29,7 +29,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!login && !streamer) return
     url.searchParams.delete('login')
     url.searchParams.delete('streamer')
-    window.history.replaceState({}, '', url.toString())
+    window.history.replaceState(window.history.state, '', url.toString())
     void query.refetch()
     if (streamer === 'success') {
       toast.success('Расширенные права стримера подключены.')

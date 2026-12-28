@@ -1083,7 +1083,7 @@ export interface paths {
         patch: operations["set_interested_api_v1_releases__game_id__interested_patch"];
         trace?: never;
     };
-    "/api/v1/recommendations/filters": {
+    "/api/v1/recs/filters": {
         parameters: {
             query?: never;
             header?: never;
@@ -1094,7 +1094,7 @@ export interface paths {
          * Recommendations Filter Options
          * @description Доступные значения фильтров раздела «Советы».
          */
-        get: operations["recommendations_filter_options_api_v1_recommendations_filters_get"];
+        get: operations["recommendations_filter_options_api_v1_recs_filters_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1103,7 +1103,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/recommendations": {
+    "/api/v1/recs": {
         parameters: {
             query?: never;
             header?: never;
@@ -1111,17 +1111,17 @@ export interface paths {
             cookie?: never;
         };
         /** List Recommendations */
-        get: operations["list_recommendations_api_v1_recommendations_get"];
+        get: operations["list_recommendations_api_v1_recs_get"];
         put?: never;
         /** Add Recommendation */
-        post: operations["add_recommendation_api_v1_recommendations_post"];
+        post: operations["add_recommendation_api_v1_recs_post"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/recommendations/{game_id}": {
+    "/api/v1/recs/{game_id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -1132,13 +1132,13 @@ export interface paths {
         put?: never;
         post?: never;
         /** Delete Recommendation */
-        delete: operations["delete_recommendation_api_v1_recommendations__game_id__delete"];
+        delete: operations["delete_recommendation_api_v1_recs__game_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/recommendations/search": {
+    "/api/v1/recs/search": {
         parameters: {
             query?: never;
             header?: never;
@@ -1149,7 +1149,7 @@ export interface paths {
          * Search Recommendations
          * @description Поиск вариантов игр из IGDB для окна «Предложить игру».
          */
-        get: operations["search_recommendations_api_v1_recommendations_search_get"];
+        get: operations["search_recommendations_api_v1_recs_search_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2155,7 +2155,8 @@ export interface components {
         ClipAwards: {
             /** Clips */
             clips: components["schemas"]["RankedClip"][];
-            clipmaker: components["schemas"]["Clipmaker"] | null;
+            /** Clipmakers */
+            clipmakers: components["schemas"]["Clipmaker"][];
         };
         /** ClipTagsUpdateIn */
         ClipTagsUpdateIn: {
@@ -2781,6 +2782,22 @@ export interface components {
             /** Vip Revision */
             vip_revision: number;
         };
+        /** LoudStream */
+        LoudStream: {
+            /** Stream Id */
+            stream_id: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Title */
+            title: string | null;
+            /** Duration Minutes */
+            duration_minutes: number;
+            /** Seconds Per Message */
+            seconds_per_message: number;
+        };
         /** MediaFilterOption */
         MediaFilterOption: {
             /** Key */
@@ -3367,6 +3384,20 @@ export interface components {
             /** Image Url */
             image_url: string | null;
         };
+        /** RankedStream */
+        RankedStream: {
+            /** Stream Id */
+            stream_id: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Title */
+            title: string | null;
+            /** Duration Minutes */
+            duration_minutes: number;
+        };
         /** RecommendationActionOut */
         RecommendationActionOut: {
             /** Outcome */
@@ -3419,6 +3450,16 @@ export interface components {
             steam_url: string | null;
             /** Igdb Score */
             igdb_score: number | null;
+            /** Steam Release Label */
+            steam_release_label?: string | null;
+            /** Steam Release Date */
+            steam_release_date?: string | null;
+            /** Steam Release At */
+            steam_release_at?: string | null;
+            /** Steam Score */
+            steam_score?: number | null;
+            /** Steam Review Count */
+            steam_review_count?: number | null;
             /** Cover Url */
             cover_url: string | null;
             /** Description Ru */
@@ -3515,6 +3556,10 @@ export interface components {
             name: string;
             /** Release Date */
             release_date: string | null;
+            /** Steam Release Date */
+            steam_release_date?: string | null;
+            /** Steam Release At */
+            steam_release_at?: string | null;
             /** Release Delta Days */
             release_delta_days: number | null;
             /** Steam Url */
@@ -3700,20 +3745,6 @@ export interface components {
             sort_order: number;
             /** Is Active */
             is_active: boolean;
-        };
-        /** StreamAward */
-        StreamAward: {
-            /** Stream Id */
-            stream_id: number;
-            /**
-             * Started At
-             * Format: date-time
-             */
-            started_at: string;
-            /** Title */
-            title: string | null;
-            /** Value */
-            value: number;
         };
         /**
          * StreamParticipant
@@ -4048,8 +4079,10 @@ export interface components {
             chatters: components["schemas"]["RankedItem"][];
             /** Games */
             games: components["schemas"]["RankedItem"][];
-            marathon: components["schemas"]["StreamAward"] | null;
-            loudest: components["schemas"]["StreamAward"] | null;
+            /** Marathons */
+            marathons: components["schemas"]["RankedStream"][];
+            /** Loudest */
+            loudest: components["schemas"]["LoudStream"][];
         };
         /** RecordingView */
         backend__schemas__media__RecordingView: {
@@ -6379,7 +6412,7 @@ export interface operations {
             };
         };
     };
-    recommendations_filter_options_api_v1_recommendations_filters_get: {
+    recommendations_filter_options_api_v1_recs_filters_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6401,7 +6434,7 @@ export interface operations {
             };
         };
     };
-    list_recommendations_api_v1_recommendations_get: {
+    list_recommendations_api_v1_recs_get: {
         parameters: {
             query?: {
                 search?: string | null;
@@ -6437,7 +6470,7 @@ export interface operations {
             };
         };
     };
-    add_recommendation_api_v1_recommendations_post: {
+    add_recommendation_api_v1_recs_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -6470,7 +6503,7 @@ export interface operations {
             };
         };
     };
-    delete_recommendation_api_v1_recommendations__game_id__delete: {
+    delete_recommendation_api_v1_recs__game_id__delete: {
         parameters: {
             query?: {
                 /** @description Логин рекомендовавшего (для админов; без параметра — своя рекомендация). */
@@ -6504,7 +6537,7 @@ export interface operations {
             };
         };
     };
-    search_recommendations_api_v1_recommendations_search_get: {
+    search_recommendations_api_v1_recs_search_get: {
         parameters: {
             query: {
                 query: string;

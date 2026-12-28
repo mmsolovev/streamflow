@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 
+import { TABULA_HOME } from '@/config/routes'
+
 import { useAuth } from '@/features/auth/context'
 
 /** Пропускает только авторизованных (и, при need, админов). */
@@ -23,7 +25,7 @@ export function ProtectedRoute({
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/" state={{ from: location.pathname }} replace />
+    return <Navigate to={TABULA_HOME} state={{ from: location.pathname }} replace />
   }
 
   if (requireAdmin && !isAdmin) {

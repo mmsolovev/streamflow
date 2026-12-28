@@ -75,6 +75,9 @@
 |---|---|---|
 | `pipeline.orchestrator.import_igdb_releases` | Сразу добавляет и связывает будущие релизы, обновляет `games`, `game_metadata_igdb` и заметки к релизам | IGDB. При конфликте уникальности используется отдельная точка сохранения для релиза. |
 | `pipeline.orchestrator.update_upcoming_release_dates` | Сразу обновляет даты в `game_metadata_igdb` | IGDB по уже известным ID. После сбоя сверьте оставшиеся даты. |
+| `pipeline.orchestrator.sync_wishlist --steam` | Читает публичный список `STEAM_ACCOUNT_ID`, добавляет новые игры в рекомендации | Сверяет Steam App ID с IGDB. |
+| `pipeline.orchestrator.refresh_steam_metadata` | Обновляет дату Steam и сводку отзывов у связанных игр | До 12 проверок за проход. |
+| `pipeline.orchestrator.steam_current_game` | Показывает видимую текущую игру в терминале | Чтение профиля с `STEAM_WEB_API_KEY`. |
 | `pipeline.orchestrator.sync_wishlist` | Сразу читает `storage/pages/steam_wishlist.html`, пишет игры, метаданные и `game_recommendations` | Поиск в IGDB. Отдельная транзакция на игру. При повторе уже импортированные Steam App ID пропускаются. |
 | `pipeline.orchestrator.enrich_descriptions_with_gpt` | Сразу сохраняет переводы и краткие описания в `game_metadata_igdb` | Передаёт текст внешнему провайдеру языковой модели. Повтор может снова расходовать лимит запросов. |
 | `database.sync_genres_platforms` | Сразу обновляет справочник `tags` для жанров и платформ | IGDB. Перед массовой привязкой проверьте, что нужные теги появились. |
