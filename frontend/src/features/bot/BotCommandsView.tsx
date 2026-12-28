@@ -260,7 +260,7 @@ export function BotCommandsView() {
             onSort={onSort}
             gridTemplate={isAdmin ? GRID : PUBLIC_GRID}
             minWidth={isAdmin ? '1100px' : '900px'}
-            rowTo={(command) => `/bot/commands/${encodeURIComponent(command.name)}`}
+            rowTo={(command) => `/tabula/commands/${encodeURIComponent(command.name)}`}
           />
           <Pagination
             total={total}

@@ -125,7 +125,7 @@ export function MediaPlayerModal({
               {durationLabel(item)}
             </span>
             <Link
-              to={`/streams?stream_id=${item.stream_id}`}
+              to={`/tabula/streams?stream_id=${item.stream_id}`}
               onClick={onClose}
               className="transition-colors hover:text-[var(--accent)] hover:underline"
             >
@@ -134,7 +134,7 @@ export function MediaPlayerModal({
             {games.map((game) => (
               <Link
                 key={game.id}
-                to={`/games/${game.id}`}
+                to={`/tabula/games/${game.id}`}
                 onClick={onClose}
                 className="text-[var(--accent)] transition-opacity hover:opacity-80"
               >

@@ -63,8 +63,28 @@ REFRESH_RECENT_HLTB = Job(
 )
 
 
+SYNC_STEAM_WISHLIST = Job(
+    "steam-wishlist", "sync_wishlist", timedelta(hours=6), 900, ("--steam",),
+    strict_interval=True,
+)
+REFRESH_STEAM_METADATA = Job(
+    "steam-metadata", "refresh_steam_metadata", timedelta(hours=1), 300,
+    strict_interval=True,
+)
+
+
+REFRESH_STEAM_RELEASE_DATES = Job(
+    "steam-release-dates", "refresh_steam_metadata", UPDATE_DATES.interval, UPDATE_DATES.timeout,
+    ("--release-dates",), strict_interval=True,
+)
+
+
 def available_jobs() -> tuple[Job, ...]:
     jobs = [REFRESH_RECENT_HLTB]
+    if settings.STEAM_ACCOUNT_ID:
+        jobs.extend((REFRESH_STEAM_METADATA, REFRESH_STEAM_RELEASE_DATES))
+        if settings.IGDB_CLIENT_ID and settings.IGDB_CLIENT_SECRET:
+            jobs.append(SYNC_STEAM_WISHLIST)
     if settings.IGDB_CLIENT_ID and settings.IGDB_CLIENT_SECRET:
         jobs.extend((DISCOVER_RELEASES, UPDATE_DATES))
     if settings.DATA_SYNC_SHEETS_ENABLED:

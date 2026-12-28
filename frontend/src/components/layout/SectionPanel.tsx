@@ -1,23 +1,15 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
 import { ChannelAvatar } from '@/components/layout/ChannelAvatar'
-import { BOT_TABS, EVENT_TABS, INTERACTIVE_TABS, MEDIA_TABS, STATS_TABS } from '@/config/nav'
+import { sectionTabs } from '@/config/nav'
 import { cn } from '@/lib/cn'
 import { useAuth } from '@/features/auth/context'
 
 /** Левая панель вкладки (на узких экранах скрывается). */
 export function SectionPanel() {
-  const location = useLocation()
-  const isBot = location.pathname.startsWith('/bot')
-  const isMedia = location.pathname.startsWith('/media')
+  const { pathname } = useLocation()
   const { isAdmin, isAuthenticated } = useAuth()
-  const isEvent = location.pathname.startsWith('/events')
-  const interactive = location.pathname.startsWith('/interactive')
-  const tabs = (interactive ? INTERACTIVE_TABS : isBot ? BOT_TABS : isMedia ? MEDIA_TABS : isEvent ? EVENT_TABS : STATS_TABS).filter(
-    (tab) =>
-      (!['vip', 'seventv'].includes(tab.key) || isAdmin) &&
-      (tab.key !== 'logs' || isAuthenticated),
-  )
+  const tabs = sectionTabs(pathname, isAuthenticated, isAdmin)
 
   return (
     <aside className="hidden w-44 shrink-0 flex-col border-r md:flex [border-color:color-mix(in_srgb,var(--accent)_20%,transparent)]">
@@ -49,7 +41,7 @@ export function SectionPanel() {
       {/* Юридическая ссылка — в левом нижнем углу панели. */}
       <div className="sticky bottom-0 mt-auto bg-[var(--section-bg)] p-3">
         <NavLink
-          to="/privacy"
+          to="/tabula/privacy"
           className={({ isActive }) =>
             cn(
               'block text-xs leading-snug transition-colors',

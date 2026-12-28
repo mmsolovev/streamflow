@@ -3667,14 +3667,14 @@
         }
       }
     },
-    "/api/v1/recommendations/filters": {
+    "/api/v1/recs/filters": {
       "get": {
         "tags": [
           "recommendations"
         ],
         "summary": "Recommendations Filter Options",
         "description": "Доступные значения фильтров раздела «Советы».",
-        "operationId": "recommendations_filter_options_api_v1_recommendations_filters_get",
+        "operationId": "recommendations_filter_options_api_v1_recs_filters_get",
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -3683,7 +3683,7 @@
                 "schema": {
                   "additionalProperties": true,
                   "type": "object",
-                  "title": "Response Recommendations Filter Options Api V1 Recommendations Filters Get"
+                  "title": "Response Recommendations Filter Options Api V1 Recs Filters Get"
                 }
               }
             }
@@ -3691,13 +3691,13 @@
         }
       }
     },
-    "/api/v1/recommendations": {
+    "/api/v1/recs": {
       "get": {
         "tags": [
           "recommendations"
         ],
         "summary": "List Recommendations",
-        "operationId": "list_recommendations_api_v1_recommendations_get",
+        "operationId": "list_recommendations_api_v1_recs_get",
         "parameters": [
           {
             "name": "search",
@@ -3815,7 +3815,7 @@
           "recommendations"
         ],
         "summary": "Add Recommendation",
-        "operationId": "add_recommendation_api_v1_recommendations_post",
+        "operationId": "add_recommendation_api_v1_recs_post",
         "requestBody": {
           "required": true,
           "content": {
@@ -3850,13 +3850,13 @@
         }
       }
     },
-    "/api/v1/recommendations/{game_id}": {
+    "/api/v1/recs/{game_id}": {
       "delete": {
         "tags": [
           "recommendations"
         ],
         "summary": "Delete Recommendation",
-        "operationId": "delete_recommendation_api_v1_recommendations__game_id__delete",
+        "operationId": "delete_recommendation_api_v1_recs__game_id__delete",
         "parameters": [
           {
             "name": "game_id",
@@ -3910,14 +3910,14 @@
         }
       }
     },
-    "/api/v1/recommendations/search": {
+    "/api/v1/recs/search": {
       "get": {
         "tags": [
           "recommendations"
         ],
         "summary": "Search Recommendations",
         "description": "Поиск вариантов игр из IGDB для окна «Предложить игру».",
-        "operationId": "search_recommendations_api_v1_recommendations_search_get",
+        "operationId": "search_recommendations_api_v1_recs_search_get",
         "parameters": [
           {
             "name": "query",
@@ -6598,21 +6598,18 @@
             "type": "array",
             "title": "Clips"
           },
-          "clipmaker": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Clipmaker"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "clipmakers": {
+            "items": {
+              "$ref": "#/components/schemas/Clipmaker"
+            },
+            "type": "array",
+            "title": "Clipmakers"
           }
         },
         "type": "object",
         "required": [
           "clips",
-          "clipmaker"
+          "clipmakers"
         ],
         "title": "ClipAwards"
       },
@@ -8656,6 +8653,47 @@
         ],
         "title": "LottoWinner"
       },
+      "LoudStream": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "title": "Duration Minutes"
+          },
+          "seconds_per_message": {
+            "type": "number",
+            "title": "Seconds Per Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "started_at",
+          "title",
+          "duration_minutes",
+          "seconds_per_message"
+        ],
+        "title": "LoudStream"
+      },
       "MediaFilterOption": {
         "properties": {
           "key": {
@@ -10696,6 +10734,42 @@
         ],
         "title": "RankedItem"
       },
+      "RankedStream": {
+        "properties": {
+          "stream_id": {
+            "type": "integer",
+            "title": "Stream Id"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "title": "Duration Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stream_id",
+          "started_at",
+          "title",
+          "duration_minutes"
+        ],
+        "title": "RankedStream"
+      },
       "RecommendationActionOut": {
         "properties": {
           "outcome": {
@@ -10867,6 +10941,63 @@
               }
             ],
             "title": "Igdb Score"
+          },
+          "steam_release_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Release Label"
+          },
+          "steam_release_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Release Date"
+          },
+          "steam_release_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Release At"
+          },
+          "steam_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Score"
+          },
+          "steam_review_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Review Count"
           },
           "cover_url": {
             "anyOf": [
@@ -11196,6 +11327,30 @@
               }
             ],
             "title": "Release Date"
+          },
+          "steam_release_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Release Date"
+          },
+          "steam_release_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steam Release At"
           },
           "release_delta_days": {
             "anyOf": [
@@ -11791,42 +11946,6 @@
           "is_active"
         ],
         "title": "SocialLinkView"
-      },
-      "StreamAward": {
-        "properties": {
-          "stream_id": {
-            "type": "integer",
-            "title": "Stream Id"
-          },
-          "started_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Started At"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "value": {
-            "type": "integer",
-            "title": "Value"
-          }
-        },
-        "type": "object",
-        "required": [
-          "stream_id",
-          "started_at",
-          "title",
-          "value"
-        ],
-        "title": "StreamAward"
       },
       "StreamParticipant": {
         "properties": {
@@ -12837,25 +12956,19 @@
             "type": "array",
             "title": "Games"
           },
-          "marathon": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StreamAward"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "marathons": {
+            "items": {
+              "$ref": "#/components/schemas/RankedStream"
+            },
+            "type": "array",
+            "title": "Marathons"
           },
           "loudest": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/StreamAward"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "items": {
+              "$ref": "#/components/schemas/LoudStream"
+            },
+            "type": "array",
+            "title": "Loudest"
           }
         },
         "type": "object",
@@ -12867,7 +12980,7 @@
           "messages",
           "chatters",
           "games",
-          "marathon",
+          "marathons",
           "loudest"
         ],
         "title": "YearRecap"

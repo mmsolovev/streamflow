@@ -123,7 +123,7 @@ const responses: Record<string, unknown> = {
     },
   ]),
   '/releases/filters': filters,
-  '/recommendations/filters': filters,
+  '/recs/filters': filters,
   '/media/social-links': [],
   '/media/clips': list([]),
   '/media/filters': { games: [], creators: [], streams: [] },
@@ -196,9 +196,9 @@ export const test = base.extend<{ api: MockApi }>({
             status: 401,
             json: { detail: { code: 'unauthorized', message: 'Войдите' } },
           })
-        if (path === '/recommendations')
+        if (path === '/recs')
           return route.fulfill({ json: list(api.recommendations) })
-        if (path === '/recommendations/search' && url.searchParams.has('query')) {
+        if (path === '/recs/search' && url.searchParams.has('query')) {
           const query = url.searchParams.get('query')
           return route.fulfill({
             json: {

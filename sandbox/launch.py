@@ -64,13 +64,35 @@ def postgres(folder):
         (HOME / "bin.txt").write_text(str(folder), encoding="utf8")
     if data.resolve() != data or not password.is_file() or not (HOME / "bin.txt").is_file():
         raise RuntimeError("Unrecognized Sandbox cluster")
-    ctl = ("-D", data, "-w")
-    run("pg_ctl", *ctl, "-o", f"-h 127.0.0.1 -p {PG_PORT} -c max_connections=32",
-        "-l", HOME / "postgres.log", "start")
+    log_path = HOME / "postgres.log"
+    # Running postgres directly avoids pg_ctl starting it under a second
+    # restricted Windows token. Keep the process group separate from Ctrl+C.
+    with log_path.open("ab") as log:
+        server = subprocess.Popen(
+            [folder / "postgres.exe", "-D", data, "-h", "127.0.0.1", "-p", str(PG_PORT),
+             "-c", "max_connections=32"],
+            cwd=HOME, env=env, stdout=log, stderr=subprocess.STDOUT,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+        )
     try:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if server.poll() is not None:
+                raise RuntimeError(f"Sandbox PostgreSQL exited with code {server.returncode}. See {log_path}")
+            ready = subprocess.run(
+                [folder / "pg_isready.exe", "-h", "127.0.0.1", "-p", str(PG_PORT), "-q", "-t", "1"],
+                cwd=HOME, env=env,
+            )
+            if ready.returncode == 0:
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError(f"Sandbox PostgreSQL did not become ready. See {log_path}")
         yield password.read_text(encoding="ascii").strip()
     finally:
-        run("pg_ctl", *ctl, "-m", "fast", "stop")
+        if server.poll() is None:
+            run("pg_ctl", "-D", data, "-w", "-m", "fast", "stop")
+            server.wait(timeout=10)
 
 
 def sources():

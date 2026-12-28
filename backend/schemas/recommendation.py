@@ -1,7 +1,7 @@
 """Recommendation DTOs (mirror of СОВЕТЫ worksheet + domain service)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict
@@ -24,6 +24,11 @@ class RecommendationView(BaseModel):
     release_date: Optional[datetime]
     steam_url: Optional[str]
     igdb_score: Optional[float]
+    steam_release_label: str | None = None
+    steam_release_date: date | None = None
+    steam_release_at: datetime | None = None
+    steam_score: float | None = None
+    steam_review_count: int | None = None
     cover_url: Optional[str]
     description_ru: Optional[str]
     description_short: Optional[str] = None

@@ -9,44 +9,6 @@ export interface NavTab {
   enabled: boolean
 }
 
-export const NAV_TABS: NavTab[] = [
-  {
-    key: 'stats',
-    label: 'Статистика',
-    to: '/streams',
-    bases: ['/games', '/streams', '/releases', '/recommendations', '/movies', '/hltb', '/calendar'],
-    enabled: true,
-  },
-  {
-    key: 'bot',
-    label: 'Бот',
-    to: '/bot/commands',
-    bases: ['/bot'],
-    enabled: true,
-  },
-  {
-    key: 'media',
-    label: 'Медиа',
-    to: '/media/recordings',
-    bases: ['/media'],
-    enabled: true,
-  },
-  {
-    key: 'events',
-    label: 'Ивенты',
-    to: '/events',
-    bases: ['/events'],
-    enabled: true,
-  },
-  {
-    key: 'interactive',
-    label: 'Интерактив',
-    to: '/interactive',
-    bases: ['/interactive'],
-    enabled: true,
-  },
-]
-
 /** Разделы вкладки «Статистика» (левая панель). */
 export type StatsSection = 'games' | 'streams' | 'releases' | 'recommendations' | 'movies' | 'hltb' | 'calendar'
 
@@ -59,13 +21,13 @@ export interface StatsTab {
 }
 
 export const STATS_TABS: StatsTab[] = [
-  { key: 'streams', label: 'Стримы', to: '/streams' },
-  { key: 'games', label: 'Игры', to: '/games' },
-  { key: 'releases', label: 'Релизы', to: '/releases' },
-  { key: 'recommendations', label: 'Советы', to: '/recommendations' },
-  { key: 'movies', label: 'Фильмы', to: '/movies' },
-  { key: 'hltb', label: 'HowLongToBeat', to: '/hltb', noUppercase: true },
-  { key: 'calendar', label: 'Календарь', to: '/calendar' },
+  { key: 'streams', label: 'Стримы', to: '/tabula/streams' },
+  { key: 'games', label: 'Игры', to: '/tabula/games' },
+  { key: 'releases', label: 'Релизы', to: '/tabula/releases' },
+  { key: 'recommendations', label: 'Советы', to: '/tabula/recs' },
+  { key: 'movies', label: 'Фильмы', to: '/tabula/movies' },
+  { key: 'hltb', label: 'HowLongToBeat', to: '/tabula/hltb', noUppercase: true },
+  { key: 'calendar', label: 'Календарь', to: '/tabula/calendar' },
 ]
 
 /** Разделы вкладки «Админка» (левая панель). */
@@ -78,10 +40,10 @@ export interface AdminTab {
 }
 
 export const ADMIN_TABS: AdminTab[] = [
-  { key: 'management', label: 'Управление', to: '/admin/management' },
-  { key: 'telegram', label: 'Telegram', to: '/admin/telegram' },
-  { key: 'connections', label: 'Подключения', to: '/admin/connections' },
-  { key: 'links', label: 'Ссылки', to: '/admin/links' },
+  { key: 'management', label: 'Управление', to: '/tabula/admin/management' },
+  { key: 'telegram', label: 'Telegram', to: '/tabula/admin/telegram' },
+  { key: 'connections', label: 'Подключения', to: '/tabula/admin/connections' },
+  { key: 'links', label: 'Ссылки', to: '/tabula/admin/links' },
 ]
 
 /** Подразделы раздела «Telegram» (переключатели под шапкой). */
@@ -111,14 +73,14 @@ export interface BotTab {
 }
 
 export const BOT_TABS: BotTab[] = [
-  { key: 'commands', label: 'Команды', to: '/bot/commands' },
-  { key: 'logs', label: 'Логи', to: '/bot/logs' },
-  { key: 'vip', label: 'VIP', to: '/bot/vip' },
-  { key: 'seventv', label: '7TV', to: '/bot/7tv' },
+  { key: 'commands', label: 'Команды', to: '/tabula/commands' },
+  { key: 'logs', label: 'Логи', to: '/tabula/logs' },
+  { key: 'vip', label: 'VIP', to: '/tabula/admin/vip' },
+  { key: 'seventv', label: '7TV', to: '/tabula/admin/7tv' },
 ]
 
 /** Разделы вкладки «Медиа» (левая панель). */
-export const EVENT_TABS = [{ key: 'ng2027', label: 'НГ2027', to: '/events/ng2027' }]
+export const EVENT_TABS = [{ key: 'ng2027', label: 'НГ2027', to: '/tabula/ng2027' }]
 
 export type MediaSection = 'recordings' | 'clips'
 
@@ -129,11 +91,50 @@ export interface MediaTab {
 }
 
 export const MEDIA_TABS: MediaTab[] = [
-  { key: 'recordings', label: 'Записи', to: '/media/recordings' },
-  { key: 'clips', label: 'Клипы', to: '/media/clips' },
+  { key: 'recordings', label: 'Записи', to: '/tabula/recordings' },
+  { key: 'clips', label: 'Клипы', to: '/tabula/clips' },
 ]
 
 /** Подраздел, открытый по умолчанию при переходе в «Telegram». */
 export const DEFAULT_TELEGRAM_TAB: TelegramTab = 'end'
 
-export const INTERACTIVE_TABS = [{key:'lotto',label:'Лото',to:'/interactive/lotto'}]
+export const INTERACTIVE_TABS = [{key:'lotto',label:'Лото',to:'/tabula/lotto'}]
+
+const SECTION_TABS = {
+  stats: STATS_TABS,
+  bot: BOT_TABS,
+  media: MEDIA_TABS,
+  events: EVENT_TABS,
+  interactive: INTERACTIVE_TABS,
+}
+
+const GROUP_LABELS = {
+  stats: 'Статистика',
+  bot: 'Бот',
+  media: 'Медиа',
+  events: 'Ивенты',
+  interactive: 'Интерактив',
+}
+
+type NavGroup = keyof typeof SECTION_TABS
+
+export const NAV_TABS = (Object.keys(SECTION_TABS) as NavGroup[]).map((key) => ({
+  key,
+  label: GROUP_LABELS[key],
+  to: SECTION_TABS[key][0].to,
+  bases: SECTION_TABS[key].map((tab) => tab.to),
+  enabled: true,
+})) satisfies NavTab[]
+
+export function activeNavGroup(pathname: string): NavGroup | undefined {
+  return NAV_TABS.find((group) =>
+    group.bases.some((base) => pathname === base || pathname.startsWith(base + '/')),
+  )?.key
+}
+
+export function sectionTabs(pathname: string, isAuthenticated: boolean, isAdmin: boolean) {
+  const group = activeNavGroup(pathname) ?? 'stats'
+  return SECTION_TABS[group].filter((tab) =>
+    (!['vip', 'seventv'].includes(tab.key) || isAdmin) && (tab.key !== 'logs' || isAuthenticated),
+  )
+}

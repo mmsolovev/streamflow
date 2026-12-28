@@ -21,7 +21,7 @@ export function listRecommendations(
   params: RecommendationsListParams,
 ): Promise<RecommendationsPage> {
   return api
-    .get<RecommendationsPage>('/recommendations', { params })
+    .get<RecommendationsPage>('/recs', { params })
     .then((response) => response.data)
 }
 
@@ -36,7 +36,7 @@ export function listRecommendationsFilterOptions(): Promise<{
       tags: string[]
       platforms: string[]
       recommenders: Array<{ login: string; label: string }>
-    }>('/recommendations/filters')
+    }>('/recs/filters')
     .then((response) => response.data)
 }
 
@@ -46,7 +46,7 @@ export function searchRecommendationCandidates(
   signal?: AbortSignal,
 ): Promise<RecommendationSearchOut> {
   return api
-    .get<RecommendationSearchOut>('/recommendations/search', { params: { query }, signal })
+    .get<RecommendationSearchOut>('/recs/search', { params: { query }, signal })
     .then((response) => response.data)
 }
 
@@ -64,7 +64,7 @@ export function addRecommendation(
     user_login: userLogin ?? null,
   }
   return api
-    .post<RecommendationActionResult>('/recommendations', body)
+    .post<RecommendationActionResult>('/recs', body)
     .then((response) => response.data)
 }
 
@@ -74,7 +74,7 @@ export function deleteRecommendation(
   login?: string,
 ): Promise<RecommendationDeleteResult> {
   return api
-    .delete<RecommendationDeleteResult>(`/recommendations/${gameId}`, {
+    .delete<RecommendationDeleteResult>(`/recs/${gameId}`, {
       params: login ? { user_login: login } : undefined,
     })
     .then((response) => response.data)

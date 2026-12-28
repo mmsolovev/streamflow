@@ -66,7 +66,7 @@ test('ведущий проводит раунд и выбирает длите�
       },
     })
   })
-  await page.goto('/interactive')
+  await page.goto('/tabula/lotto')
   await page.getByRole('button', { name: 'Открыть регистрацию' }).click()
   await expect(page.locator('.lot-ticket li')).toHaveCount(8)
   await page.getByRole('button', { name: 'Начать' }).click()
@@ -103,7 +103,7 @@ test('зритель видит билет без управления на уз
       json: { round_id: 1, status: 'open', tickets: [ticket], draws: [], history: [] },
     }),
   )
-  await page.goto('/interactive/lotto')
+  await page.goto('/tabula/lotto')
   await expect(page.getByText('Viewer')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Начать' })).toHaveCount(0)
   expect(
@@ -146,7 +146,7 @@ test('повторная проверка сохраняет билеты, ис�
     pages++
     return route.fulfill({ json: { history: [winner(1)], next_before: null } })
   })
-  await page.goto('/interactive/lotto')
+  await page.goto('/tabula/lotto')
   await expect(page.getByText('Winner2')).toBeVisible()
   await expect.poll(() => checks).toBeGreaterThan(0)
   await expect(page.getByText('Viewer')).toBeVisible()

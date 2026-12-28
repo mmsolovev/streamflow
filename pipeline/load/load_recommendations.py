@@ -88,12 +88,13 @@ async def add_recommendation(
     user_login: str,
     *,
     note: str | None = None,
+    display_name: str | None = None,
 ) -> bool:
     normalized_login = normalize_user_login(user_login)
     if not normalized_login:
         raise ValueError("user_login is required")
 
-    user = await get_or_create_user_by_login(session, normalized_login)
+    user = await get_or_create_user_by_login(session, normalized_login, display_name=display_name)
 
     inserted = await session.scalar(
         pg_insert(game_recommendations).values(

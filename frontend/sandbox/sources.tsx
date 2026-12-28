@@ -121,7 +121,7 @@ export function SourcesPanel({ actor, close }: { actor: number; close: () => voi
             <button onClick={() => send('export')}>Выгрузить в Sheets</button>
           </div>
         </fieldset>
-        {data.games.map(game => <a key={game.id} href={'/games/' + game.id} onClick={close}>{game.title} ↗</a>)}
+        {data.games.map(game => <a key={game.id} href={'/tabula/games/' + game.id} onClick={close}>{game.title} ↗</a>)}
         {!!data.sheet.length && <details>
           <summary>Sheets · {data.sheet.length} строк</summary>
           <table>

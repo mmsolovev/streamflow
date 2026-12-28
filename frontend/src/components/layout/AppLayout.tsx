@@ -18,7 +18,7 @@ export function AppLayout() {
       {/* На узких экранах боковой панели нет — ссылка уходит в подвал. */}
       <footer className="border-t border-white/10 px-4 py-3 md:hidden">
         <Link
-          to="/privacy"
+          to="/tabula/privacy"
           className="text-xs text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
         >
           Политика конфиденциальности

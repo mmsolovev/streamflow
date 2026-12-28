@@ -15,11 +15,14 @@ TWITCH_USERS_URL = "https://api.twitch.tv/helix/users"
 
 def build_authorize_url(state: str, scope: str | None = None) -> str:
     settings = get_backend_settings()
+    configured_scope = settings.twitch_scope if scope is None else scope
+    # Ignore the email permission even when an older deployment still sets it.
+    scopes = [name for name in configured_scope.split() if name != "user:read:email"]
     params = {
         "client_id": settings.twitch_client_id or "",
         "redirect_uri": settings.twitch_redirect_uri or "",
         "response_type": "code",
-        "scope": scope if scope is not None else settings.twitch_scope,
+        "scope": " ".join(scopes),
         "state": state,
     }
     return f"{TWITCH_AUTHORIZE_URL}?{urlencode(params)}"

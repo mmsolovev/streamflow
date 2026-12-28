@@ -12,11 +12,11 @@ test('вне Sandbox страница /dev отсутствует', async ({ pag
 })
 
 const SECTIONS = [
-  { path: '/games', title: 'Игры' },
-  { path: '/streams', title: 'Стримы' },
-  { path: '/releases', title: 'Релизы' },
-  { path: '/recommendations', title: 'Советы' },
-  { path: '/hltb', title: 'HowLongToBeat' },
+  { path: '/tabula/games', title: 'Игры' },
+  { path: '/tabula/streams', title: 'Стримы' },
+  { path: '/tabula/releases', title: 'Релизы' },
+  { path: '/tabula/recs', title: 'Советы' },
+  { path: '/tabula/hltb', title: 'HowLongToBeat' },
 ]
 
 /** Видимые строки списка (на узких экранах это карточки, на широких — таблица). */
@@ -53,7 +53,7 @@ test('в строке LIVE участники без @ отсортирован�
       },
     }),
   )
-  await page.goto('/streams')
+  await page.goto('/tabula/streams')
 
   const row = visibleRows(page).filter({ hasText: 'LIVE' })
   await expect(row.getByRole('link', { name: 'HYVER', exact: true })).toHaveAttribute(
@@ -99,7 +99,7 @@ test('в архивном стриме участники заполняют с�
       },
     }),
   )
-  await page.goto('/streams')
+  await page.goto('/tabula/streams')
 
   const row = visibleRows(page).filter({ hasText: 'Первый эфир' })
   const labels = row.getByRole('button', { name: /^(A|BB|W+)$/ })
@@ -120,7 +120,7 @@ test('в архивном стриме участники заполняют с�
 
 test.describe('фильтры', () => {
   test('сортировка игр сохраняется вместе с поиском после перезагрузки', async ({ page }) => {
-    await page.goto('/games?search=Hades')
+    await page.goto('/tabula/games?search=Hades')
     const header = page.getByRole('columnheader', { name: /Последний стрим/ })
     await expect(header).toHaveAttribute('aria-sort', 'descending')
     await header.getByRole('button').click()
@@ -131,7 +131,7 @@ test.describe('фильтры', () => {
   })
 
   test('сброс даты стрима удаляет параметр из ссылки', async ({ page }) => {
-    await page.goto('/streams?date=2026-01-12')
+    await page.goto('/tabula/streams?date=2026-01-12')
     const reset = page.getByRole('button', { name: 'Сбросить дату' })
     await reset.click()
     await expect(page).not.toHaveURL(/[?&]date=/)
@@ -141,7 +141,7 @@ test.describe('фильтры', () => {
   })
 
   test('период и поиск клипов сохраняются в ссылке', async ({ page }) => {
-    await page.goto('/media/clips')
+    await page.goto('/tabula/clips')
     const search = page.getByPlaceholder('Поиск по клипам...')
     await search.fill('Portal')
     await page.getByRole('button', { name: 'Месяц', exact: true }).click()
@@ -152,7 +152,7 @@ test.describe('фильтры', () => {
   })
 
   test('в «Играх» фильтр по тегу сужает список', async ({ page }) => {
-    await page.goto('/games')
+    await page.goto('/tabula/games')
     await expect(visibleRows(page).first()).toBeVisible()
     await expect(visibleRows(page)).toHaveCount(2)
 
@@ -164,7 +164,7 @@ test.describe('фильтры', () => {
   })
 
   test('поиск фильтрует список', async ({ page }) => {
-    await page.goto('/games')
+    await page.goto('/tabula/games')
     await expect(visibleRows(page).first()).toBeVisible()
     await expect(visibleRows(page)).toHaveCount(2)
 
@@ -177,7 +177,7 @@ test.describe('фильтры', () => {
 
 test.describe('страница игры', () => {
   test('открывается и показывает название, ссылки и стримы', async ({ page }) => {
-    await page.goto(`/games/${games[0].id}`)
+    await page.goto(`/tabula/games/${games[0].id}`)
     await expect(page.getByText(games[0].name, { exact: true }).first()).toBeVisible()
 
     await expect(page.getByRole('heading', { name: 'Страница игры' })).toBeVisible()
@@ -190,7 +190,7 @@ test.describe('страница игры', () => {
 test.describe('адаптив', () => {
   test('на узком экране список не выходит за границы окна', async ({ page }) => {
     await page.setViewportSize({ width: 480, height: 900 })
-    await page.goto('/games')
+    await page.goto('/tabula/games')
 
     await expect(visibleRows(page).first()).toBeVisible()
     await page.getByPlaceholder('Поиск игры...').fill('Portal')
@@ -213,7 +213,7 @@ test('показывает загрузку, пустую выдачу и спи
   })
   const loading = page.getByRole('status', { name: 'Загрузка таблицы' })
   try {
-    await page.goto('/games')
+    await page.goto('/tabula/games')
     await expect(loading).toBeVisible()
     await expect(page.getByText('Ничего не найдено')).toHaveCount(0)
   } finally {
@@ -239,7 +239,7 @@ test('пагинация запрашивает следующую страни�
     rank: i + 1,
     name: 'Игра ' + (i + 1),
   }))
-  await page.goto('/games')
+  await page.goto('/tabula/games')
   const rows = visibleRows(page)
   await expect(rows).toHaveCount(24)
   await expect(rows.filter({ hasText: 'Игра 24' })).toHaveCount(1)

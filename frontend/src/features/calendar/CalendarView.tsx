@@ -32,7 +32,7 @@ function EventLink({ event }: { event: Event }) {
     <Link
       className="cal-event"
       data-section={event.kind}
-      to={`/${event.kind}?${param}=${event.id}`}
+      to={`/tabula/${event.kind}?${param}=${event.id}`}
       title={label}
       aria-label={label}
     >

@@ -77,32 +77,34 @@ async def clip_awards(candidates):
             if row := live.get(clip.external_id):
                 top.append(dict(title=row["title"], url=row["url"],
                                 thumbnail_url=row.get("thumbnail_url"), views=clip.views))
-                if len(top) == 5:
+                if len(top) == 10:
                     break
-        if len(top) == 5:
+        if len(top) == 10:
             break
 
-    # An author's unverified total is an upper bound. Stop once no one can win.
+    # An author's unverified total is an upper bound. Stop when nobody else can reach fifth place.
     authors = defaultdict(list)
     for clip in candidates:
         if clip.creator_user_id:
             authors[clip.creator_user_id].append(clip)
-    best = 0
-    winner = None
+    leaders = []
     totals = sorted(((sum(c.views or 0 for c in clips), uid) for uid, clips in authors.items()),
                     key=lambda pair: (-pair[0], pair[1]))
     for total, uid in totals:
-        if total <= best:
+        if len(leaders) == 5 and total < leaders[-1][1]["views"]:
             break
         clips = authors[uid]
         live = await lookup("clips", [c.external_id for c in clips])
         verified = [c for c in clips if c.external_id in live]
         views = sum(c.views or 0 for c in verified)
-        if views > best:
-            best = views
+        if verified:
             creator = live[verified[0].external_id]
-            winner = dict(name=creator["creator_name"], twitch_id=creator.get("creator_id"),
+            author = dict(name=creator["creator_name"], twitch_id=creator.get("creator_id"),
                           image_url=None, views=views, count=len(verified))
-    if winner:
-        await fill_avatars([winner])
-    return dict(clips=top, clipmaker=winner)
+            leaders.append((uid, author))
+            leaders.sort(key=lambda pair: (-pair[1]["views"], pair[0]))
+            del leaders[5:]
+    clipmakers = [author for _, author in leaders]
+    if clipmakers:
+        await fill_avatars(clipmakers)
+    return dict(clips=top, clipmakers=clipmakers)

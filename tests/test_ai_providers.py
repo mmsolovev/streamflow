@@ -64,6 +64,46 @@ async def test_primary_chat_trims_prompt_and_stops_after_success(providers):
     providers.legacy.assert_not_called()
 
 
+@pytest.mark.parametrize("translated", ["Добрый вечер!", None])
+async def test_chat_translation_uses_parent_message(providers, command_harness, make_ctx, monkeypatch, translated):
+    module, commands = command_harness("t")
+    monkeypatch.setattr(module, "check_cooldown", Mock(return_value=True))
+    monkeypatch.setattr(module, "human_delay", AsyncMock())
+    providers.gemini.return_value = SimpleNamespace(text=translated)
+    ctx = make_ctx(message=SimpleNamespace(
+        text="!t",
+        reply=SimpleNamespace(
+            parent_message_id="original",
+            parent_user=SimpleNamespace(display_name="Viewer"),
+            parent_message_body="  Good evening!  ",
+        ),
+    ))
+
+    await commands["t"].callback(ctx)
+
+    providers.gemini.assert_awaited_once()
+    request = providers.gemini.await_args.kwargs
+    assert request["contents"] == "Good evening!"
+    assert request["config"].system_instruction == gemini.CHAT_TRANSLATION_SYSTEM_PROMPT
+    expected = (
+        "Перевод Gemini · Viewer: Добрый вечер!" if translated
+        else "MrDestructoid Перевод временно недоступен"
+    )
+    ctx.send.assert_awaited_once_with(expected)
+    providers.router.assert_not_called()
+
+
+async def test_chat_translation_without_reply_skips_provider(providers, command_harness, make_ctx, monkeypatch):
+    module, commands = command_harness("t")
+    monkeypatch.setattr(module, "check_cooldown", Mock(return_value=True))
+    ctx = make_ctx()
+
+    await commands["t"].callback(ctx)
+
+    providers.gemini.assert_not_awaited()
+    ctx.send.assert_awaited_once_with("MrDestructoid Используй !t ответом на сообщение")
+
+
 async def test_missing_key_switches_models_without_retry(providers, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY")
     providers.router.side_effect = [TimeoutError(), completion(" Ответ ")]
@@ -183,7 +223,7 @@ async def test_chat_budget_cancels_slow_primary_and_closes_clients(providers, mo
     providers.gemini.side_effect = hang
     providers.router.return_value = completion("Ответ")
     assert await gpt.ask_gpt("Вопрос") == "Ответ"
-    assert 0 < genai.Client.call_args.kwargs["http_options"].timeout <= 100
+    assert genai.Client.call_args.kwargs["http_options"].timeout == 10_000
     genai.Client.return_value.close.assert_called_once()
     genai.Client.return_value.aio.__aexit__.assert_awaited_once()
     openai.AsyncOpenAI.return_value.__aexit__.assert_awaited_once()

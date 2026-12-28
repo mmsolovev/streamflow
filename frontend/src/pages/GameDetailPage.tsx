@@ -206,7 +206,7 @@ export function GameDetailPage() {
           >
             {game?.in_games ? (
               <Link
-                to="/games"
+                to="/tabula/games"
                 className="font-social text-xs uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--accent-games)]"
               >
                 Все игры
@@ -214,7 +214,7 @@ export function GameDetailPage() {
             ) : null}
             {game?.in_releases ? (
               <Link
-                to="/releases"
+                to="/tabula/releases"
                 className="font-social text-xs uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--accent-releases)]"
               >
                 Все релизы
@@ -222,14 +222,14 @@ export function GameDetailPage() {
             ) : null}
             {game?.in_recommendations ? (
               <Link
-                to="/recommendations"
+                to="/tabula/recs"
                 className="font-social text-xs uppercase tracking-wider text-[var(--text-muted)] transition-colors hover:text-[var(--accent-recommendations)]"
               >
                 Все советы
               </Link>
             ) : null}
             <Link
-              to="/games"
+              to="/tabula/games"
               className="flex items-center gap-1 text-sm text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
             >
               <ArrowLeft className="h-4 w-4" />

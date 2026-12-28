@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 
 import type { ReleaseView } from '@/api/types'
 import { CoverImage } from '@/components/entity/CoverImage'
+import { SteamReleaseDate } from '@/components/entity/SteamReleaseDate'
 import { EntityList } from '@/components/entity/EntityList'
 import { RecommendersCell } from '@/components/entity/RecommendersCell'
 import { TagsCell } from '@/components/entity/TagsCell'
@@ -87,7 +88,7 @@ function makeColumns(
       sortValue: (release) => toSortTime(release.release_date) ?? Infinity,
       tieBreaks: [(a, b) => a.name.localeCompare(b.name, 'ru')],
       render: (release) => {
-        const iso = release.release_date
+        const iso = release.steam_release_at ?? release.release_date
         if (!iso) {
           return null
         }
@@ -95,12 +96,16 @@ function makeColumns(
         const countdown = formatReleaseCountdown(iso)
         return (
           <span className="flex items-center justify-center gap-3">
-            <span className="flex flex-col items-end leading-tight">
-              <span>{formatDateNumeric(iso)}</span>
-              {hasReleaseTime(iso) ? <span>{formatTime(iso)}</span> : null}
-            </span>
+            {release.steam_release_date ? (
+              <SteamReleaseDate date={release.steam_release_date} time={release.steam_release_at} />
+            ) : (
+              <span className="flex flex-col items-end leading-tight">
+                <span>{formatDateNumeric(iso)}</span>
+                {hasReleaseTime(iso) ? <span>{formatTime(iso)}</span> : null}
+              </span>
+            )}
             {released ? (
-              <span className="leading-tight">доступна</span>
+              release.steam_release_at ? null : <span className="leading-tight">доступна</span>
             ) : countdown ? (
               <span className="flex flex-col items-center leading-tight">
                 <span>осталось</span>
@@ -119,7 +124,7 @@ function makeColumns(
       render: (release) => (
         <span className="flex min-w-0 items-center gap-2">
           <Link
-            to={`/games/${release.id}`}
+            to={`/tabula/games/${release.id}`}
             title={release.name}
             className="shrink-0 transition-opacity hover:opacity-80"
           >
@@ -130,7 +135,7 @@ function makeColumns(
             />
           </Link>
           <Link
-            to={`/games/${release.id}`}
+            to={`/tabula/games/${release.id}`}
             title={release.name}
             className="min-w-0 truncate font-medium transition-colors hover:text-[var(--accent)]"
           >
@@ -365,7 +370,7 @@ export function ReleasesView() {
     <div className="flex flex-1 flex-col">
       <SectionHeader
         title="Релизы"
-        titleAction={gameId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/releases">Все релизы</Link>}
+        titleAction={gameId && <Link className="text-sm text-[var(--accent)] hover:underline" to="/tabula/releases">Все релизы</Link>}
         subtitle={
           query.isSuccess
             ? `Показано ${formatNumber(total)} из ${formatNumber(totalAll)}`

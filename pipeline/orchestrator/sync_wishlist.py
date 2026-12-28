@@ -7,12 +7,15 @@ verifies the Steam URL matches, and creates a game + recommendation.
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import re
 from pathlib import Path
 
+import aiohttp
 from bs4 import BeautifulSoup
 
+from config import settings
 from database.db import AsyncSessionLocal
 from database.models import GameMetadataIGDB
 from sqlalchemy import select
@@ -26,6 +29,7 @@ from pipeline.load.load_recommendations import (
 )
 from pipeline.load.load_games import adopt_game_name
 from pipeline.orchestrator.catalog_import import run_import
+from services.steam_service import SteamServiceError, get_store_game, get_wishlist
 from utils.logger import get_logger
 
 WISHLIST_HTML_PATH = Path(__file__).resolve().parent.parent.parent / "storage" / "pages" / "steam_wishlist.html"
@@ -120,7 +124,9 @@ async def _process_single_game(
         raw_payload=metadata.source_payload,
     )
 
-    await add_recommendation(session, game, TABULA_LOGIN, note="В списке желаемого Steam")
+    await add_recommendation(
+        session, game, TABULA_LOGIN, note="В списке желаемого Steam", display_name=TABULA_DISPLAY_NAME,
+    )
     if metadata.source_name == "igdb":
         await add_upcoming_release_note(session, game.id)
 
@@ -144,20 +150,16 @@ async def _import(reservation):
 
     logger.info("Reading wishlist: %s", WISHLIST_HTML_PATH)
     html = WISHLIST_HTML_PATH.read_text(encoding="utf-8")
-    items = _parse_wishlist_items(html)
+    return await _import_items(reservation, _parse_wishlist_items(html), logger)
+
+
+async def _import_items(reservation, items, logger):
     logger.info("Found %d games in wishlist", len(items))
 
     if not items:
         return
 
-    async with AsyncSessionLocal() as session:
-        result = await session.execute(select(GameMetadataIGDB.steam_url).where(GameMetadataIGDB.steam_url.isnot(None)))
-        existing_steam_urls = {row[0] for row in result.all() if row[0]}
-    existing_app_ids = set()
-    for url in existing_steam_urls:
-        app_id = _extract_app_id(url)
-        if app_id:
-            existing_app_ids.add(app_id)
+    existing_app_ids = await _existing_app_ids()
 
     pending = []
     skipped_existing = 0
@@ -210,9 +212,51 @@ async def _import(reservation):
     return int(bool(stats["errors"]))
 
 
+async def _existing_app_ids():
+    async with AsyncSessionLocal() as session:
+        urls = await session.scalars(
+            select(GameMetadataIGDB.steam_url).where(GameMetadataIGDB.steam_url.is_not(None))
+        )
+        return {app_id for url in urls if (app_id := _extract_app_id(url))}
+
+
+async def _sync_steam():
+    logger = get_logger("orchestrator.sync_wishlist")
+    if not settings.STEAM_ACCOUNT_ID:
+        logger.error("STEAM_ACCOUNT_ID is not configured")
+        return 1
+
+    items = []
+    existing = await _existing_app_ids()
+    steam_error = False
+    async with aiohttp.ClientSession() as http:
+        try:
+            app_ids = await get_wishlist(http, settings.STEAM_ACCOUNT_ID)
+            for app_id in app_ids:
+                if str(app_id) in existing:
+                    continue
+                game = await get_store_game(http, app_id)
+                if game is not None:
+                    items.append({
+                        "app_id": str(app_id), "name": game.name,
+                        "steam_url": f"https://store.steampowered.com/app/{app_id}/",
+                    })
+        except SteamServiceError as exc:
+            logger.warning("Steam wishlist read interrupted: %s", exc)
+            steam_error = True
+
+    async def import_items(reservation):
+        return await _import_items(reservation, items, logger)
+
+    result = await run_import(import_items) if items else 0
+    return int(bool(steam_error or result))
+
+
 def sync_wishlist():
     return asyncio.run(_sync_all())
 
 
 if __name__ == "__main__":
-    raise SystemExit(sync_wishlist())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--steam", action="store_true", help="Read the configured Steam account's wishlist")
+    raise SystemExit(asyncio.run(_sync_steam()) if parser.parse_args().steam else sync_wishlist())

@@ -533,7 +533,7 @@ export function TelegramPostStreamPanel() {
                                 <div className="flex items-center justify-between gap-2">
                                   {binding.stream_db_id ? (
                                     <Link
-                                      to={`/streams?stream_id=${binding.stream_db_id}`}
+                                      to={`/tabula/streams?stream_id=${binding.stream_db_id}`}
                                       className="min-w-0 truncate text-[var(--text)] hover:text-[var(--accent)] hover:underline"
                                     >
                                       {binding.stream_title || `Стрим ${binding.stream_id}`}
@@ -548,7 +548,7 @@ export function TelegramPostStreamPanel() {
                                   binding.recordings.map((recording) => (
                                     <Link
                                       key={recording.id}
-                                      to={`/media/recordings?filters=recording%3A${recording.id}`}
+                                      to={`/tabula/recordings?filters=recording%3A${recording.id}`}
                                       className="block truncate pl-2 text-[11px] text-[var(--accent)] hover:underline"
                                     >
                                       ↳ VOD #{recording.twitch_video_id || recording.id} · {formatRecordingDuration(recording.duration_minutes)}

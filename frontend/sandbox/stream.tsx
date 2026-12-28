@@ -100,7 +100,7 @@ export function StreamPanel({ actor, close }: { actor: number; close: () => void
         </div>
       </>}
       <fieldset disabled={!!pending}>
-        {data.vod && <a href={'/media/recordings?filters=recording%3A' + data.vod} onClick={close}>Открыть запись в «Медиа» ↗</a>}
+        {data.vod && <a href={'/tabula/recordings?filters=recording%3A' + data.vod} onClick={close}>Открыть запись в «Медиа» ↗</a>}
         {!data.live && data.stream_id && !data.vod && manage &&
           <button onClick={() => emit('vod')}>Создать VOD без видео</button>}
         {manage ? <>

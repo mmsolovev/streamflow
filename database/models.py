@@ -3,6 +3,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     Column,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -1098,6 +1099,11 @@ class GameMetadataIGDB(Base):
     steam_url = Column(Text)
     igdb_score = Column(Float)
     steam_score = Column(Float)
+    steam_release_label = Column(Text)
+    steam_release_date = Column(Date)
+    steam_release_at = Column(DateTime(timezone=True))
+    steam_review_count = Column(Integer)
+    steam_synced_at = Column(DateTime)
     description_en = Column(Text)
     description_ru = Column(Text)
     description_short = Column(Text)

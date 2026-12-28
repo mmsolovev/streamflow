@@ -89,21 +89,23 @@ def _stub_http(monkeypatch, status: int, body: dict):
 def test_build_authorize_url_contains_params():
     url = build_authorize_url("state123")
     parsed = urlparse(url)
-    params = {k: v[0] for k, v in parse_qs(parsed.query).items()}
+    params = {k: v[0] for k, v in parse_qs(parsed.query, keep_blank_values=True).items()}
 
     assert url.startswith("https://id.twitch.tv/oauth2/authorize?")
     assert params == {
         "client_id": "cid",
         "redirect_uri": SETTINGS.twitch_redirect_uri,
         "response_type": "code",
-        "scope": "user:read:email",
+        "scope": "",
         "state": "state123",
     }
 
 
 def test_build_authorize_url_custom_scope():
-    params = parse_qs(urlparse(build_authorize_url("s", scope="a b")).query)
-    assert params["scope"] == ["a b"]
+    params = parse_qs(urlparse(build_authorize_url(
+        "s", scope="channel:read:redemptions user:read:email channel:manage:vips",
+    )).query)
+    assert params["scope"] == ["channel:read:redemptions channel:manage:vips"]
 
 
 # --- exchange_code ---

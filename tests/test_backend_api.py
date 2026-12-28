@@ -433,7 +433,8 @@ def test_list_releases(client):
     assert response.json()["items"][0]["name"] == "Upcoming"
 
 
-def test_list_recommendations(client, monkeypatch):
+@pytest.mark.parametrize("route", ["/recs", "/recommendations"])
+def test_list_recommendations(client, monkeypatch, route):
     refresh = AsyncMock(return_value=0)
     monkeypatch.setattr("services.recommendations_service.refresh_recommendation_lifecycle", refresh)
     items = [{
@@ -456,7 +457,7 @@ def test_list_recommendations(client, monkeypatch):
         "list_recommendations",
         AsyncMock(return_value=(items, 1, 1, {"with_score": 0, "votes": 0})),
     ):
-        response = client.get(f"{PREFIX}/recommendations")
+        response = client.get(f"{PREFIX}{route}")
     refresh.assert_awaited_once()
     assert response.status_code == 200
     assert response.json()["items"][0]["votes_count"] == 2
@@ -574,13 +575,14 @@ def test_recommendation_search_query(client):
         source_game_id="991", title="Celeste", release_date=None, platforms_text=None, genres_text=None,
     )])
     with patch("backend.routers.recommendations.search_recommendation_candidates", search):
-        response = client.get(f"{PREFIX}/recommendations/search", params={"query": "Celeste"})
+        response = client.get(f"{PREFIX}/recs/search", params={"query": "Celeste"})
     assert response.status_code == 200
     assert response.json()["candidates"][0]["igdb_id"] == "991"
     search.assert_awaited_once_with("Celeste")
 
 
-def test_add_recommendation(client):
+@pytest.mark.parametrize("route", ["/recs", "/recommendations"])
+def test_add_recommendation(client, route):
     summary = SimpleNamespace(
         id=7,
         title="Celeste",
@@ -597,7 +599,7 @@ def test_add_recommendation(client):
         "services.recommendations_service.recommend_game",
         AsyncMock(return_value=result),
     ):
-        response = client.post(f"{PREFIX}/recommendations", json={"query": "Celeste"})
+        response = client.post(f"{PREFIX}{route}", json={"query": "Celeste"})
     assert response.status_code == 200
     assert response.json()["outcome"] == "voted"
     assert response.json()["recommendation"]["title"] == "Celeste"
@@ -611,7 +613,7 @@ def test_add_recommendation_conflict(client):
         "services.recommendations_service.recommend_game",
         AsyncMock(return_value=result),
     ):
-        response = client.post(f"{PREFIX}/recommendations", json={"query": "Hades"})
+        response = client.post(f"{PREFIX}/recs", json={"query": "Hades"})
     assert response.status_code == 409
 
 
@@ -623,7 +625,7 @@ def test_delete_recommendation(client):
         "backend.routers.recommendations.remove_recommendation",
         AsyncMock(return_value=None),
     ):
-        response = client.delete(f"{PREFIX}/recommendations/7")
+        response = client.delete(f"{PREFIX}/recs/7")
     assert response.status_code == 200
     assert response.json()["outcome"] == "deleted"
 

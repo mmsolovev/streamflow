@@ -70,8 +70,8 @@ def test_missing_clip_replaced_and_excluded_from_creator_total(monkeypatch):
     monkeypatch.setattr(recap_service, "lookup", lookup)
     awards = asyncio.run(recap_service.clip_awards(candidates))
     assert [clip["views"] for clip in awards["clips"]] == [60, 40, 30, 10, 5]
-    assert awards["clipmaker"]["name"] == "2"
-    assert awards["clipmaker"]["views"] == 90
+    assert awards["clipmakers"][0]["name"] == "2"
+    assert awards["clipmakers"][0]["views"] == 90
 
 
 def test_unavailable_twitch_does_not_publish_unchecked_clips(monkeypatch):
@@ -89,3 +89,19 @@ def test_avatar_fallback_during_outage(monkeypatch):
     items = [{"twitch_id": "1", "image_url": "saved"}]
     asyncio.run(recap_service.fill_avatars(items))
     assert items[0]["image_url"] == "saved"
+
+
+def test_top_ten_clips_and_five_verified_creators(monkeypatch):
+    candidates = [
+        SimpleNamespace(external_id=str(i), creator_user_id=i % 7, views=100 - i)
+        for i in range(14)
+    ]
+
+    async def lookup(resource, ids):
+        return {i: dict(title=i, url=i, creator_name=str(int(i) % 7))
+                for i in ids if i != "1"}
+
+    monkeypatch.setattr(recap_service, "lookup", lookup)
+    awards = asyncio.run(recap_service.clip_awards(candidates))
+    assert [c["title"] for c in awards["clips"]] == ["0", *map(str, range(2, 11))]
+    assert [c["name"] for c in awards["clipmakers"]] == list("23456")

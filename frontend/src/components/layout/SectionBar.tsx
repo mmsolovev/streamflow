@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom'
 
-import { BOT_TABS, EVENT_TABS, INTERACTIVE_TABS, MEDIA_TABS, STATS_TABS } from '@/config/nav'
+import { sectionTabs } from '@/config/nav'
 import { cn } from '@/lib/cn'
 import { useAuth } from '@/features/auth/context'
 
@@ -9,17 +9,9 @@ import { useAuth } from '@/features/auth/context'
  * боковой панели.
  */
 export function SectionBar() {
-  const location = useLocation()
-  const isBot = location.pathname.startsWith('/bot')
-  const isMedia = location.pathname.startsWith('/media')
+  const { pathname } = useLocation()
   const { isAdmin, isAuthenticated } = useAuth()
-  const isEvent = location.pathname.startsWith('/events')
-  const interactive = location.pathname.startsWith('/interactive')
-  const tabs = (interactive ? INTERACTIVE_TABS : isBot ? BOT_TABS : isMedia ? MEDIA_TABS : isEvent ? EVENT_TABS : STATS_TABS).filter(
-    (tab) =>
-      (!['vip', 'seventv'].includes(tab.key) || isAdmin) &&
-      (tab.key !== 'logs' || isAuthenticated),
-  )
+  const tabs = sectionTabs(pathname, isAuthenticated, isAdmin)
 
   return (
     <nav className="flex gap-1 overflow-x-auto border-b border-white/10 px-3 py-2 md:hidden">

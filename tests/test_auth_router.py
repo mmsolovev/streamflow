@@ -31,7 +31,7 @@ TOKEN_DATA = {
     "access_token": "at-1",
     "refresh_token": "rt-1",
     "expires_in": 3600,
-    "scope": ["user:read:email"],
+    "scope": [],
 }
 
 
@@ -277,7 +277,7 @@ async def test_store_login_authorization_creates_row():
     assert row.user_id == 5
     assert token_crypto_mod.decrypt_token(row.access_token_encrypted) == "at-1"
     assert token_crypto_mod.decrypt_token(row.refresh_token_encrypted) == "rt-1"
-    assert row.scopes == "user:read:email"
+    assert row.scopes == ""
     assert row.expires_at is not None
 
 

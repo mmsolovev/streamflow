@@ -351,7 +351,7 @@ async def test_sandbox_source_controls_and_catalog(pg_sessions, monkeypatch):
     app = worker.make_app()
     sources.mount(app)
     path = "/api/sandbox/sources"
-    search = "/api/v1/recommendations/search?query=Demo"
+    search = "/api/v1/recs/search?query=Demo"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=worker.ORIGIN,
                                  headers={"origin": worker.ORIGIN, "x-sandbox-key": "unit-test"}) as client:
         nonce = (await client.get("/api/sandbox")).json()["csrf"]
@@ -567,6 +567,9 @@ async def test_recap_uses_local_twitch_and_releases_session(pg_sessions, monkeyp
     await setup_profile(pg_sessions, monkeypatch, "demo")
     async with pg_sessions.begin() as db:
         await db.execute(text("UPDATE chat_messages SET created_at = '2026-07-01'"))
+        await db.execute(text("UPDATE streams SET started_at = '2026-07-01', duration_minutes = id + 10"))
+        await db.execute(text("UPDATE streams SET duration_minutes = 0 WHERE id = 1"))
+        await db.execute(text("DELETE FROM chat_messages WHERE stream_id = 2 AND user_id % 2 = 0"))
     sources = Sources()
     for module, name, provider in sources.bindings():
         monkeypatch.setattr(module, name, provider)
@@ -581,10 +584,13 @@ async def test_recap_uses_local_twitch_and_releases_session(pg_sessions, monkeyp
         data = await events.get_recap(db, 2)
         assert db.in_transaction() and data["chatters"][0]["twitch_id"]
         recap = await events.recap(db, 2)
+        assert len(recap.marathons) == 5
+        assert [s.stream_id for s in recap.loudest] == [3, 4, 5, 6, 7]
+        assert recap.loudest[0].seconds_per_message == 39
         assert recap.chatters[0].image_url == "/sandbox/avatar.svg"
         assert "twitch_id" not in recap.model_dump()["chatters"][0]
         awards = await events.clips(db)
-        assert len(awards.clips) == 5 and awards.clipmaker.count == 2
+        assert len(awards.clips) == 6 and awards.clipmakers[0].count == 2
         assert all(row.url.startswith("/dev#") for row in awards.clips)
         sources.scenarios["twitch"] = Scenario(mode="timeout", once=True)
         assert (await events.recap(db, 2)).chatters[0].image_url is None

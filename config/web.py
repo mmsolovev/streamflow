@@ -40,7 +40,7 @@ class BackendSettings(BaseSettings):
         validation_alias=AliasChoices("TWITCH_CLIENT_SECRET", "CLIENT_SECRET"),
     )
     twitch_redirect_uri: str | None = None
-    twitch_scope: str = "user:read:email"
+    twitch_scope: str = ""
 
     # Scopes for the streamer "elevated" OAuth flow (/auth/streamer/*).
     # Space-separated (Twitch wants a space-delimited list). Используется

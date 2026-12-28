@@ -24,11 +24,15 @@ class RankedClip(BaseModel):
     views: int | None
 
 
-class StreamAward(BaseModel):
+class RankedStream(BaseModel):
     stream_id: int
     started_at: datetime
     title: str | None
-    value: int
+    duration_minutes: int
+
+
+class LoudStream(RankedStream):
+    seconds_per_message: float
 
 
 class Clipmaker(BaseModel):
@@ -40,7 +44,7 @@ class Clipmaker(BaseModel):
 
 class ClipAwards(BaseModel):
     clips: list[RankedClip]
-    clipmaker: Clipmaker | None
+    clipmakers: list[Clipmaker]
 
 
 class YearRecap(Video):
@@ -50,5 +54,5 @@ class YearRecap(Video):
     messages: int
     chatters: list[RankedItem]
     games: list[RankedItem]
-    marathon: StreamAward | None
-    loudest: StreamAward | None
+    marathons: list[RankedStream]
+    loudest: list[LoudStream]

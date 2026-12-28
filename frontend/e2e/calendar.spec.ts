@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
       },
     }),
   )
-  await page.goto('/calendar?month=2026-01')
+  await page.goto('/tabula/calendar?month=2026-01')
 })
 
 test('сетка с понедельника и переходы к записям таблиц', async ({ page }) => {
