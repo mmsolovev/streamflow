@@ -34,17 +34,71 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Connect to production through the SSH jump host
-        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
-        with:
-          host: ${{ secrets.DEPLOY_HOST }}
-          username: ${{ secrets.DEPLOY_USER }}
-          key: ${{ secrets.DEPLOY_SSH_KEY }}
-          port: ${{ secrets.DEPLOY_PORT || 22 }}
-          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          proxy_host: ${{ secrets.DEPLOY_PROXY_HOST }}
-          proxy_username: ${{ secrets.DEPLOY_PROXY_USER }}
-          proxy_key: ${{ secrets.DEPLOY_PROXY_SSH_KEY }}
-          proxy_fingerprint: ${{ secrets.DEPLOY_PROXY_FINGERPRINT }}
-          command_timeout: 30m
-          script: |
-            streamflow-deploy ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'probe') && 'probe' || github.sha }}
+        timeout-minutes: 32
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT || 22 }}
+          DEPLOY_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          PROXY_HOST: ${{ secrets.DEPLOY_PROXY_HOST }}
+          PROXY_USER: ${{ secrets.DEPLOY_PROXY_USER }}
+          PROXY_KEY: ${{ secrets.DEPLOY_PROXY_SSH_KEY }}
+          PROXY_FINGERPRINT: ${{ secrets.DEPLOY_PROXY_FINGERPRINT }}
+          RELEASE: ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'probe') && 'probe' || github.sha }}
+        shell: bash
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d)
+          cleanup() {
+            ssh -F "$ssh_dir/config" -O exit streamflow-jump >/dev/null 2>&1 || true
+            rm -rf -- "$ssh_dir"
+          }
+          trap cleanup EXIT
+
+          printf '%s\n' "$PROXY_KEY" > "$ssh_dir/jump"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/deploy"
+          touch "$ssh_dir/known_hosts"
+
+          # Both configured fingerprints were recorded for the servers' RSA host keys.
+          pin_host() {
+            local alias="$1" host="$2" port="$3" expected="$4" scanned fingerprint
+            if ! scanned=$(ssh-keyscan -T 8 -p "$port" -t rsa "$host" 2>/dev/null) ||
+                ! fingerprint=$(printf '%s\n' "$scanned" | ssh-keygen -lf - -E sha256 | awk '{print $2}') ||
+                [[ -z "$expected" || "$fingerprint" != "$expected" ]]; then
+              printf 'SSH RSA host key verification failed for %s\n' "$alias" >&2
+              return 1
+            fi
+            printf '%s\n' "$scanned" | awk -v host="$alias" '{print host, $2, $3}' >> "$ssh_dir/known_hosts"
+          }
+
+          cat > "$ssh_dir/config" <<EOF
+          Host streamflow-jump
+            HostName $PROXY_HOST
+            User $PROXY_USER
+            IdentityFile $ssh_dir/jump
+            HostKeyAlias streamflow-jump
+            ControlPath $ssh_dir/control
+          Host streamflow-main
+            HostName 127.0.0.1
+            Port 22022
+            User $DEPLOY_USER
+            IdentityFile $ssh_dir/deploy
+            HostKeyAlias streamflow-main
+          Host *
+            BatchMode yes
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            HostKeyAlgorithms rsa-sha2-512,rsa-sha2-256
+            UserKnownHostsFile $ssh_dir/known_hosts
+            GlobalKnownHostsFile /dev/null
+            ConnectTimeout 15
+            ServerAliveInterval 15
+            ServerAliveCountMax 3
+          EOF
+
+          pin_host streamflow-jump "$PROXY_HOST" 22 "$PROXY_FINGERPRINT"
+          ssh -F "$ssh_dir/config" -M -fNT -o ExitOnForwardFailure=yes \
+            -L "127.0.0.1:22022:$DEPLOY_HOST:$DEPLOY_PORT" streamflow-jump
+          pin_host streamflow-main 127.0.0.1 22022 "$DEPLOY_FINGERPRINT"
+          timeout 30m ssh -F "$ssh_dir/config" streamflow-main streamflow-deploy "$RELEASE"
