@@ -12,7 +12,8 @@ def setup(bot):
 
     @commands.command(name="лото")
     async def lotto(ctx, *, extra: str = ""):
-        if extra.strip() or ctx.channel.name.casefold() != settings.TWITCH_PRIMARY_CHANNEL.casefold():
+        primary_channel = settings.TWITCH_PRIMARY_CHANNEL
+        if not primary_channel or extra.strip() or ctx.channel.name.casefold() != primary_channel.casefold():
             return
         if project_write_blocked(ctx.author.id):
             return
