@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Verify SSH access or deploy the current main commit
+        type: choice
+        options: [probe, deploy]
+        default: probe
+
+permissions:
+  contents: read
 
 concurrency:
   group: production-deploy
@@ -11,30 +20,31 @@ concurrency:
 
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch' || inputs.operation == 'deploy'
     permissions:
       contents: read
     uses: ./.github/workflows/checks.yml
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      always() &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation == 'probe' && needs.test.result == 'skipped') ||
+       (github.ref == 'refs/heads/main' && needs.test.result == 'success'))
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1.2.2
+      - name: Connect to production through the SSH jump host
+        uses: appleboy/ssh-action@2ead5e36573f08b82fbfce1504f1a4b05a647c6f # v1.2.2
         with:
           host: ${{ secrets.DEPLOY_HOST }}
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           port: ${{ secrets.DEPLOY_PORT || 22 }}
+          fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          proxy_host: ${{ secrets.DEPLOY_PROXY_HOST }}
+          proxy_username: ${{ secrets.DEPLOY_PROXY_USER }}
+          proxy_key: ${{ secrets.DEPLOY_PROXY_SSH_KEY }}
+          proxy_fingerprint: ${{ secrets.DEPLOY_PROXY_FINGERPRINT }}
           command_timeout: 30m
           script: |
-            set -eu
-            cd /opt/streamflow
-            export DEPLOY_SHA='${{ github.sha }}'
-            git fetch origin main
-            test "$(git rev-parse FETCH_HEAD)" = "$DEPLOY_SHA"
-            git diff --quiet HEAD --
-            export PREVIOUS_SHA="$(git rev-parse HEAD)"
-            git checkout --detach "$DEPLOY_SHA"
-            DEPLOY_DIR=/opt/streamflow bash deploy/deploy.sh
+            streamflow-deploy ${{ (github.event_name == 'workflow_dispatch' && inputs.operation == 'probe') && 'probe' || github.sha }}

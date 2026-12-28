@@ -582,6 +582,7 @@ async def test_project_write_policy_ignores_chat_changes(
 ):
     module, commands = command_harness(module_name)
     monkeypatch.setattr(settings, "PROJECT_READ_ONLY_TWITCH_IDS", frozenset({"123"}))
+    monkeypatch.setattr(settings, "TWITCH_PRIMARY_CHANNEL", "test-channel")
     if hasattr(module, "human_delay"):
         monkeypatch.setattr(module, "human_delay", AsyncMock())
     if hasattr(module, "check_cooldown"):
@@ -595,6 +596,19 @@ async def test_project_write_policy_ignores_chat_changes(
     else:
         await invoke(commands, command, ctx, *args)
     attempted.assert_not_called()
+    ctx.send.assert_not_awaited()
+
+
+async def test_lotto_ignores_chat_without_a_primary_channel(command_harness, make_ctx, monkeypatch):
+    module, commands = command_harness("lotto")
+    monkeypatch.setattr(settings, "TWITCH_PRIMARY_CHANNEL", None)
+    session_factory = Mock()
+    monkeypatch.setattr(module, "AsyncSessionLocal", session_factory)
+    ctx = make_ctx()
+
+    await invoke(commands, "лото", ctx)
+
+    session_factory.assert_not_called()
     ctx.send.assert_not_awaited()
 
 
