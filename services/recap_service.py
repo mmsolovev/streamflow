@@ -76,6 +76,7 @@ async def clip_awards(candidates):
         for clip in batch:
             if row := live.get(clip.external_id):
                 top.append(dict(title=row["title"], url=row["url"],
+                                creator_name=row.get("creator_name") or None, creator_user_id=clip.creator_user_id,
                                 thumbnail_url=row.get("thumbnail_url"), views=clip.views))
                 if len(top) == 10:
                     break
@@ -99,7 +100,8 @@ async def clip_awards(candidates):
         views = sum(c.views or 0 for c in verified)
         if verified:
             creator = live[verified[0].external_id]
-            author = dict(name=creator["creator_name"], twitch_id=creator.get("creator_id"),
+            author = dict(name=creator.get("creator_name") or "Зритель", creator_user_id=uid,
+                          twitch_id=creator.get("creator_id"),
                           image_url=None, views=views, count=len(verified))
             leaders.append((uid, author))
             leaders.sort(key=lambda pair: (-pair[1]["views"], pair[0]))

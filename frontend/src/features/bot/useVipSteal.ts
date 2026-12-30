@@ -15,6 +15,7 @@ export function useVipStealStatus() {
     queryFn: getVipStealStatus,
     enabled: isAdmin,
     staleTime: 15_000,
+    refetchInterval: 60_000,
   })
 }
 

@@ -204,6 +204,26 @@
   --accent: #bf1313;
 }
 
+/* Match the system font used for Cyrillic headings in the bot section. */
+[data-section='seventv'],
+[data-section='vip'] {
+  --font-social: system-ui, sans-serif;
+}
+
+[data-section='seventv'] {
+  --section-bg: #0f0f0f;
+  --card-bg: #222222;
+  --text: #fff;
+  --text-muted: #9c9c9c;
+  --accent: #aa71ff;
+}
+
+[data-section='vip'] {
+  --section-bg: #1c141e;
+  --card-bg: #2b1c2b;
+  --accent: #ff68ae;
+}
+
 /* Раздел «Команды» — фиолетовый акцент Twitch-бота. */
 [data-section='commands'] {
   --section-bg: #18171f;
@@ -246,5 +266,27 @@
 
   a {
     color: inherit;
+  }
+}
+
+.vip-line {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: center;
+  padding-inline: 1rem;
+}
+
+.vip-line small {
+  display: block;
+  color: var(--text-muted);
+}
+
+@media (min-width: 48rem) {
+  .vip-line {
+    grid-template-columns: minmax(0, 1.6fr) 1fr 1.1fr 1.1fr 1fr;
+  }
+
+  .vip-line small {
+    display: none;
   }
 }

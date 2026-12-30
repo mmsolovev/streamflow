@@ -1,12 +1,13 @@
 """Users endpoints (search for autocomplete)."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import and_, func, or_, select
 
 from backend.deps import SessionDep
 from backend.schemas.common import Page
-from backend.schemas.user import UserSuggestion
+from backend.schemas.user import NameStyle, UserSuggestion
+from backend.repositories.nickname_styles import lookup
 from database.models import User, UserProfile
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -60,3 +61,18 @@ async def search_users(
         for row in rows
     ]
     return Page[UserSuggestion](items=items, total=count, limit=limit, offset=offset)
+
+
+def style_lookup():
+    return lookup
+
+
+@router.get("/styles")
+async def nickname_styles(
+    request: Request, session: SessionDep, keys: list[str] = Query(min_length=1, max_length=50),
+    resolve=Depends(style_lookup),
+) -> dict[str, NameStyle]:
+    styles, ids = await resolve(session, keys)
+    if worker := getattr(request.app.state, "styles", None):
+        worker.request(ids)
+    return styles

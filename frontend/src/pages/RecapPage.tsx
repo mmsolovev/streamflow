@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { SectionBar } from '@/components/layout/SectionBar'
 import { SectionPanel } from '@/components/layout/SectionPanel'
 import { useRecap } from '@/features/events/useRecap'
@@ -18,7 +19,7 @@ export default function RecapPage() {
               <WinterSky />
               <div className="relative">
                 <p className="text-sm font-bold uppercase tracking-[.3em] text-amber-200">
-                  Tabula
+                  <UserName login="tabula">Tabula</UserName>
                 </p>
                 <h1 className="my-2 text-3xl font-black sm:text-4xl">Итоги 2026</h1>
                 <p>С Новым 2027 годом!</p>

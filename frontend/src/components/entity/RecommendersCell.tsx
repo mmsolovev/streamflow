@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { Link } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 
@@ -79,11 +80,11 @@ export function RecommendersCell({
               className={cn(
                 'shrink-0 rounded-full px-1.5 py-0.5 text-xs transition-colors',
                 activeLogins.includes(login)
-                  ? 'bg-[var(--accent)] text-black'
+                  ? 'bg-black/70 ring-1 ring-[var(--accent)]'
                   : 'bg-white/10 text-[#e5e7eb] hover:bg-white/20',
               )}
             >
-              {label}
+              <UserName login={login}>{label}</UserName>
             </button>
             {removable && onDelete ? (
               <button

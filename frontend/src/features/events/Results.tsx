@@ -1,5 +1,6 @@
 import {
   Crown,
+  Eye,
   Gamepad2,
   Megaphone,
   MessageCircle,
@@ -8,6 +9,7 @@ import {
   Video,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { UserName } from '@/components/entity/UserName'
 import type { components } from '@/api/schema'
 import { useClipAwards } from './useRecap'
 import { number, time, type Recap } from './recap'
@@ -15,6 +17,16 @@ import { FirBranch } from './FirBranch'
 import { Highlights } from './Highlights'
 
 type Clipmaker = components['schemas']['Clipmaker']
+
+function Views({ value }: { value: number | null }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1" title="Просмотры">
+      <Eye size={14} aria-hidden="true" />
+      <span className="sr-only">Просмотры · </span>
+      {number(value)}
+    </span>
+  )
+}
 
 function Place({ index }: { index: number }) {
   return (
@@ -29,7 +41,7 @@ function Ranking({
   kind,
   status,
 }: {
-  items: (Recap['games'][number] | Clipmaker)[]
+  items: (Recap['games'][number] | Recap['chatters'][number] | Clipmaker)[]
   kind: 'games' | 'chat' | 'makers'
   status?: string
 }) {
@@ -67,13 +79,19 @@ function Ranking({
                 )}
               </span>
               <span className="min-w-0 flex-1 truncate" title={name}>
-                {name}
+                {'views' in item ? (
+                  <UserName creator={item.creator_user_id}>{name}</UserName>
+                ) : 'login' in item ? (
+                  <UserName login={item.login}>{name}</UserName>
+                ) : (
+                  name
+                )}
               </span>
               <strong>
                 {'views' in item ? (
                   <>
-                    {number(item.views)} просм.
-                    <small className="block text-right font-normal">
+                    <Views value={item.views} />
+                    <small className="block font-normal">
                       Клипов — {number(item.count)}
                     </small>
                   </>
@@ -129,10 +147,10 @@ function Streams({
                 </small>
               </span>
               <strong>
-                {'seconds_per_message' in award
-                  ? award.seconds_per_message.toLocaleString('ru-RU', {
+                {'messages_per_second' in award
+                  ? award.messages_per_second.toLocaleString('ru-RU', {
                       maximumSignificantDigits: 3,
-                    }) + ' с/сообщ.'
+                    }) + ' сообщ./с'
                   : time(award.duration_minutes)}
               </strong>
             </Link>
@@ -185,7 +203,7 @@ export function Results({ data }: { data: Recap }) {
         </h2>
         <ol className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {awards?.clips.map((clip, i) => (
-            <li key={clip.url}>
+            <li key={clip.url} className="min-w-0">
               <a
                 className="group block hover:text-amber-200"
                 href={clip.url}
@@ -206,9 +224,20 @@ export function Results({ data }: { data: Recap }) {
                     #{i + 1}
                   </span>
                 </div>
-                <strong className="line-clamp-2 break-words text-sm">{clip.title}</strong>
-                <span className="text-xs text-slate-300">
-                  Просмотры · {number(clip.views)}
+                <strong className="block truncate text-sm" title={clip.title}>
+                  {clip.title}
+                </strong>
+                <span className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-300">
+                  <span className="truncate" title={clip.creator_name ?? undefined}>
+                    {clip.creator_name ? (
+                      <UserName creator={clip.creator_user_id}>
+                        {clip.creator_name}
+                      </UserName>
+                    ) : (
+                      'Автор неизвестен'
+                    )}
+                  </span>
+                  <Views value={clip.views} />
                 </span>
               </a>
             </li>

@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useMemo, useState } from 'react'
 import { Search, User, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -126,7 +127,7 @@ export function AddParticipantModal({
                   >
                     <Search className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                     <span className="min-w-0 truncate">
-                      {candidate.display_name || candidate.login}
+                      <UserName login={candidate.login}>{candidate.display_name || candidate.login}</UserName>
                     </span>
                   </button>
                 )

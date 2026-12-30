@@ -1542,6 +1542,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Nickname Styles */
+        get: operations["nickname_styles_api_v1_users_styles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/telegram/post-stream": {
         parameters: {
             query?: never;
@@ -1732,6 +1749,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vip/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Members */
+        get: operations["members_api_v1_vip_members_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vip/status": {
         parameters: {
             query?: never;
@@ -1800,6 +1834,91 @@ export interface paths {
         head?: never;
         /** Update Seventv Settings Route */
         patch: operations["update_seventv_settings_route_api_v1_7tv_settings_patch"];
+        trace?: never;
+    };
+    "/api/v1/7tv/sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Streamer Sets */
+        get: operations["streamer_sets_api_v1_7tv_sets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/7tv/set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Emote Set */
+        get: operations["emote_set_api_v1_7tv_set_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/7tv/popularity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Popularity */
+        get: operations["popularity_api_v1_7tv_popularity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/7tv/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History */
+        get: operations["history_api_v1_7tv_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/7tv/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search */
+        get: operations["search_api_v1_7tv_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -2135,6 +2254,17 @@ export interface components {
              */
             is_live: boolean;
         };
+        /** ChatLeader */
+        ChatLeader: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /** Image Url */
+            image_url: string | null;
+            /** Login */
+            login: string | null;
+        };
         /** ChatLogView */
         ChatLogView: {
             /** Id */
@@ -2213,6 +2343,8 @@ export interface components {
         };
         /** Clipmaker */
         Clipmaker: {
+            /** Creator User Id */
+            creator_user_id: number;
             /** Image Url */
             image_url: string | null;
             /** Name */
@@ -2795,8 +2927,8 @@ export interface components {
             title: string | null;
             /** Duration Minutes */
             duration_minutes: number;
-            /** Seconds Per Message */
-            seconds_per_message: number;
+            /** Messages Per Second */
+            messages_per_second: number;
         };
         /** MediaFilterOption */
         MediaFilterOption: {
@@ -2980,6 +3112,24 @@ export interface components {
             tags?: string[];
             /** Recordings */
             recordings?: string[];
+        };
+        /** NamePaint */
+        NamePaint: {
+            /** Background */
+            background: string;
+            /** Shadow */
+            shadow: string;
+        };
+        /** NameStyle */
+        NameStyle: {
+            /** Color */
+            color?: string | null;
+            paint?: components["schemas"]["NamePaint"] | null;
+            /**
+             * Pending
+             * @default false
+             */
+            pending: boolean;
         };
         /** OperationView */
         OperationView: {
@@ -3366,6 +3516,10 @@ export interface components {
         };
         /** RankedClip */
         RankedClip: {
+            /** Creator Name */
+            creator_name: string | null;
+            /** Creator User Id */
+            creator_user_id: number | null;
             /** Title */
             title: string;
             /** Url */
@@ -3653,6 +3807,97 @@ export interface components {
             run_id: number;
             /** Announcement Id */
             announcement_id: number;
+        };
+        /** SevenTvChange */
+        SevenTvChange: {
+            /** Id */
+            id: string;
+            /** Set Id */
+            set_id: string;
+            /** Emote Id */
+            emote_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "add" | "remove" | "rename";
+            /** Old Alias */
+            old_alias: string | null;
+            /** Alias */
+            alias: string | null;
+        };
+        /** SevenTvEmote */
+        SevenTvEmote: {
+            /** Added At */
+            added_at?: string | null;
+            /** Id */
+            id: string;
+            /** Alias */
+            alias: string;
+            /** Defaultname */
+            defaultName: string;
+            /** Tags */
+            tags: string[];
+            /** Preview */
+            preview?: string | null;
+        };
+        /** SevenTvHistory */
+        SevenTvHistory: {
+            /** Items */
+            items: components["schemas"]["SevenTvChange"][];
+            /** Has More */
+            has_more: boolean;
+            /** Total */
+            total: number;
+            /** Synced At */
+            synced_at: string | null;
+            /** Failed */
+            failed: boolean;
+        };
+        /** SevenTvPopularity */
+        SevenTvPopularity: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Partial */
+            partial: boolean;
+        };
+        /** SevenTvSearch */
+        SevenTvSearch: {
+            /** Totalcount */
+            totalCount: number;
+            /** Pagecount */
+            pageCount: number;
+            /** Items */
+            items: components["schemas"]["SevenTvEmote"][];
+        };
+        /** SevenTvSet */
+        SevenTvSet: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Capacity */
+            capacity: number | null;
+            /** Items */
+            items: components["schemas"]["SevenTvEmote"][];
+        };
+        /** SevenTvSetChoice */
+        SevenTvSetChoice: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Owner */
+            owner: string | null;
+            /** Count */
+            count: number;
         };
         /** SevenTvSettingsUpdate */
         SevenTvSettingsUpdate: {
@@ -3985,6 +4230,38 @@ export interface components {
             /** Url */
             url: string | null;
         };
+        /** VipMember */
+        VipMember: {
+            /** Twitch Id */
+            twitch_id: string;
+            /** Login */
+            login: string;
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "lotto" | "pool" | "external" | "review";
+            /** Granted At */
+            granted_at: string | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Position */
+            position: number | null;
+        };
+        /** VipRoster */
+        VipRoster: {
+            /** Members */
+            members: components["schemas"]["VipMember"][];
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Missing */
+            missing: number;
+        };
         /** VipStealSettingsUpdate */
         VipStealSettingsUpdate: {
             /** Pool Size */
@@ -4076,7 +4353,7 @@ export interface components {
             /** Messages */
             messages: number;
             /** Chatters */
-            chatters: components["schemas"]["RankedItem"][];
+            chatters: components["schemas"]["ChatLeader"][];
             /** Games */
             games: components["schemas"]["RankedItem"][];
             /** Marathons */
@@ -7169,6 +7446,39 @@ export interface operations {
             };
         };
     };
+    nickname_styles_api_v1_users_styles_get: {
+        parameters: {
+            query: {
+                keys: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["NameStyle"];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_post_stream_api_v1_admin_telegram_post_stream_get: {
         parameters: {
             query?: {
@@ -7520,6 +7830,26 @@ export interface operations {
             };
         };
     };
+    members_api_v1_vip_members_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VipRoster"];
+                };
+            };
+        };
+    };
     vip_status_api_v1_vip_status_get: {
         parameters: {
             query?: never;
@@ -7679,6 +8009,157 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SevenTvStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    streamer_sets_api_v1_7tv_sets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SevenTvSetChoice"][];
+                };
+            };
+        };
+    };
+    emote_set_api_v1_7tv_set_get: {
+        parameters: {
+            query?: {
+                set_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SevenTvSet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    popularity_api_v1_7tv_popularity_get: {
+        parameters: {
+            query?: {
+                days?: number | null;
+                start?: string | null;
+                end?: string | null;
+                set_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SevenTvPopularity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_api_v1_7tv_history_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                query?: string;
+                set_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SevenTvHistory"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_api_v1_7tv_search_get: {
+        parameters: {
+            query: {
+                tag: string;
+                query?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SevenTvSearch"];
                 };
             };
             /** @description Validation Error */

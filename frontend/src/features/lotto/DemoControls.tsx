@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { DemoVip } from './DemoVip'
 import type { State } from './model'
 
 export function DemoControls({
@@ -69,6 +70,7 @@ export function DemoControls({
           {auto ? 'Остановить автокрутку' : 'Автокрутка'}
         </button>
       )}
+      <DemoVip />
     </aside>
   )
 }

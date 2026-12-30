@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { ArrowLeft, ExternalLink, Pencil, RefreshCw } from 'lucide-react'
@@ -517,7 +518,7 @@ export function GameDetailPage() {
                             title={rec.recommendation_note ?? undefined}
                           >
                             <span className="text-sm text-[var(--text)]">
-                              {rec.display_name || rec.user_login}
+                              <UserName login={rec.user_login}>{rec.display_name || rec.user_login}</UserName>
                             </span>
                             {rec.recommendation_note ? (
                               <span className="truncate text-xs text-[var(--text-muted)]">

@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { Clock3, Eye, ExternalLink, ImagePlus, Pencil, Play } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
@@ -142,7 +143,7 @@ export function MediaCard({
 
         <div className="flex min-w-0 flex-wrap gap-1.5">
           {clip ? <>
-            {item.creator_user_id && (item.creator_login || item.creator_display_name) ? (() => { const filter = `creator:${item.creator_user_id}`; return <button type="button" onClick={() => onFilter?.(filter)} aria-pressed={activeFilters?.includes(filter)} className={filterButtonClass(filter)} title={item.creator_login || item.creator_display_name || undefined}>{item.creator_login || item.creator_display_name}</button> })() : null}
+            {item.creator_user_id && (item.creator_login || item.creator_display_name) ? (() => { const filter = `creator:${item.creator_user_id}`; return <button type="button" onClick={() => onFilter?.(filter)} aria-pressed={activeFilters?.includes(filter)} className={filterButtonClass(filter)} title={item.creator_login || item.creator_display_name || undefined}><UserName creator={item.creator_user_id}>{item.creator_login || item.creator_display_name}</UserName></button> })() : null}
             {item.game_id && item.game_name ? (() => { const filter = `game:${item.game_id}`; return <button type="button" onClick={() => onFilter?.(filter)} aria-pressed={activeFilters?.includes(filter)} className={filterButtonClass(filter, true)} title={item.game_name}>{item.game_name}</button> })() : null}
             {item.tags.map((tag) => { const filter = `tag:${tag}`; return <button key={tag} type="button" onClick={() => onFilter?.(filter)} aria-pressed={activeFilters?.includes(filter)} className={filterButtonClass(filter)} title={tag}>{tag}</button> })}
             {onEditTags ? <button type="button" onClick={onEditTags} className="shrink-0 rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--accent)]" title="Редактировать теги клипа" aria-label="Редактировать теги клипа"><Pencil className="h-3.5 w-3.5" /></button> : null}

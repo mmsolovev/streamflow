@@ -65,6 +65,14 @@ INSERT INTO chat_messages(user_id,streamer_id,message,stream_id,channel_login,is
 SELECT 7+i%94,2,CASE WHEN i%5=0 THEN '!игры' ELSE 'Всем привет! Как проходит игра?' END,
        s.id,'sandboxstreamer',i%5=0,s.started_at+i*interval '1 minute'
 FROM streams s CROSS JOIN generate_series(1,20) i WHERE s.id<=30;
+INSERT INTO chat_messages(user_id,streamer_id,message,channel_login,created_at)
+VALUES (7,2,'Pog Pog KEKW','sandboxstreamer',now()-interval '2 hours'),
+       (8,2,'KEKW KEKW','sandboxstreamer',now()-interval '3 days'),
+       (9,2,'catJam','sandboxstreamer',now()-interval '12 days'),
+       (9,2,'HappyCat HappyCat','sandboxstreamer',timestamp '2026-06-11 18:00'),
+       (9,2,'catJam','sandboxstreamer',timestamp '2026-06-13 18:00'),
+       (9,2,'KEKW KEKW','sandboxstreamer',timestamp '2020-01-15 18:00'),
+       (9,2,'KEKW','sandboxstreamer',timestamp '2020-02-15 18:00');
 INSERT INTO clips(external_id,stream_id,creator_user_id,title,url,created_at,views_count)
 SELECT 'demo-clip-'||id,id,8+id%3,'Момент эфира №'||id,'/dev#clip-'||id,
        timestamp '2026-06-01' + id*interval '1 day',100+id*15

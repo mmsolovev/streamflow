@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useEffect, useRef, useState } from 'react'
 import { queryClient } from '@/app/queryClient'
 import { readCsrfToken } from '@/lib/csrf'
@@ -129,9 +130,9 @@ export function Chat({ actor, close }: { actor: number; close: () => void }) {
       {lines.map(item => {
         const parent = item.reply_to && byId.get(item.reply_to)
         return <div key={item.id} className={'sc-line sc-' + item.kind}>
-          {parent && <small>↳ {parent.name} · {parent.text}</small>}
+          {parent && <small>↳ <UserName login={parent.name}>{parent.name}</UserName> · {parent.text}</small>}
           <time>{clock.format(new Date(item.time))}</time>
-          <b>{item.name}</b> {item.text}
+          <b><UserName login={item.name}>{item.name}</UserName></b> {item.text}
           {item.kind !== 'system' && !!actor &&
             <button disabled={sending} title="Ответить" aria-label={'Ответить ' + item.name}
               onClick={() => { setReply(item); input.current?.focus() }}>↩</button>}
@@ -151,7 +152,7 @@ export function Chat({ actor, close }: { actor: number; close: () => void }) {
             <button key={text} disabled={sending} onClick={() => compose(text)} title={text}>{text.split(' ')[0]}</button>)}
         </div>
         {reply && <button className="sc-reply" disabled={sending} onClick={() => setReply(null)}>
-          × Ответ {reply.name} · {reply.text}
+          × Ответ <UserName login={reply.name}>{reply.name}</UserName> · {reply.text}
         </button>}
         <form onSubmit={e => { e.preventDefault(); void submit() }}>
           <input ref={input} aria-label="Сообщение в чат" maxLength={500} value={draft}

@@ -10,8 +10,8 @@ export function SteamReleaseDate({ date, time }: { date: string; time?: string |
     <span className="flex flex-col items-center leading-tight">
       <time dateTime={date}>{date.split('-').reverse().join('.')}</time>
       {time && (
-        <time dateTime={time} title="примерное время">
-          {moscowTime.format(new Date(time))} МСК
+        <time dateTime={time} title="примерное время (МСК)">
+          {moscowTime.format(new Date(time))}
         </time>
       )}
     </span>

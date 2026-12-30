@@ -1,0 +1,15 @@
+.nickname-paint {
+  background-size: cover;
+  background-position: center;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  font-weight: 650;
+}
+@media (forced-colors: active), print {
+  .nickname {
+    background: none !important;
+    color: inherit !important;
+    filter: none !important;
+  }
+}

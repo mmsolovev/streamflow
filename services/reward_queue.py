@@ -31,8 +31,8 @@ async def claim_reward(
         .where(
             model.settings_id == settings_id,
             or_(
-                model.status.in_(("queued", "awaiting_fulfillment", "retry_timeout")),
-                model.status.in_(("processing", "applying", "confirming_timeout"))
+                model.status.in_(("queued", "awaiting_fulfillment", "retry_timeout", "retry_refund")),
+                model.status.in_(("processing", "applying", "confirming_timeout", "refunding"))
                 & (model.processing_started_at <= now - STALE_AFTER),
             ),
         )
@@ -48,7 +48,12 @@ async def claim_reward(
         require_review(row)
         await session.commit()
         return None
-    row.status = "confirming_timeout" if row.status in ("retry_timeout", "confirming_timeout") else "processing"
+    if row.status in ("retry_refund", "refunding"):
+        row.status = "refunding"
+    elif row.status in ("retry_timeout", "confirming_timeout"):
+        row.status = "confirming_timeout"
+    else:
+        row.status = "processing"
     row.processing_started_at = now
     await session.commit()
     return row
@@ -71,18 +76,18 @@ async def checkpoint(session: AsyncSession, row: Reward, status: str, now: datet
 
 
 async def recover_failure(
-    session: AsyncSession, model: type[Reward], task_id: int, exc: Exception, *, refund_failed: bool = False,
+    session: AsyncSession, model: type[Reward], task_id: int, exc: Exception,
 ) -> None:
     """Decide from committed state, including after a lost commit acknowledgement."""
     await session.rollback()
     if isinstance(exc, ClaimLost):
         return
     row = await session.get(model, task_id, with_for_update={"skip_locked": True})
-    if row is None or row.status not in ("processing", "applying", "confirming_timeout"):
+    if row is None or row.status not in ("processing", "applying", "confirming_timeout", "refunding"):
         return
-    if row.status == "applying" and not refund_failed:
+    if row.status == "applying":
         require_review(row)
     else:
-        row.status = "retry_timeout" if row.status == "confirming_timeout" else "queued"
+        row.status = {"confirming_timeout": "retry_timeout", "refunding": "retry_refund"}.get(row.status, "queued")
         row.error_message = str(exc)[:1000]
     await session.commit()

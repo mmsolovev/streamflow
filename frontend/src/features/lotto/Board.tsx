@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useState } from 'react'
 import { Crown, History, Tickets, Trophy } from 'lucide-react'
 import { useAuth } from '@/features/auth/context'
@@ -115,7 +116,7 @@ export function Board({ game }: { game: State }) {
         >
           <h2>
             <Trophy />
-            Победитель — {winner.name}
+            Победитель — <UserName ticket={winner.id}>{winner.name}</UserName>
           </h2>
           <Award key={winner.id} winner={winner} {...awardProps} />
         </section>
@@ -155,7 +156,7 @@ export function Board({ game }: { game: State }) {
               className={'lot-ticket ' + (ticket.won ? 'lot-gold' : '')}
             >
               <div className="mb-3 flex items-center justify-between gap-2">
-                <strong className="truncate">{ticket.name}</strong>
+                <strong className="truncate"><UserName ticket={ticket.id}>{ticket.name}</UserName></strong>
                 {ticket.won ? (
                   <Crown size={20} />
                 ) : (
@@ -211,7 +212,7 @@ export function Board({ game }: { game: State }) {
             className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-3 text-sm"
           >
             <div>
-              <strong>{row.name}</strong>
+              <strong><UserName ticket={row.id}>{row.name}</UserName></strong>
               <div className="text-xs text-violet-200">
                 №{row.round_id} · {date(row.finished_at)}
               </div>

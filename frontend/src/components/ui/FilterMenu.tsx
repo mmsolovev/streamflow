@@ -3,9 +3,26 @@ import { Check, Search, SlidersHorizontal } from 'lucide-react'
 
 import { cn } from '@/lib/cn'
 
+import { UserName } from '@/components/entity/UserName'
+
 export interface FilterOption {
   key: string
   label: string
+}
+
+export function FilterLabel({ option }: { option: FilterOption }) {
+  const [kind, value] = option.key.split(':')
+  if (!value || !['rec', 'participant', 'creator'].includes(kind)) return option.label
+  const pos = option.label.indexOf(': ') + 2
+  if (pos < 2) return option.label
+  return (
+    <>
+      {option.label.slice(0, pos)}
+      <UserName login={value} creator={kind === 'creator' ? Number(value) : undefined}>
+        {option.label.slice(pos)}
+      </UserName>
+    </>
+  )
 }
 
 /** С этого числа фильтров в меню появляется строка поиска. */
@@ -112,7 +129,9 @@ export function FilterMenu({
                   >
                     {on ? <Check className="h-3 w-3" /> : null}
                   </span>
-                  <span className="truncate">{option.label}</span>
+                  <span className="truncate">
+                    <FilterLabel option={option} />
+                  </span>
                 </button>
               )
             })}

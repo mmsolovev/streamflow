@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { CheckCircle2, XCircle } from 'lucide-react'
 import { NavLink, useSearchParams } from 'react-router-dom'
 
@@ -98,7 +99,7 @@ function TwitchServiceCard() {
             <tbody>
               {streamers.map((streamer) => (
                 <tr key={streamer.login} className="border-t border-white/5">
-                  <td className="py-2 pr-4 text-[var(--text)]">{streamer.login}</td>
+                  <td className="py-2 pr-4 text-[var(--text)]"><UserName login={streamer.login}>{streamer.login}</UserName></td>
                   <td className="py-2 pr-4">
                     {streamer.connected ? (
                       <span className="inline-flex items-center gap-1.5 text-[var(--accent)]">

@@ -80,10 +80,11 @@ class SevenTvApi:
     async def _request(self, query: str, variables: dict) -> dict:
         timeout = aiohttp.ClientTimeout(total=20)
         headers = {
-            "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
             "User-Agent": "streamflow/7tv-emote-rewards",
         }
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
         async with aiohttp.ClientSession(timeout=timeout) as client:
             async with client.post(
                 SEVENTV_GQL_URL,

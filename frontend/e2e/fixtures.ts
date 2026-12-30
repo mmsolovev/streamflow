@@ -98,6 +98,7 @@ export function recommendation(
 }
 const responses: Record<string, unknown> = {
   '/games/covers': [],
+  '/users/styles': {},
   '/users/search': list([{ login: 'target', display_name: 'Другой зритель' }]),
   '/meta/channel': {
     login: 'demo',

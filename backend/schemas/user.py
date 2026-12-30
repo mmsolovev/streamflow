@@ -19,3 +19,14 @@ class ChannelInfo(BaseModel):
     profile_image_url: str | None = None
     twitch_url: str | None = None
     is_live: bool = False
+
+
+class NamePaint(BaseModel):
+    background: str
+    shadow: str
+
+
+class NameStyle(BaseModel):
+    color: str | None = None
+    paint: NamePaint | None = None
+    pending: bool = False

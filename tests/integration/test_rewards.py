@@ -1,5 +1,4 @@
 from contextlib import nullcontext
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
@@ -15,6 +14,10 @@ async def rewards(pg_session, monkeypatch):
     pg_session.add(streamer)
     await pg_session.commit()
     api = AsyncMock(spec=vip.TwitchVipApi)
+    roles = set()
+    api.is_vip.side_effect = lambda channel, user: user in roles
+    api.add_vip.side_effect = lambda channel, user: roles.add(user)
+    api.remove_vip.side_effect = lambda channel, user: roles.discard(user)
     api.list_rewards.return_value = []
     api.create_reward.side_effect = lambda channel, title, cost, **kw: {"id": title, "cost": cost}
     api.update_reward.side_effect = lambda channel, key, **kw: {"id": key}
@@ -34,7 +37,7 @@ def redemption(key, user, text=""):
 
 
 @pytest.fixture
-async def play(pg_session, rewards, monkeypatch):
+async def play(pg_session, rewards):
     await vip.update_vip_settings(pg_session, {"pool_size": 1, "timeout_20_seconds": 15})
     assert (await vip.set_vip_enabled(pg_session, True))["mode"] == "fill"
     settings = await pg_session.scalar(select(vip.VipStealSettings))
@@ -43,7 +46,6 @@ async def play(pg_session, rewards, monkeypatch):
     async def attempt(user, key="base", roll=20):
         nonlocal counter
         counter += 1
-        monkeypatch.setattr(vip, "random", SimpleNamespace(randint=lambda a, b: roll))
         rows = await vip._sync_rewards(pg_session, settings, rewards, "101")
         rewards.list_unfulfilled.return_value = [{}, redemption(str(counter), user)]
         args = (pg_session, settings, {key: rows[key]}, rewards, "101")
@@ -51,7 +53,7 @@ async def play(pg_session, rewards, monkeypatch):
         assert await vip._ingest_redemptions(*args) == 0
         claimed = await vip._claim_attempt(pg_session, settings.id)
         assert claimed.status == "processing"
-        await vip._process_attempt(pg_session, settings, claimed, rewards, "101")
+        await vip._process_attempt(pg_session, settings, claimed, rewards, "101", roll=roll)
         return claimed
 
     return attempt
@@ -72,14 +74,14 @@ async def test_vip_pool_transfer(pg_session, play, rewards):
     assert not (await vip.set_vip_enabled(pg_session, False))["enabled"]
 
 
-@pytest.mark.parametrize("fault,expected", [("none", "failed_chance"), ("timeout", "refunded"),
-                                            ("grant", "refunded"), ("refund", "queued")])
+@pytest.mark.parametrize("fault,expected", [("none", "failed_chance"), ("timeout", "needs_review"),
+                                            ("grant", "refunded"), ("refund", "retry_refund")])
 async def test_vip_failed_steal(play, rewards, fault, expected):
     await play("2")
     if fault == "timeout":
         rewards.timeout.side_effect = TimeoutError()
     if fault in ("grant", "refund"):
-        rewards.add_vip.side_effect = [vip.TwitchVipError("grant"), None]
+        rewards.add_vip.side_effect = [vip.TwitchVipError("grant", 403), None]
         if fault == "refund":
             rewards.update_redemption.side_effect = vip.TwitchVipError("offline")
     roll = 21 if fault in ("none", "timeout") else 20
@@ -106,10 +108,10 @@ async def test_vip_confirm_retry_does_not_grant_twice(pg_session, play, rewards)
 
 @pytest.mark.parametrize("refund_fails", [True, False])
 async def test_vip_failed_base_grant(play, rewards, refund_fails):
-    rewards.add_vip.side_effect = vip.TwitchVipError("denied")
+    rewards.add_vip.side_effect = vip.TwitchVipError("denied", 403)
     if refund_fails:
         rewards.update_redemption.side_effect = vip.TwitchVipError("down")
-    assert (await play("2")).status == ("queued" if refund_fails else "refunded")
+    assert (await play("2")).status == ("retry_refund" if refund_fails else "refunded")
 
 
 FIRST = "603caa69fccf9c40e807ab87"
@@ -193,7 +195,7 @@ async def test_vip_worker_requeues_failed_refund(pg_session, rewards):
     rewards.update_redemption.side_effect = vip.TwitchVipError("offline")
     await vip._worker_tick(logger)
     attempt = (await pg_session.scalars(select(vip.VipStealAttempt))).one()
-    assert attempt.status == "queued"
+    assert attempt.status == "retry_refund"
     assert "offline" in attempt.error_message
     await pg_session.commit()
     rewards.update_redemption.side_effect = None

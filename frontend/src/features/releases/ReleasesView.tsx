@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useCallback, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -53,7 +54,7 @@ import { buildTagFilterEntries, parseTagGroups } from '@/lib/tags'
 
 const PAGE_SIZE = 24
 
-const GRID = `minmax(190px, 0.9fr) minmax(300px, 2.2fr) minmax(190px, 3fr) 80px 96px minmax(160px, 1.6fr) ${TAGS_COLUMN_WIDTH}`
+const GRID = `minmax(240px, 0.9fr) minmax(300px, 2.2fr) minmax(190px, 3fr) 80px 96px minmax(160px, 1.6fr) ${TAGS_COLUMN_WIDTH}`
 
 const tagKey = (value: string) => `tag:${value}`
 
@@ -95,11 +96,11 @@ function makeColumns(
         const released = isReleased(iso)
         const countdown = formatReleaseCountdown(iso)
         return (
-          <span className="flex items-center justify-center gap-3">
+          <span className="flex items-center justify-center gap-2 whitespace-nowrap sm:gap-3">
             {release.steam_release_date ? (
               <SteamReleaseDate date={release.steam_release_date} time={release.steam_release_at} />
             ) : (
-              <span className="flex flex-col items-end leading-tight">
+              <span className="flex shrink-0 flex-col items-center leading-tight">
                 <span>{formatDateNumeric(iso)}</span>
                 {hasReleaseTime(iso) ? <span>{formatTime(iso)}</span> : null}
               </span>
@@ -107,7 +108,7 @@ function makeColumns(
             {released ? (
               release.steam_release_at ? null : <span className="leading-tight">доступна</span>
             ) : countdown ? (
-              <span className="flex flex-col items-center leading-tight">
+              <span className="flex shrink-0 flex-col items-center leading-tight">
                 <span>осталось</span>
                 <span>{countdown}</span>
               </span>
@@ -440,7 +441,7 @@ export function ReleasesView() {
         title="Удалить рекомендацию"
         message={
           confirmTarget
-            ? `Удалить рекомендацию «${confirmTarget.item.name}» от ${confirmTarget.label}?`
+            ? <>Удалить рекомендацию «{confirmTarget.item.name}» от <UserName login={confirmTarget.login}>{confirmTarget.label}</UserName>?</>
             : undefined
         }
         busy={deleteMutation.isPending}
@@ -482,7 +483,7 @@ export function ReleasesView() {
             activeFilters={activeFilters}
             onFilterToggle={toggleFilter}
             gridTemplate={GRID}
-            minWidth="1250px"
+            minWidth="1380px"
           />
           <Pagination
             total={total}

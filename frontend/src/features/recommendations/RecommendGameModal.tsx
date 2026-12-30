@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { CheckCircle2, Search, User, X } from 'lucide-react'
@@ -335,7 +336,7 @@ export function RecommendGameModal({ open, onClose }: RecommendGameModalProps) {
                             }}
                             className="w-full rounded-md px-2 py-1.5 text-left text-sm font-medium text-[var(--text)] hover:bg-white/5"
                           >
-                            {c.display_name || c.login}
+                            <UserName login={c.login}>{c.display_name || c.login}</UserName>
                           </button>
                         ))}
                       </div>

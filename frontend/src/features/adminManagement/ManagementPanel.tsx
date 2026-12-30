@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Minus } from 'lucide-react'
@@ -213,7 +214,7 @@ export function ManagementPanel() {
                 {users.data.items.map((user) => (
                   <tr key={user.id}>
                     <td className="px-4 py-2">
-                      <div className="break-all font-medium text-[var(--text)]">{userName(user)}</div>
+                      <div className="break-all font-medium text-[var(--text)]"><UserName login={user.login}>{userName(user)}</UserName></div>
                       {user.login ? (
                         <a
                           className="text-xs text-[var(--text-muted)] hover:text-[var(--accent)]"
@@ -221,7 +222,7 @@ export function ManagementPanel() {
                           target="_blank"
                           rel="noreferrer"
                         >
-                          @{user.login}
+                          @<UserName login={user.login}>{user.login}</UserName>
                         </a>
                       ) : null}
                       <div className="flex flex-wrap gap-x-2 text-xs text-amber-300">
@@ -270,7 +271,7 @@ export function ManagementPanel() {
         <ConfirmDialog
           open
           title="Изменить роль?"
-          message={`Для «${userName(pending.user)}» роль «${ROLE_NAMES[pending.user.role]}» сменится на «${ROLE_NAMES[pending.role]}». Пользователю потребуется снова войти на сайт.`}
+          message={<>Для «<UserName login={pending.user.login}>{userName(pending.user)}</UserName>» роль «{ROLE_NAMES[pending.user.role]}» сменится на «{ROLE_NAMES[pending.role]}». Пользователю потребуется снова войти на сайт.</>}
           confirmLabel="Изменить роль"
           busy={change.isPending}
           onConfirm={() => change.mutate(pending)}

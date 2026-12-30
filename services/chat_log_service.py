@@ -79,6 +79,7 @@ class ChatEvent:
     command_name: str | None = None
     invoked_name: str | None = None
     extra: dict = field(default_factory=dict)
+    chat_color: str | None = None
 
 
 def _reply_parent_id(payload) -> str | None:
@@ -114,6 +115,7 @@ def build_message_event(payload, *, is_command: bool) -> ChatEvent | None:
         kind="message",
         login=login,
         display_name=getattr(chatter, "display_name", None),
+        chat_color=getattr(payload.colour, "html", "") if hasattr(payload, "colour") else None,
         twitch_user_id=str(chatter.id) if getattr(chatter, "id", None) else None,
         created_at=_to_naive_utc(getattr(payload, "timestamp", None)),
         message=getattr(payload, "text", None),
@@ -229,6 +231,8 @@ async def insert_messages(
     if not rows:
         return 0
 
+    from services.nickname_styles import save_chat_colors
+    await save_chat_colors(session, unique.values())
     result = await session.execute(
         pg_insert(ChatMessage)
         .values(rows)

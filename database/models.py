@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     text,
+    func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
@@ -121,7 +122,7 @@ class User(Base):
     birthday_set_at = Column(DateTime)
     birthday_changed_at = Column(DateTime)
     # Twitch affiliation flag (partner/affiliate), NOT the project staff role.
-    is_streamer = Column(Boolean, default=False)
+    is_streamer = Column(Boolean, default=False, server_default="false")
     role = Column(String(20), nullable=False, server_default="user", default="user")
     duels_win = Column(Integer)
     duels_lose = Column(Integer)
@@ -158,6 +159,7 @@ class UserProfile(Base):
     updated_at = Column(DateTime)
     __table_args__ = (
         Index("ix_user_profiles_login", "login"),
+        Index("ix_profiles_current_lower_login", func.lower(login), postgresql_where=text("is_current")),
         Index("ix_user_profiles_current_unique", "user_id", unique=True, postgresql_where=text("is_current")),
     )
 
@@ -171,7 +173,7 @@ class Duels(Base):
     challenger_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     target_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     winner_id = Column(Integer, ForeignKey("users.id"))
-    is_draw = Column(Boolean, default=False)
+    is_draw = Column(Boolean, default=False, server_default="false")
     created_at = Column(DateTime, nullable=False)
 
 
@@ -194,6 +196,7 @@ class Tag(Base):
     abbreviation = Column(Text)
     created_at = Column(DateTime)
     __table_args__ = (
+        CheckConstraint("tag_type IN ('genre', 'platform', 'stream')", name="ck_tags_type"),
         UniqueConstraint("name", "tag_type", name="uq_tags_name_type"),
         Index("ix_tags_type", "tag_type"),
     )
@@ -274,6 +277,10 @@ class EventVideo(Base):
 
 class Clip(Base):
     __tablename__ = "clips"
+    __table_args__ = (
+        Index("ix_clips_twitch_video_id", "twitch_video_id"),
+        Index("ix_clips_deleted_at", "deleted_at"),
+    )
 
     id = Column(BigInteger, primary_key=True)
     external_id = Column(Text, unique=True, nullable=False)
@@ -476,9 +483,9 @@ class BotCommand(Base):
     # user | editor | admin — minimum site role allowed to view the command.
     access_level = Column(String(20), nullable=False, default="user", server_default="user")
     created_at = Column(DateTime)
-    is_visible = Column(Boolean, default=True)
-    is_active = Column(Boolean, default=True)
-    bot_name = Column(String(50), nullable=False, default="self")
+    is_visible = Column(Boolean, nullable=False, default=True, server_default="true")
+    is_active = Column(Boolean, nullable=False, default=True, server_default="true")
+    bot_name = Column(String(50), nullable=False, default="self", server_default="self")
     __table_args__ = (
         CheckConstraint(
             "access_level IN ('user', 'editor', 'admin')",
@@ -533,7 +540,7 @@ class ChatMessage(Base):
     stream_id = Column(Integer, ForeignKey("streams.id"))
     # Логируется только основной канал; колонка — для диагностики.
     channel_login = Column(Text)
-    is_command = Column(Boolean, default=False)
+    is_command = Column(Boolean, nullable=False, default=False, server_default="false")
     reply_parent_message_id = Column(Text)
     # Точечное удаление по запросу (переписка с пользователем, chat clear).
     deleted_at = Column(DateTime)
@@ -560,7 +567,7 @@ class StreamChatParticipant(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     first_message_at = Column(DateTime)
     last_message_at = Column(DateTime)
-    messages_count = Column(Integer, default=0, nullable=False)
+    messages_count = Column(Integer, default=0, nullable=False, server_default="0")
     __table_args__ = (
         UniqueConstraint("stream_id", "user_id", name="uq_stream_chat_participants_stream_user"),
         Index("ix_stream_chat_participants_user_last", "user_id", "last_message_at"),
@@ -651,11 +658,12 @@ class TwitchStreamerAuthorization(Base):
 
 class WebSession(Base):
     __tablename__ = "web_sessions"
+    __table_args__ = (Index("ux_web_sessions_token_hash", "token_hash", unique=True),)
 
     id = Column(UUID(as_uuid=True), primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    token_hash = Column(String(64), unique=True)
-    csrf_hash = Column(String(64))
+    token_hash = Column(String(64), nullable=False)
+    csrf_hash = Column(String(64), nullable=False)
     expires_at = Column(DateTime, nullable=False)
     absolute_expires_at = Column(DateTime)
     created_at = Column(DateTime, nullable=False)
@@ -920,7 +928,6 @@ duels_version_abilities = Table(
     Base.metadata,
     Column("version_id", Integer, ForeignKey("duels_character_versions.id"), nullable=False, primary_key=True),
     Column("ability_id", Integer, ForeignKey("duels_abilities.id"), nullable=False, primary_key=True),
-    UniqueConstraint("version_id", "ability_id", name="uq_duels_version_abilities"),
 )
 
 
@@ -935,7 +942,7 @@ class DuelsScenario(Base):
     step2 = Column(String(250))
     step3 = Column(String(250))
     step4 = Column(String(250))
-    is_draw = Column(Boolean, default=False)
+    is_draw = Column(Boolean, default=False, server_default="false")
     winner_version_id = Column(Integer, ForeignKey("duels_character_versions.id"))
     created_at = Column(DateTime)
     __table_args__ = (
@@ -1003,7 +1010,7 @@ class StreamRecording(Base):
     recorded_at = Column(DateTime)
     # Для доступности сайта/Sheets; записи, на которые ссылается Telegram,
     # сохраняются как tombstone при исчезновении из архива.
-    is_available = Column(Boolean, nullable=False, default=True)
+    is_available = Column(Boolean, nullable=False, default=True, server_default="true")
     created_at = Column(DateTime)
     updated_at = Column(DateTime)
     __table_args__ = (
@@ -1023,7 +1030,6 @@ streamers_on_stream = Table(
     Column("streamer_id", Integer, ForeignKey("users.id"), nullable=False, primary_key=True),
     Column("role", String(20)),
     Column("created_at", DateTime),
-    UniqueConstraint("stream_id", "streamer_id", name="uq_streamers_on_stream"),
 )
 
 
@@ -1032,11 +1038,10 @@ streamer_games = Table(
     Base.metadata,
     Column("streamer_id", Integer, ForeignKey("users.id"), nullable=False, primary_key=True),
     Column("game_id", Integer, ForeignKey("games.id"), nullable=False, primary_key=True),
-    Column("interested", Boolean, default=False),
-    Column("liked", Boolean, default=False),
-    Column("completed", Boolean, default=False),
+    Column("interested", Boolean, default=False, server_default="false"),
+    Column("liked", Boolean, default=False, server_default="false"),
+    Column("completed", Boolean, default=False, server_default="false"),
     Column("updated_at", DateTime),
-    UniqueConstraint("streamer_id", "game_id", name="uq_streamer_games"),
 )
 
 
@@ -1048,7 +1053,6 @@ game_recommendations = Table(
     Column("recommendation_note", Text),
     Column("created_at", DateTime),
     Index("ix_game_recommendations_game_id", "game_id"),
-    UniqueConstraint("user_id", "game_id", name="uq_game_recommendations_user_game"),
 )
 
 
@@ -1057,7 +1061,6 @@ game_tags = Table(
     Base.metadata,
     Column("game_id", Integer, ForeignKey("games.id", ondelete="CASCADE"), nullable=False, primary_key=True),
     Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False, primary_key=True),
-    UniqueConstraint("game_id", "tag_id", name="uq_game_tags"),
     Index("ix_game_tags_tag_id", "tag_id"),
 )
 
@@ -1078,7 +1081,6 @@ stream_tags = Table(
     Base.metadata,
     Column("stream_id", Integer, ForeignKey("streams.id", ondelete="CASCADE"), nullable=False, primary_key=True),
     Column("tag_id", Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False, primary_key=True),
-    UniqueConstraint("stream_id", "tag_id", name="uq_stream_tags"),
     Index("ix_stream_tags_tag_id", "tag_id"),
 )
 
@@ -1093,7 +1095,7 @@ class GameMetadataIGDB(Base):
 
     game_id = Column(Integer, ForeignKey("games.id"), primary_key=True)
     igdb_id = Column(Text, nullable=False, unique=True)
-    is_primary = Column(Boolean, default=False)
+    is_primary = Column(Boolean, default=False, server_default="false")
     release_date = Column(DateTime)
     igdb_name = Column(Text)
     steam_url = Column(Text)
@@ -1117,7 +1119,7 @@ class GameMetadataHLTB(Base):
     __tablename__ = "game_metadata_hltb"
 
     game_id = Column(Integer, ForeignKey("games.id"), primary_key=True)
-    hltb_id = Column(Text)
+    hltb_id = Column(Text, unique=True)
     hltb_name = Column(Text)
     hltb_main_story = Column(Float)
     hltb_main_extra = Column(Float)
@@ -1489,7 +1491,7 @@ class TelegramAnnouncementVod(Base):
     check_at = Column(DateTime)
     attempts = Column(Integer, default=0)
     last_error = Column(Text)
-    selected_by_admin = Column(Boolean, default=False)
+    selected_by_admin = Column(Boolean, default=False, server_default="false")
     last_checked_at = Column(DateTime)
     publish_now_requested_at = Column(DateTime)
     undo_requested_at = Column(DateTime)
@@ -1551,13 +1553,13 @@ class TelegramPostEditSettings(Base):
     __tablename__ = "telegram_post_edit_settings"
 
     id = Column(Integer, primary_key=True)
-    enabled = Column(Boolean, nullable=False, default=True)
-    delay_seconds = Column(Integer, nullable=False, default=660)
-    header = Column(Text, nullable=False, default="Запись стрима:\n\n")
-    item = Column(Text, nullable=False, default="🎥{{link}}~")
-    separator = Column(Text, nullable=False, default="\n")
-    footer = Column(Text, nullable=False, default="")
-    link_label = Column(Text, nullable=False, default="TWITCH")
+    enabled = Column(Boolean, nullable=False, default=True, server_default="true")
+    delay_seconds = Column(Integer, nullable=False, default=660, server_default="660")
+    header = Column(Text, nullable=False, default="Запись стрима:\n\n", server_default="Запись стрима:\n\n")
+    item = Column(Text, nullable=False, default="🎥{{link}}~", server_default="🎥{{link}}~")
+    separator = Column(Text, nullable=False, default="\n", server_default="\n")
+    footer = Column(Text, nullable=False, default="", server_default="")
+    link_label = Column(Text, nullable=False, default="TWITCH", server_default="TWITCH")
     updated_at = Column(DateTime)
     updated_by_user_id = Column(Integer, ForeignKey("users.id"))
 
@@ -1568,8 +1570,8 @@ class TelegramPostEditOperation(Base):
     id = Column(Integer, primary_key=True)
     job_id = Column(Integer, ForeignKey("telegram_announcement_vods.id"), nullable=False)
     announcement_id = Column(Integer, ForeignKey("telegram_announcements.id"), nullable=False)
-    kind = Column(String(20), nullable=False, default="publish")
-    status = Column(String(20), nullable=False, default="queued")
+    kind = Column(String(20), nullable=False, default="publish", server_default="publish")
+    status = Column(String(20), nullable=False, default="queued", server_default="queued")
     before_text = Column(Text)
     before_entities = Column(Text)
     after_text = Column(Text)
@@ -1622,3 +1624,62 @@ class LottoTicket(Base):
             "vip_status IN ('checking', 'pending', 'active', 'removing', 'review')"
         )),
     )
+
+
+class VipOwnership(Base):
+    """Exclusive authority over a channel VIP, including in-flight changes."""
+
+    __tablename__ = "vip_ownership"
+    broadcaster_id = Column(Text, primary_key=True)
+    twitch_id = Column(Text, primary_key=True)
+    source = Column(Text, nullable=False)
+    reference = Column(Text, nullable=False)
+
+
+class SevenTvEvent(Base):
+    __tablename__ = "seventv_events"
+
+    channel = Column(Text, primary_key=True)
+    id = Column(Text, primary_key=True)
+    set_id = Column(Text, nullable=False)
+    emote_id = Column(Text, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    kind = Column(Text, nullable=False)
+    old_alias = Column(Text)
+    alias = Column(Text)
+
+    __table_args__ = (
+        Index("ix_seventv_events_time", "channel", "created_at", "id"),
+        Index("ix_seventv_events_emote", "channel", "emote_id"),
+    )
+
+
+class SevenTvSync(Base):
+    __tablename__ = "seventv_sync"
+
+    channel = Column(Text, primary_key=True)
+    next_attempt = Column(DateTime, nullable=False)
+    synced_at = Column(DateTime)
+    scanned_at = Column(DateTime)
+    head_ids = Column(JSONB)
+    failed = Column(Boolean, nullable=False, server_default="false")
+
+
+class SevenTvSwitch(Base):
+    __tablename__ = "seventv_switches"
+
+    channel = Column(Text, primary_key=True)
+    id = Column(Text, primary_key=True)
+    created_at = Column(DateTime, nullable=False)
+    old_set_id = Column(Text)
+    new_set_id = Column(Text)
+
+
+class NicknameStyle(Base):
+    __tablename__ = "nickname_styles"
+
+    twitch_id = Column(Text, primary_key=True)
+    color = Column(Text)
+    color_at = Column(DateTime)
+    paint = Column(JSONB)
+    refresh_at = Column(DateTime)

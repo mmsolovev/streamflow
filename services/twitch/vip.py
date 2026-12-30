@@ -135,6 +135,22 @@ class TwitchVipApi:
             json={"status": status},
         )
 
+    async def list_vips(self, broadcaster_id: str) -> list[dict]:
+        params = {"broadcaster_id": broadcaster_id, "first": 100}
+        members = {}
+        seen = set()
+        while True:
+            page = await self._request("GET", "channels/vips", params=dict(params))
+            for row in page["data"]:
+                members[row["user_id"]] = row
+            cursor = page.get("pagination", {}).get("cursor")
+            if not cursor:
+                return list(members.values())
+            if cursor in seen:
+                raise TwitchVipError("Repeated VIP cursor")
+            seen.add(cursor)
+            params["after"] = cursor
+
     async def is_vip(self, broadcaster_id: str, user_id: str) -> bool:
         data = await self._request(
             "GET", "channels/vips",

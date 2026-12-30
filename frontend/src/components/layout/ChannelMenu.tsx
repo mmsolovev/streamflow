@@ -1,3 +1,5 @@
+import { UserName } from '@/components/entity/UserName'
+import { useChannel } from '@/features/meta/useMeta'
 import { ChevronDown } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
@@ -55,6 +57,7 @@ function SocialIcon({ src, alt }: { src: string; alt: string }) {
 
 /** Название канала + выпадающий список соцсетей (шрифт Orbitron). */
 export function ChannelMenu() {
+  const channel = useChannel()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const linksQuery = useQuery({
@@ -101,7 +104,7 @@ export function ChannelMenu() {
         aria-expanded={open}
         className="flex cursor-pointer list-none items-center gap-1.5 font-social text-lg text-[var(--text)] outline-none"
       >
-        {CHANNEL_NAME}
+        <UserName login={channel.data?.login}>{CHANNEL_NAME}</UserName>
         <ChevronDown
           className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
         />

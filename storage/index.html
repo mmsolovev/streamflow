@@ -8,7 +8,7 @@
       name="description"
       content="Информация о стримах и играх канала — прямые ссылки на листы Google Sheets."
     >
-    <title>Статистика канала — прямые ссылки</title>
+    <title>Сайт временно недоступен</title>
     <style>
       :root {
         color-scheme: dark;
@@ -77,6 +77,27 @@
         color: #a9adbd;
         font-size: 1.05rem;
         line-height: 1.7;
+      }
+
+      .retry {
+        margin-top: 24px;
+        padding: 12px 20px;
+        border: 1px solid #a895ff;
+        border-radius: 10px;
+        background: #a895ff;
+        color: #171422;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .retry:hover {
+        background: #c0b0ff;
+      }
+
+      .retry:focus-visible {
+        outline: 2px solid #f3f4f8;
+        outline-offset: 4px;
       }
 
       .links {
@@ -230,11 +251,13 @@
   <body>
     <main>
       <p class="eyebrow">Статистика · быстрый доступ</p>
-      <h1>Стримы и игры — всё под рукой</h1>
+      <h1>Сайт временно недоступен</h1>
       <p class="intro">
         Информация о стримах и играх канала доступна в этих листах.
         Выберите нужный раздел — ссылки ведут прямо в Google Sheets.
       </p>
+
+      <button class="retry" type="button" onclick="window.location.reload()">Попробовать снова</button>
 
       <nav class="links" aria-label="Листы со статистикой канала">
         <a

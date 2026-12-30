@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -377,7 +378,7 @@ export function RecommendationsView() {
         title="Удалить рекомендацию"
         message={
           confirmTarget
-            ? `Удалить рекомендацию «${confirmTarget.item.title}» от ${confirmTarget.label}?`
+            ? <>Удалить рекомендацию «{confirmTarget.item.title}» от <UserName login={confirmTarget.login}>{confirmTarget.label}</UserName>?</>
             : undefined
         }
         busy={deleteMutation.isPending}

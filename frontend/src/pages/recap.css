@@ -141,6 +141,24 @@
   font-size: 0.8rem;
   white-space: nowrap;
 }
+.ny-makers li {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 0 8px;
+  padding-block: 4px;
+}
+.ny-makers li > :nth-child(-n + 2) {
+  grid-row: span 2;
+}
+.ny-makers strong {
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-weight: 500;
+}
+.ny-makers small {
+  font-size: inherit;
+  color: #cbd5e1;
+}
 .ny-ranking li:not(:first-child) strong {
   color: #9eead8;
 }
@@ -264,47 +282,17 @@
     flex: 1;
     align-content: space-evenly;
   }
-  .ny-chat li,
-  .ny-makers li {
+  .ny-chat li {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr);
     gap: 0 8px;
   }
-  .ny-chat li > :nth-child(-n + 2),
-  .ny-makers li > :nth-child(-n + 2) {
+  .ny-chat li > :nth-child(-n + 2) {
     grid-row: span 2;
   }
-  .ny-chat strong,
-  .ny-makers strong {
+  .ny-chat strong {
     font-weight: 500;
     font-size: 0.75rem;
-  }
-  .ny-makers small {
-    text-align: left;
-    font-size: inherit;
-    color: #cbd5e1;
-  }
-  .ny-makers li {
-    padding-block: 3px;
-  }
-  .ny-makers li > :nth-child(-n + 2) {
-    align-self: center;
-  }
-  .ny-makers strong {
-    line-height: 1.3;
-  }
-  @container (min-width: 1240px) {
-    .ny-makers strong {
-      white-space: normal;
-    }
-    .ny-makers small {
-      display: inline-block;
-      white-space: nowrap;
-    }
-    .ny-makers small::before {
-      content: ' · ';
-      white-space: pre;
-    }
   }
   .ny-long {
     margin-right: 14px;

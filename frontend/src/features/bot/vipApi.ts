@@ -1,17 +1,16 @@
 import { api } from '@/api/client'
 
-export interface VipStealStatus {
-  enabled: boolean
-  token_connected: boolean
-  pool_size: number
-  pool_active: number
-  mode: 'fill' | 'steal' | string
-  base_reward_cost: number
-  steal_costs: Record<string, number>
-  timeouts: Record<string, number>
-}
+import type { components } from '@/api/schema'
 
-export type VipStealSettings = Omit<VipStealStatus, 'enabled' | 'token_connected' | 'pool_active' | 'mode'>
+export type VipStealStatus = components['schemas']['VipStealStatus']
+export type VipMember = components['schemas']['VipMember']
+
+export async function getVipRoster(signal: AbortSignal) {
+  const { data } = await api.get<components['schemas']['VipRoster']>('/vip/members', {
+    signal,
+  })
+  return data
+}
 
 export async function getVipStealStatus(): Promise<VipStealStatus> {
   const { data } = await api.get<VipStealStatus>('/vip/status')
@@ -24,7 +23,7 @@ export async function updateVipStealStatus(enabled: boolean): Promise<VipStealSt
 }
 
 export async function updateVipStealSettings(
-  values: Record<string, number>,
+  values: components['schemas']['VipStealSettingsUpdate'],
 ): Promise<VipStealStatus> {
   const { data } = await api.patch<VipStealStatus>('/vip/settings', values)
   return data

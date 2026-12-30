@@ -64,7 +64,7 @@ REFRESH_RECENT_HLTB = Job(
 
 
 SYNC_STEAM_WISHLIST = Job(
-    "steam-wishlist", "sync_wishlist", timedelta(hours=6), 900, ("--steam",),
+    "steam-wishlist", "sync_wishlist", timedelta(days=1), 900, ("--steam",),
     strict_interval=True,
 )
 REFRESH_STEAM_METADATA = Job(

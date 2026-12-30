@@ -4949,6 +4949,57 @@
         }
       }
     },
+    "/api/v1/users/styles": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Nickname Styles",
+        "operationId": "nickname_styles_api_v1_users_styles_get",
+        "parameters": [
+          {
+            "name": "keys",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "maxItems": 50,
+              "title": "Keys"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/NameStyle"
+                  },
+                  "title": "Response Nickname Styles Api V1 Users Styles Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/telegram/post-stream": {
       "get": {
         "tags": [
@@ -5460,6 +5511,27 @@
         }
       }
     },
+    "/api/v1/vip/members": {
+      "get": {
+        "tags": [
+          "vip"
+        ],
+        "summary": "Members",
+        "operationId": "members_api_v1_vip_members_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VipRoster"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vip/status": {
       "get": {
         "tags": [
@@ -5645,6 +5717,322 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SevenTvStatus"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/sets": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Streamer Sets",
+        "operationId": "streamer_sets_api_v1_7tv_sets_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SevenTvSetChoice"
+                  },
+                  "type": "array",
+                  "title": "Response Streamer Sets Api V1 7Tv Sets Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/set": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Emote Set",
+        "operationId": "emote_set_api_v1_7tv_set_get",
+        "parameters": [
+          {
+            "name": "set_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{20,40}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvSet"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/popularity": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Popularity",
+        "operationId": "popularity_api_v1_7tv_popularity_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 30,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Days"
+            }
+          },
+          {
+            "name": "start",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Start"
+            }
+          },
+          {
+            "name": "end",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "name": "set_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{20,40}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvPopularity"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/history": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "History",
+        "operationId": "history_api_v1_7tv_history_get",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000000,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Query"
+            }
+          },
+          {
+            "name": "set_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{20,40}$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Set Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvHistory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/7tv/search": {
+      "get": {
+        "tags": [
+          "7tv"
+        ],
+        "summary": "Search",
+        "operationId": "search_api_v1_7tv_search_get",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[\\w-]{1,50}$",
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Query"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SevenTvSearch"
                 }
               }
             }
@@ -6549,6 +6937,48 @@
         "title": "ChannelInfo",
         "description": "Данные канала — для сайдбара (логин, имя, аватар)."
       },
+      "ChatLeader": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "value": {
+            "type": "integer",
+            "title": "Value"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Login"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "value",
+          "image_url",
+          "login"
+        ],
+        "title": "ChatLeader"
+      },
       "ChatLogView": {
         "properties": {
           "id": {
@@ -6805,6 +7235,10 @@
       },
       "Clipmaker": {
         "properties": {
+          "creator_user_id": {
+            "type": "integer",
+            "title": "Creator User Id"
+          },
           "image_url": {
             "anyOf": [
               {
@@ -6831,6 +7265,7 @@
         },
         "type": "object",
         "required": [
+          "creator_user_id",
           "image_url",
           "name",
           "views",
@@ -8679,9 +9114,9 @@
             "type": "integer",
             "title": "Duration Minutes"
           },
-          "seconds_per_message": {
+          "messages_per_second": {
             "type": "number",
-            "title": "Seconds Per Message"
+            "title": "Messages Per Second"
           }
         },
         "type": "object",
@@ -8690,7 +9125,7 @@
           "started_at",
           "title",
           "duration_minutes",
-          "seconds_per_message"
+          "messages_per_second"
         ],
         "title": "LoudStream"
       },
@@ -9384,6 +9819,56 @@
           "kind"
         ],
         "title": "MovieView"
+      },
+      "NamePaint": {
+        "properties": {
+          "background": {
+            "type": "string",
+            "title": "Background"
+          },
+          "shadow": {
+            "type": "string",
+            "title": "Shadow"
+          }
+        },
+        "type": "object",
+        "required": [
+          "background",
+          "shadow"
+        ],
+        "title": "NamePaint"
+      },
+      "NameStyle": {
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          },
+          "paint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NamePaint"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "boolean",
+            "title": "Pending",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "NameStyle"
       },
       "OperationView": {
         "properties": {
@@ -10664,6 +11149,28 @@
       },
       "RankedClip": {
         "properties": {
+          "creator_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator Name"
+          },
+          "creator_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator User Id"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -10697,6 +11204,8 @@
         },
         "type": "object",
         "required": [
+          "creator_name",
+          "creator_user_id",
           "title",
           "url",
           "thumbnail_url",
@@ -11681,6 +12190,287 @@
         ],
         "title": "SetTargetIn"
       },
+      "SevenTvChange": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "set_id": {
+            "type": "string",
+            "title": "Set Id"
+          },
+          "emote_id": {
+            "type": "string",
+            "title": "Emote Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "add",
+              "remove",
+              "rename"
+            ],
+            "title": "Kind"
+          },
+          "old_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Alias"
+          },
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "set_id",
+          "emote_id",
+          "created_at",
+          "kind",
+          "old_alias",
+          "alias"
+        ],
+        "title": "SevenTvChange"
+      },
+      "SevenTvEmote": {
+        "properties": {
+          "added_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added At"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias"
+          },
+          "defaultName": {
+            "type": "string",
+            "title": "Defaultname"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "alias",
+          "defaultName",
+          "tags"
+        ],
+        "title": "SevenTvEmote"
+      },
+      "SevenTvHistory": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SevenTvChange"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "failed": {
+            "type": "boolean",
+            "title": "Failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more",
+          "total",
+          "synced_at",
+          "failed"
+        ],
+        "title": "SevenTvHistory"
+      },
+      "SevenTvPopularity": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "partial": {
+            "type": "boolean",
+            "title": "Partial"
+          }
+        },
+        "type": "object",
+        "required": [
+          "counts",
+          "partial"
+        ],
+        "title": "SevenTvPopularity"
+      },
+      "SevenTvSearch": {
+        "properties": {
+          "totalCount": {
+            "type": "integer",
+            "title": "Totalcount"
+          },
+          "pageCount": {
+            "type": "integer",
+            "title": "Pagecount"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SevenTvEmote"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totalCount",
+          "pageCount",
+          "items"
+        ],
+        "title": "SevenTvSearch"
+      },
+      "SevenTvSet": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "capacity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capacity"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SevenTvEmote"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "capacity",
+          "items"
+        ],
+        "title": "SevenTvSet"
+      },
+      "SevenTvSetChoice": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "count"
+        ],
+        "title": "SevenTvSetChoice"
+      },
       "SevenTvSettingsUpdate": {
         "properties": {
           "emote_set_id": {
@@ -12606,6 +13396,105 @@
         ],
         "title": "VideoInput"
       },
+      "VipMember": {
+        "properties": {
+          "twitch_id": {
+            "type": "string",
+            "title": "Twitch Id"
+          },
+          "login": {
+            "type": "string",
+            "title": "Login"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "lotto",
+              "pool",
+              "external",
+              "review"
+            ],
+            "title": "Source"
+          },
+          "granted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granted At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          }
+        },
+        "type": "object",
+        "required": [
+          "twitch_id",
+          "login",
+          "name",
+          "source",
+          "granted_at",
+          "expires_at",
+          "position"
+        ],
+        "title": "VipMember"
+      },
+      "VipRoster": {
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/VipMember"
+            },
+            "type": "array",
+            "title": "Members"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "missing": {
+            "type": "integer",
+            "title": "Missing"
+          }
+        },
+        "type": "object",
+        "required": [
+          "members",
+          "checked_at",
+          "missing"
+        ],
+        "title": "VipRoster"
+      },
       "VipStealSettingsUpdate": {
         "properties": {
           "pool_size": {
@@ -12944,7 +13833,7 @@
           },
           "chatters": {
             "items": {
-              "$ref": "#/components/schemas/RankedItem"
+              "$ref": "#/components/schemas/ChatLeader"
             },
             "type": "array",
             "title": "Chatters"

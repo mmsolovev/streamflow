@@ -79,6 +79,10 @@ async def test_vip_helix_payloads(client):
     assert client.request.call_args.kwargs["json"] == {"status": "CANCELED"}
     await api.timeout("1", "1", "2", 60)
     assert client.request.call_args.kwargs["json"]["data"]["duration"] == 60
+    client.request.return_value = response(200, {"data": [{"user_id": "2"}]})
+    assert await api.is_vip("1", "2")
+    assert client.request.call_args.kwargs["params"] == {"broadcaster_id": "1", "user_id": "2"}
+    assert not await api.is_vip("1", "3")
     client.request.return_value = response(204)
     await api.add_vip("1", "2")
     await api.remove_vip("1", "2")
@@ -159,3 +163,91 @@ async def test_presence_poll_backoff(monkeypatch, failure, delay):
     monkeypatch.setattr(presence, "asyncio", SimpleNamespace(sleep=finish, CancelledError=asyncio.CancelledError))
     await worker._run()
     assert worker._next_sync_at == 10 + delay
+
+
+async def test_vip_roster_pagination(client):
+    api = vip.TwitchVipApi("streamer")
+    first = {"user_id": "1"}
+    second = {"user_id": "2"}
+    client.request.side_effect = [
+        response(200, {"data": [first], "pagination": {"cursor": "next"}}),
+        response(200, {"data": [first, second], "pagination": {}}),
+    ]
+    assert await api.list_vips("99") == [first, second]
+    assert client.request.call_args.kwargs["params"] == {
+        "broadcaster_id": "99", "first": 100, "after": "next",
+    }
+
+
+async def test_public_seventv_catalog(client):
+    from services.seventv_catalog import Catalog
+
+    catalog = Catalog()
+    item = {"id": "a", "defaultName": "Winter", "tags": ["christmas"]}
+
+    def page(alias):
+        return response(200, {"data": {"emoteSets": {"emoteSet": {
+            "id": "set", "name": "Test", "capacity": 10,
+            "emotes": {"pageCount": 2, "totalCount": 2, "items": [{"alias": alias, "addedAt": "2024-01-01T03:00:00+03:00", "emote": item}]},
+        }}}})
+
+    client.post.side_effect = [
+        response(200, {"data": {"users": {"userByConnection": {"style": {"activeEmoteSetId": "set"}}}}}),
+        page("Snow"), page("SNOW"),
+        response(200, {"data": {"emotes": {"search": {"items": [item], "totalCount": 1, "pageCount": 1}}}}),
+        response(200, {"data": {"users": {"userByConnection": None}}}),
+        response(200, {"data": {"emoteSets": {"emoteSet": None}}}),
+    ]
+    assert await catalog.active_id("42") == "set"
+    result = await catalog.read_set("set")
+    assert result["items"][0]["added_at"].isoformat() == "2024-01-01T00:00:00"
+    assert [x["alias"] for x in result["items"]] == ["Snow", "SNOW"]
+    assert client.post.call_args.kwargs["json"]["variables"]["page"] == 2
+    assert (await catalog.search("christmas", "", 1))["items"][0]["alias"] == "Winter"
+    assert client.post.call_args.kwargs["json"]["variables"]["tags"] == ["christmas"]
+    assert await catalog.active_id("43") is None
+    assert await catalog.read_set("missing") is None
+    assert all("Authorization" not in call.kwargs["headers"] for call in client.post.call_args_list)
+
+
+async def test_seventv_choices_only_include_streamer_owned_sets(client):
+    from services.seventv_catalog import Catalog
+
+    catalog = Catalog()
+    user = {"id": "channel", "mainConnection": {"platformUsername": "demo"}, "emoteSets": [
+        {"id": "one", "name": "Winter", "owner": {"id": "channel"}, "emotes": {"totalCount": 7}},
+        {"id": "other", "owner": {"id": "editor"}},
+        {"id": "unknown", "owner": None},
+    ]}
+    client.post.side_effect = [
+        response(200, {"data": {"users": {"userByConnection": user}}}),
+        response(200, {"data": {"users": {"userByConnection": None}}}),
+    ]
+    assert await catalog.streamer_sets("123") == [dict(id="one", name="Winter", owner="demo", count=7)]
+    assert "Authorization" not in client.post.call_args.kwargs["headers"]
+    assert client.post.call_args.kwargs["json"]["variables"] == {"channel": "123"}
+    assert await catalog.streamer_sets("123") == []
+
+
+async def test_seventv_history_filters_profile_feed(client):
+    from services.seventv_catalog import Catalog
+
+    event = dict(id="1", targetId="winter", createdAt="2026-01-01T03:00:00+03:00")
+    feed = [
+        dict(event, data=dict(__typename="EventEmoteSetDataRenameEmote", renamedEmoteId="x",
+                              oldAlias="cat", newAlias="Cat")),
+        dict(event, data=dict(__typename="EventEmoteSetDataRemoveEmote", removedEmoteId="x")),
+        dict(event, data=dict(__typename="EventEmoteSetDataAddEmote", addedEmoteId="y", alias="Dog")),
+    ] + [{}] * 97
+    client.post.return_value = response(200, {"data": {"users": {"userByConnection": {"relatedEvents": feed, "events": [
+        dict(event, data=dict(oldEmoteSetId="before", newEmoteSetId="after")), dict(event, data={}),
+    ]}}}})
+    result = await Catalog().history("123", 2)
+    assert result["switches"][0]["new_set_id"] == "after"
+    assert result["has_more"]
+    rename, removal, added = result["items"]
+    assert rename["created_at"].isoformat() == "2026-01-01T00:00:00"
+    assert (rename["old_alias"], rename["alias"]) == ("cat", "Cat")
+    assert removal["alias"] is None and removal["emote_id"] == "x"
+    assert added["alias"] == "Dog"
+    assert client.post.call_args.kwargs["json"]["variables"] == {"channel": "123", "page": 2}

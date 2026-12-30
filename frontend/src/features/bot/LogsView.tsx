@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useMemo, useState } from 'react'
 import { CalendarDays, Hash, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from 'lucide-react'
 
@@ -129,7 +130,7 @@ export function LogsView() {
               {page.items.map((item) => (
                 <article key={item.id} className="grid gap-1 px-3 py-3 transition-colors hover:bg-white/[0.04] md:grid-cols-[170px_180px_minmax(0,1fr)] md:items-start md:gap-3 md:px-4">
                   <time dateTime={item.created_at} className="text-xs text-amber-300/90 md:pt-0.5">{formatDateTime(item.created_at)}</time>
-                  <span className="truncate text-sm font-medium text-[var(--accent)]" title={item.display_name ?? item.login}>{item.display_name ?? item.login}</span>
+                  <span className="truncate text-sm font-medium text-[var(--accent)]" title={item.display_name ?? item.login}><UserName login={item.login}>{item.display_name ?? item.login}</UserName></span>
                   <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--text)]">{item.message}</p>
                 </article>
               ))}

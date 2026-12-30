@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 
 import type { StreamParticipant } from '@/api/types'
@@ -54,7 +55,7 @@ export function ParticipantsCell({
         const chipClass = cn(
           'min-w-0 max-w-32 truncate rounded-full px-1.5 py-0.5 text-xs transition-colors',
           active
-            ? 'bg-[var(--accent)] text-black'
+            ? 'bg-black/70 ring-1 ring-[var(--accent)]'
             : 'bg-white/10 text-[#e5e7eb] hover:bg-white/20',
         )
         return (
@@ -69,11 +70,11 @@ export function ParticipantsCell({
                 title={`Фильтр: ${label}`}
                 className={chipClass}
               >
-                {label}
+                <UserName login={login}>{label}</UserName>
               </button>
             ) : (
               <span className={chipClass} title={label}>
-                {label}
+                <UserName login={login}>{label}</UserName>
               </span>
             )}
             {url ? (

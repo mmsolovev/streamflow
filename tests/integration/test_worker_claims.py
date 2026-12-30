@@ -93,6 +93,7 @@ async def test_abandoned_claim_is_recovered_but_old_worker_cannot_resume(pg_sess
 @pytest.mark.parametrize("crash_at", ["mutation", "checkpoint", "confirmation", "lost_commit_reply"])
 async def test_crash_after_remote_action(pg_sessions, kind, crash_at, monkeypatch):
     twitch = AsyncMock(spec=vip.TwitchVipApi)
+    twitch.is_vip.return_value = False
     emotes = AsyncMock(spec=tv.SevenTvApi)
     emotes.get_emote.return_value = {"defaultName": "Smile"}
     emotes.get_set.return_value = {"emotes": {"items": []}}

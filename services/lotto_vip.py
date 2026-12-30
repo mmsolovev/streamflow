@@ -1,4 +1,4 @@
-"""Only manage prizes recorded for lotto winners, independently of the VIP pool."""
+"""Manage lotto prizes through the shared VIP registry."""
 import asyncio
 import logging
 from datetime import timedelta
@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
+from services.vip_ownership import Owner, VipAccount, rejected
 from services.twitch.tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
 from database.models import LottoTicket, User
@@ -32,16 +33,28 @@ async def _client(session):
 
 async def _transition(session, ticket_id, revision, status, next_at=None, **values):
     """Compare and swap. A late response must never overwrite a newer decision."""
-    result = await session.scalar(
+    owner = Owner("lotto", ticket_id)
+    if status is None:
+        account = (await session.execute(
+            select(LottoTicket.broadcaster_id, LottoTicket.twitch_id).where(LottoTicket.id == ticket_id)
+        )).one_or_none()
+    result = (await session.execute(
         update(LottoTicket)
         .where(LottoTicket.id == ticket_id, LottoTicket.vip_revision == revision)
         .values(vip_status=status, vip_next_at=next_at, vip_revision=revision + 1, **values)
-        .returning(LottoTicket.vip_revision)
-    )
-    await session.commit()
+        .returning(LottoTicket.broadcaster_id, LottoTicket.twitch_id)
+    )).one_or_none()
     if result is None:
+        await session.rollback()
         raise LottoConflict("Статус VIP изменился. Обновите историю победителей.")
-    return result
+    if status in (None, "manual", "expired"):
+        await VipAccount(*(result if status else account)).release(session, owner)
+    elif status == "active":
+        if not await VipAccount(*result).owned_by(session, owner):
+            await session.rollback()
+            raise LottoConflict("Источник VIP изменился. Требуется ручная сверка.")
+    await session.commit()
+    return revision + 1
 
 
 async def _winner(session, ticket_id):
@@ -57,6 +70,9 @@ async def _winner(session, ticket_id):
 async def _reserve(session, ticket, days, channel):
     now = utc_now_naive()
     until = now + timedelta(days=days)
+    if not await VipAccount(channel, ticket.twitch_id).reserve(session, Owner("lotto", ticket.id)):
+        await session.commit()
+        raise LottoConflict("У победителя уже есть VIP или идёт проверка. Срок не изменён.")
     try:
         revision = await _transition(
             session, ticket.id, ticket.vip_revision, "checking", now + LEASE,
@@ -85,9 +101,9 @@ async def grant(session, ticket_id, days, *, client_factory=None):
 
     revision = await _transition(session, ticket_id, revision, "pending", utc_now_naive() + LEASE)
     try:
-        await api.add_vip(channel, user)
+        await VipAccount(channel, user).grant(session, Owner("lotto", ticket_id), api)
     except Exception as exc:
-        if isinstance(exc, TwitchVipError) and exc.status in (400, 401, 403, 404, 409, 422, 429):
+        if rejected(exc):
             await _transition(session, ticket_id, revision, None, **RESET)
         else:
             await _transition(session, ticket_id, revision, "review")
@@ -131,6 +147,9 @@ async def expire(session, ticket_id, *, client_factory=None):
         return
 
     user, owner, failures = ticket.twitch_id, ticket.broadcaster_id, ticket.vip_failures
+    if not await VipAccount(owner, user).owned_by(session, Owner("lotto", ticket_id)):
+        await _transition(session, ticket_id, revision, "review")
+        return
     if ticket.vip_until > now:
         await _transition(session, ticket_id, revision, "active", ticket.vip_until)
         return
@@ -152,7 +171,7 @@ async def expire(session, ticket_id, *, client_factory=None):
     if present:
         revision = await _transition(session, ticket_id, revision, "removing", utc_now_naive() + LEASE)
         try:
-            await api.remove_vip(channel, user)
+            await VipAccount(channel, user).revoke(session, Owner("lotto", ticket_id), api)
         except Exception:
             await _transition(session, ticket_id, revision, "review")
             raise

@@ -155,22 +155,26 @@ def make_app():
                 sessions.clear_csrf_cookie(response)
         return {"ok": True}
 
-    from sandbox.lotto import mount
-    mount(app)
+    from sandbox import lotto, seventv, nickname_styles
+    nickname_styles.mount(app)
+    lotto.mount(app)
+    seventv.mount(app)
     return app
 
 
 async def serve():
     import uvicorn
     from database.db import async_engine
+    from sandbox.seventv import populate_history
     from sandbox.chat import prepare_chat
     from sandbox.channel import Channel
     from sandbox.dashboard import Dashboard
-    from sandbox.lotto import expire_prizes
+    from services.lotto_vip import prize_loop
     from sandbox.sources import Sources
     from sandbox.stream import StreamSimulator
 
     app = make_app()
+    await populate_history()
     sources = Sources()
     sources.mount(app)
     simulator = StreamSimulator(await prepare_chat(app, sources))
@@ -181,7 +185,8 @@ async def serve():
     await simulator.restore()
     timer = asyncio.create_task(simulator.sample_loop())
     queue = asyncio.create_task(channel.run())
-    prizes = asyncio.create_task(expire_prizes())
+    await app.state.vip.restore()
+    prizes = asyncio.create_task(prize_loop(client_factory=app.state.vip.client))
     try:
         config = uvicorn.Config(app, host="127.0.0.1", port=18091, lifespan="off",
                                 proxy_headers=False, access_log=False, ws="none")

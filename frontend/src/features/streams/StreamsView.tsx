@@ -1,3 +1,4 @@
+import { UserName } from '@/components/entity/UserName'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -86,7 +87,7 @@ function LiveMentionParticipants({
           title={`Открыть Twitch: ${name}`}
           className="max-w-[min(100%,8rem)] shrink-0 truncate rounded-full bg-white/10 px-1.5 py-0.5 text-xs text-[var(--text)] transition-colors hover:bg-white/20"
         >
-          {name}
+          <UserName login={login}>{name}</UserName>
         </a>
       ))}
     </span>
@@ -508,11 +509,11 @@ export function StreamsView() {
         title="Удалить участника"
         message={
           confirmTarget
-            ? `Удалить участника «${
+            ? <>Удалить участника «<UserName login={confirmTarget.participant.login}>{
                 confirmTarget.participant.display_name ||
                 confirmTarget.participant.login ||
                 '—'
-              }» со стрима от ${formatDateNumeric(confirmTarget.stream.started_at)}?`
+              }</UserName>» со стрима от {formatDateNumeric(confirmTarget.stream.started_at)}?</>
             : undefined
         }
         busy={deleteMutation.isPending}

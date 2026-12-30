@@ -1,189 +1,293 @@
-import { KeyRound, Save, ShieldCheck, ToggleRight } from 'lucide-react'
-import { useState } from 'react'
-
+import { UserName } from '@/components/entity/UserName'
+import { useQuery } from '@tanstack/react-query'
+import { Diamond, RefreshCw, Search, Settings2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { SectionHeader } from '@/components/layout/SectionHeader'
-import { FlagToggle } from '@/components/ui/FlagToggle'
-import { StatChip } from '@/components/ui/StatChip'
-import { goToStreamerLogin } from '@/features/auth/api'
-import { useStreamerStatus } from '@/features/auth/useStreamerStatus'
-import {
-  useUpdateVipStealSettings,
-  useUpdateVipStealStatus,
-  useVipStealStatus,
-} from '@/features/bot/useVipSteal'
-import type { VipStealStatus } from '@/features/bot/vipApi'
+import { useAuth } from '@/features/auth/context'
+import { useVipStealStatus } from './useVipSteal'
+import { getVipRoster, type VipMember, type VipStealStatus } from './vipApi'
+import { VipSettings } from './VipSettings'
 
-function VipSettingsForm({ status }: { status: VipStealStatus }) {
-  const update = useUpdateVipStealSettings()
-  const [poolSize, setPoolSize] = useState(status.pool_size)
-  const [baseCost, setBaseCost] = useState(status.base_reward_cost)
-  const [cost20, setCost20] = useState(status.steal_costs['20'])
-  const [cost40, setCost40] = useState(status.steal_costs['40'])
-  const [cost60, setCost60] = useState(status.steal_costs['60'])
-  const [cost80, setCost80] = useState(status.steal_costs['80'])
-  const [timeout20, setTimeout20] = useState(status.timeouts['20'])
-  const [timeout40, setTimeout40] = useState(status.timeouts['40'])
-  const [timeout60, setTimeout60] = useState(status.timeouts['60'])
-  const [timeout80, setTimeout80] = useState(status.timeouts['80'])
+const sources = {
+  lotto: 'Лото',
+  pool: 'Пул за баллы',
+  external: 'Другие',
+  review: 'На сверке',
+}
+const filters = { all: 'Все', bot: 'Выдал бот', ...sources }
+const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+const timestamp = (value: string) => Date.parse(value + 'Z')
 
-  const numberField = (
-    label: string,
-    value: number,
-    onChange: (value: number) => void,
-    max = 1_000_000_000,
-  ) => (
-    <label className="flex min-w-0 flex-col gap-1 text-xs text-[var(--text-muted)]">
-      <span>{label}</span>
-      <input
-        type="number"
-        min={1}
-        max={max}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-        className="w-full rounded-md border border-white/15 bg-black/20 px-2.5 py-2 text-sm text-[var(--text)] outline-none focus:border-[var(--accent)]"
-      />
-    </label>
-  )
+function remaining(value: string, now: number) {
+  const minutes = Math.ceil((timestamp(value) - now) / 60000)
+  if (minutes <= 0) return 'Срок истёк'
+  const hours = Math.floor(minutes / 60)
+  if (hours >= 24) return Math.floor(hours / 24) + ' д ' + (hours % 24) + ' ч'
+  return hours ? hours + ' ч ' + (minutes % 60) + ' мин' : minutes + ' мин'
+}
 
+function theft(row: VipMember, vip?: VipStealStatus) {
+  if (row.source === 'review') return 'На сверке'
+  if (!row.position) return 'Защищён'
+  if (!vip) return '—'
+  if (!vip.enabled) return 'Выключено'
+  if (!vip.token_connected) return 'Нет подключения'
+  if (vip.mode === 'fill') return 'Набор в пул'
+  return row.position === 1 ? 'Доступна кража' : 'В очереди'
+}
+
+function Member({
+  row,
+  vip,
+  now,
+}: {
+  row: VipMember
+  vip?: VipStealStatus
+  now: number
+}) {
+  const status = theft(row, vip)
   return (
-    <form
-      className="mt-5 rounded-md border border-white/10 p-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        update.mutate({
-          pool_size: poolSize,
-          base_reward_cost: baseCost,
-          steal_20_cost: cost20,
-          steal_40_cost: cost40,
-          steal_60_cost: cost60,
-          steal_80_cost: cost80,
-          timeout_20_seconds: timeout20,
-          timeout_40_seconds: timeout40,
-          timeout_60_seconds: timeout60,
-          timeout_80_seconds: timeout80,
-        })
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {numberField('Размер пула VIP', poolSize, setPoolSize, 1000)}
-        {numberField('Получить VIP — баллы', baseCost, setBaseCost)}
-        {numberField('Шанс 20% — баллы', cost20, setCost20)}
-        {numberField('Шанс 40% — баллы', cost40, setCost40)}
-        {numberField('Шанс 60% — баллы', cost60, setCost60)}
-        {numberField('Шанс 80% — баллы', cost80, setCost80)}
+    <li className="vip-line grid border-t border-white/10 py-4 text-sm hover:bg-white/[0.025]">
+      <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-pink-400/10 font-semibold text-pink-300">
+          {row.name.slice(0, 2).toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 font-semibold">
+            <span className="truncate"><UserName twitchId={row.twitch_id}>{row.name}</UserName></span>
+            <Diamond size={13} className="shrink-0 fill-pink-500 text-pink-200" />
+          </div>
+          <div className="truncate text-xs text-[var(--text-muted)]">@<UserName twitchId={row.twitch_id}>{row.login}</UserName></div>
+        </div>
       </div>
-      <h3 className="mt-5 mb-3 text-sm font-medium text-[var(--text)]">Таймаут при неудаче, секунд</h3>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {numberField('Шанс 20%', timeout20, setTimeout20, 1_209_600)}
-        {numberField('Шанс 40%', timeout40, setTimeout40, 1_209_600)}
-        {numberField('Шанс 60%', timeout60, setTimeout60, 1_209_600)}
-        {numberField('Шанс 80%', timeout80, setTimeout80, 1_209_600)}
+      <div>
+        <small>Источник</small>
+        <span
+          className={
+            row.source === 'review'
+              ? 'text-amber-300'
+              : row.source === 'external'
+                ? 'text-[var(--text-muted)]'
+                : 'text-pink-300'
+          }
+        >
+          {row.source === 'external' ? 'Неизвестен' : sources[row.source]}
+        </span>
       </div>
-      <button
-        type="submit"
-        disabled={update.isPending || (status.enabled && !status.token_connected)}
-        className="mt-5 inline-flex items-center gap-2 rounded-md bg-[var(--accent)] px-3 py-2 text-sm font-medium text-black hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        <Save className="h-4 w-4" />
-        {update.isPending ? 'Сохранение…' : 'Сохранить настройки'}
-      </button>
-      {status.enabled && !status.token_connected ? (
-        <p className="mt-2 text-xs text-amber-300">
-          Для сохранения активных наград сначала подключите streamer-токен.
-        </p>
-      ) : null}
-    </form>
+      <div>
+        <small>Выдача</small>
+        {row.granted_at ? date.format(timestamp(row.granted_at)) : '—'}
+        {row.source === 'lotto' && (
+          <div className="text-xs text-[var(--text-muted)]">Время запроса</div>
+        )}
+      </div>
+      <div>
+        <small>Срок VIP</small>
+        {row.expires_at ? (
+          <>
+            <div className="font-medium text-pink-200">
+              {remaining(row.expires_at, now)}
+            </div>
+            <div className="text-xs text-[var(--text-muted)]">
+              до {date.format(timestamp(row.expires_at))}
+            </div>
+          </>
+        ) : row.position ? (
+          'До кражи'
+        ) : (
+          '—'
+        )}
+      </div>
+      <div>
+        <small>Воровство</small>
+        <span
+          className={
+            status === 'Доступна кража'
+              ? 'font-semibold text-[var(--accent)]'
+              : 'text-[var(--text-muted)]'
+          }
+        >
+          {status}
+        </span>
+        {row.position && (
+          <div className="text-xs text-[var(--text-muted)]">№ {row.position} в пуле</div>
+        )}
+      </div>
+    </li>
   )
 }
 
 export function VipView() {
+  const { isAdmin, user } = useAuth()
   const status = useVipStealStatus()
-  const streamer = useStreamerStatus()
-  const update = useUpdateVipStealStatus()
   const vip = status.data
-  const tokenConnected = vip?.token_connected ?? false
-
+  const [open, setOpen] = useState(false)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const roster = useQuery({
+    queryKey: ['vip-steal', 'members'],
+    queryFn: ({ signal }) => getVipRoster(signal),
+    enabled: isAdmin && !!vip?.token_connected,
+    staleTime: 30000,
+    refetchInterval: 60000,
+    retry: false,
+  })
+  const data = vip?.token_connected ? roster.data : undefined
+  const rows = data?.members ?? []
+  const stale = status.isError || roster.isError
+  const counts: Record<string, number> = {
+    all: rows.length,
+    bot: 0,
+    lotto: 0,
+    pool: 0,
+    review: 0,
+    external: 0,
+  }
+  const bot = (row: VipMember) => row.source === 'pool' || row.source === 'lotto'
+  for (const row of rows) {
+    counts[row.source]++
+    if (bot(row)) counts.bot++
+  }
+  const query = search.trim().toLowerCase().replace(/^@/, '')
+  const visible = rows
+    .filter(
+      (row) =>
+        (filter === 'all' || filter === row.source || (filter === 'bot' && bot(row))) &&
+        [row.name, row.login, row.twitch_id].some((value) =>
+          value.toLowerCase().includes(query),
+        ),
+    )
+    .sort(
+      (a, b) =>
+        (a.position ?? Infinity) - (b.position ?? Infinity) ||
+        (a.expires_at ?? 'Z').localeCompare(b.expires_at ?? 'Z') ||
+        a.name.localeCompare(b.name),
+    )
+  const refresh = async () => {
+    const result = await status.refetch()
+    if (result.data?.token_connected) await roster.refetch()
+    setNow(Date.now())
+  }
   return (
-    <div className="flex flex-1 flex-col">
+    <div className="min-w-0 flex-1">
       <SectionHeader
-        title="VIP"
-        subtitle="Воровство випок"
-        stats={
-          vip ? (
-            <>
-              <StatChip label="Пул" value={`${vip.pool_active}/${vip.pool_size}`} />
-              <StatChip label="Режим" value={vip.mode === 'steal' ? 'Кража' : 'Набор'} />
-            </>
-          ) : undefined
-        }
+        title="VIP канала"
+        titleAdornment={<Diamond className="size-8 fill-pink-500 text-pink-200" />}
+        subtitle={data && 'Список от ' + date.format(timestamp(data.checked_at))}
         action={
-          vip ? (
-            <div className="flex items-center gap-2 rounded-md border border-white/10 px-3 py-1.5 text-sm text-[var(--text)]">
-              <ToggleRight className="h-4 w-4 text-[var(--accent)]" />
-              <span>{vip.enabled ? 'Включена' : 'Выключена'}</span>
-              <FlagToggle
-                value={vip.enabled}
-                label="Включить или выключить механику VIP"
-                variant="switch"
-                onChange={(next) => update.mutate(next)}
-                disabled={!tokenConnected}
-                busy={update.isPending}
-              />
-            </div>
-          ) : undefined
+          <button
+            onClick={() => setOpen(true)}
+            disabled={!vip || !user?.can_write}
+            className="inline-flex items-center gap-2 rounded-lg border border-pink-400/30 bg-pink-400/10 px-3 py-2 text-sm text-pink-200 hover:bg-pink-400/20"
+          >
+            <Settings2 size={16} /> Воровство випок
+            {vip && (
+              <span className="text-xs">
+                {vip.enabled
+                  ? vip.mode === 'steal'
+                    ? '· Включено'
+                    : '· Набор'
+                  : '· Выкл.'}
+              </span>
+            )}
+          </button>
         }
       >
-        <span className="text-xs text-[var(--text-muted)]">Настройки наград задаются через .env</span>
+        <button
+          onClick={refresh}
+          disabled={roster.isFetching || status.isFetching}
+          aria-label="Обновить список VIP"
+          className="rounded-lg border border-white/15 p-2 hover:text-pink-300"
+        >
+          <RefreshCw
+            size={17}
+            className={roster.isFetching || status.isFetching ? 'animate-spin' : ''}
+          />
+        </button>
       </SectionHeader>
-
-      <div className="flex flex-1 p-6">
-        <div className="w-full max-w-3xl rounded-lg border border-white/10 bg-white/[0.03] p-5 text-sm">
-          <div className="flex items-start gap-3">
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[var(--accent)]" />
-            <div>
-              <h2 className="font-social text-[var(--text)]">Пул VIP-статусов</h2>
-              <p className="mt-2 leading-relaxed text-[var(--text-muted)]">
-                В пул попадают только пользователи, получившие VIP через эту механику.
-                Обычные VIP канала не затрагиваются. При переполнении пула появляются
-                четыре награды для попытки украсть самый старый статус.
+      <div className="space-y-4 p-3 sm:p-6">
+        {vip && !vip.token_connected && (
+          <p>Для загрузки VIP подключите аккаунт стримера в окне «Воровство випок».</p>
+        )}
+        {(status.error || roster.error) && (
+          <p role="alert" className="text-amber-300">
+            {(status.error ?? roster.error)?.message}{' '}
+            {data && 'Показан последний полученный список.'}
+          </p>
+        )}
+        {(status.isLoading || roster.isLoading) && <p>Загружаем VIP…</p>}
+        {data && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {Object.entries(filters).map(([key, label]) => (
+                  <button
+                    key={key}
+                    aria-pressed={filter === key}
+                    onClick={() => setFilter(key)}
+                    className="rounded-lg px-3 py-2 text-sm text-[var(--text-muted)] hover:bg-white/5 aria-pressed:bg-[var(--accent)] aria-pressed:text-black"
+                  >
+                    {label} <b className="ml-1 tabular-nums">{counts[key]}</b>
+                  </button>
+                ))}
+              </div>
+              <label className="flex w-full items-center gap-2 rounded-lg border border-white/15 bg-black/15 px-3 py-2 focus-within:border-pink-400 sm:w-60">
+                <Search size={16} />
+                <input
+                  type="search"
+                  aria-label="Поиск VIP"
+                  placeholder="Имя, логин или ID"
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </label>
+            </div>
+            {!!data.missing && (
+              <p className="text-sm text-amber-300">
+                Twitch не подтвердил активные выдачи бота ({data.missing}). Они исключены
+                из списка.
               </p>
+            )}
+            <div className="overflow-hidden rounded-xl border border-pink-200/10 bg-[var(--card-bg)]">
+              <div className="vip-line hidden bg-pink-300/5 py-3 text-xs font-medium text-pink-200 md:grid">
+                <span>Зритель</span>
+                <span>Источник</span>
+                <span>Выдача</span>
+                <span>Срок VIP</span>
+                <span>Воровство</span>
+              </div>
+              <ul>
+                {visible.map((row) => (
+                  <Member
+                    key={row.twitch_id}
+                    row={row}
+                    vip={stale ? undefined : vip}
+                    now={now}
+                  />
+                ))}
+              </ul>
+              {!visible.length && (
+                <p className="p-10 text-center text-sm text-[var(--text-muted)]">
+                  {rows.length
+                    ? 'По этим условиям никто не найден'
+                    : 'На канале пока нет VIP'}
+                </p>
+              )}
             </div>
-          </div>
-
-          <div className="mt-5 rounded-md border border-white/10 p-4">
-            <div className="flex items-center gap-2 text-[var(--text)]">
-              <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-              <span className="font-medium">Streamer-токен Twitch</span>
-            </div>
-            <p className="mt-2 text-[var(--text-muted)]">
-              {tokenConnected
-                ? 'Подключён. Токен хранится отдельно от обычной авторизации бота.'
-                : 'Не подключён. Для управления наградами, VIP и таймаутами нужен отдельный токен аккаунта канала.'}
+            <p className="text-xs text-[var(--text-muted)]">
+              В пуле {vip?.pool_active} из {vip?.pool_size}. Первым в очереди на кражу
+              стоит тот, кто дольше всех в пуле.
             </p>
-            {!tokenConnected ? (
-              <button
-                type="button"
-                onClick={goToStreamerLogin}
-                className="mt-3 rounded-md bg-[var(--accent)] px-3 py-1.5 text-sm font-medium text-black hover:opacity-90"
-              >
-                Подключить streamer-токен
-              </button>
-            ) : null}
-            {streamer.data?.requested_scopes?.length ? (
-              <p className="mt-3 text-xs text-[var(--text-muted)]">
-                Запрашиваемые права: {streamer.data.requested_scopes.join(', ')}
-              </p>
-            ) : null}
-          </div>
-
-          {vip ? (
-            <VipSettingsForm
-              key={`${vip.pool_size}-${vip.base_reward_cost}-${vip.steal_costs['20']}-${vip.steal_costs['40']}-${vip.steal_costs['60']}-${vip.steal_costs['80']}-${vip.timeouts['20']}-${vip.timeouts['40']}-${vip.timeouts['60']}-${vip.timeouts['80']}`}
-              status={vip}
-            />
-          ) : null}
-        </div>
+          </>
+        )}
       </div>
+      {open && vip && <VipSettings vip={vip} close={() => setOpen(false)} />}
     </div>
   )
 }

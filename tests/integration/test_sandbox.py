@@ -30,6 +30,8 @@ async def setup_profile(pg_sessions, monkeypatch, profile):
 @pytest.mark.parametrize("profile, games", [("empty", 0), ("demo", 150)])
 async def test_local_sessions_and_catalog(pg_sessions, monkeypatch, profile, games):
     await setup_profile(pg_sessions, monkeypatch, profile)
+    from sandbox.seventv import populate_history
+    await populate_history()
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=create_app()), base_url=worker.ORIGIN) as prod:
         assert (await prod.post("/api/sandbox/lotto/fill")).status_code == 404
         assert (await prod.get("/api/sandbox/dashboard")).status_code == 404
@@ -49,6 +51,9 @@ async def test_local_sessions_and_catalog(pg_sessions, monkeypatch, profile, gam
     async with httpx.AsyncClient(transport=transport, base_url=worker.ORIGIN) as client:
         assert (await client.get("/api/sandbox")).status_code == 403
         client.headers.update({"x-sandbox-key": "unit-test", "origin": worker.ORIGIN})
+        styles = (await client.get("/api/v1/users/styles?keys=sandboxowner&keys=i:990000001")).json()
+        assert styles["sandboxowner"]["paint"]["background"].startswith("linear-gradient(")
+        assert styles["sandboxowner"] == styles["i:990000001"]
         path = "/api/sandbox/session/"
         assert (await client.post(path + "1")).status_code == 403
         state = (await client.get("/api/sandbox")).json()
@@ -61,6 +66,69 @@ async def test_local_sessions_and_catalog(pg_sessions, monkeypatch, profile, gam
             me = (await client.get("/api/v1/auth/me")).json()
             assert me["role"] == role
             assert me["is_service_banned"] == (i == 6)
+            catalog = await client.get("/api/v1/7tv/set")
+            assert catalog.status_code == (200 if i <= 3 else 403)
+            choices = await client.get("/api/v1/7tv/sets")
+            assert choices.status_code == catalog.status_code
+            usage = await client.get("/api/v1/7tv/popularity?days=1")
+            assert usage.status_code == catalog.status_code
+            history = await client.get("/api/v1/7tv/history")
+            assert history.status_code == catalog.status_code
+            if i == 1:
+                from sandbox.seventv import DemoCatalog, WINTER
+                happy, pog, kekw, cat, _, heart = [item["id"] for item in DemoCatalog.active[:6]]
+                assert usage.json()["counts"] == ({pog: 2, kekw: 1} if games else {})
+                assert (await client.get("/api/v1/7tv/popularity?days=31")).status_code == 422
+                async with pg_sessions.begin() as db:
+                    await db.execute(text("""
+                        INSERT INTO chat_messages(user_id,streamer_id,message,created_at,is_command,deleted_at)
+                        VALUES (1,2,'Pog! pog xPog Heart  Heart',(now() AT TIME ZONE 'UTC') - interval '1 minute',false,null),
+                               (1,2,'Pog',(now() AT TIME ZONE 'UTC') - interval '1 minute',true,null),
+                               (1,2,'Pog',(now() AT TIME ZONE 'UTC') - interval '1 minute',false,(now() AT TIME ZONE 'UTC') - interval '1 minute'),
+                               (1,1,'Pog',(now() AT TIME ZONE 'UTC') - interval '1 minute',false,null)
+                    """))
+                weekly = await client.get("/api/v1/7tv/popularity?days=7")
+                assert weekly.json()["counts"] == ({heart: 2, pog: 2, kekw: 3} if games else {heart: 2})
+            if i == 1:
+                assert history.json()["items"][0]["old_alias"] == "HappyCat"
+                async with pg_sessions.begin() as db:
+                    await db.execute(text("""
+                        INSERT INTO chat_messages(user_id,streamer_id,message,created_at)
+                        VALUES (1,2,'Snow Pog KEKW KEKW PeepoHappy','2020-01-01 21:00'),
+                               (1,2,'KEKW Snow','2020-02-01 00:00'),
+                               (1,2,'PeepoHappy peepoHappy Pog','2020-02-28 20:59'),
+                               (1,2,'Snow Pog','2020-02-28 21:00')
+                    """))
+                endpoint = "/api/v1/7tv/popularity"
+                period = dict(start="2020-01-02T00:00:00+03:00", end="2020-02-29T00:00:00+03:00")
+                assert (await client.get(endpoint, params=period)).json()["counts"] == {pog: 2, happy: 2, kekw: 1 + bool(games)}
+                both = await client.get(endpoint, params=dict(period, set_id=WINTER))
+                assert both.json()["counts"] == {
+                    pog: 2, happy: 2, kekw: 1 + bool(games),
+                    DemoCatalog.winter[2]["id"]: 4 if games else 2, DemoCatalog.winter[4]["id"]: 1,
+                }
+                async with pg_sessions.begin() as db:
+                    await db.execute(text("""
+                        INSERT INTO chat_messages(user_id,streamer_id,message,created_at)
+                        VALUES (1,2,'HappyCat','2026-06-11 11:59'),
+                               (1,2,'HappyCat HappyCat catJam','2026-06-11 12:00'),
+                               (1,2,'HappyCat catJam','2026-06-12 12:00')
+                    """))
+                renamed = await client.get(endpoint, params=dict(
+                    start="2026-06-11T11:59:00Z", end="2026-06-12T12:00:01Z",
+                ))
+                assert renamed.json()["counts"][cat] == (5 if games else 3)
+                for invalid in ({}, dict(period, days=1), dict(start=period["start"]),
+                                dict(period, end=period["start"]), dict(period, set_id="bad")):
+                    assert (await client.get(endpoint, params=invalid)).status_code == 422
+                assert catalog.json()["name"] == "Sandbox"
+                assert choices.json()[1]["id"] == WINTER
+                second = await client.get("/api/v1/7tv/set", params={"set_id": WINTER})
+                assert second.json()["id"] == WINTER
+                assert (await client.get("/api/v1/7tv/set?set_id=bad")).status_code == 422
+                assert (await client.get("/api/v1/7tv/set?set_id=" + "9" * 24)).status_code == 404
+                found = await client.get("/api/v1/7tv/search?tag=Christmas&query=cat")
+                assert found.json()["items"][0]["alias"] == "catJamChristmas"
             if games:
                 endpoint = "/api/v1/games/1/tags"
                 assert (await client.patch(endpoint, json={})).status_code == 403
@@ -491,7 +559,7 @@ async def test_dashboard_scenarios_and_log_access(pg_sessions, monkeypatch):
             assert {row["source"] for row in data["events"]} <= allowed
 
 
-async def test_lotto_sandbox_round(pg_sessions, monkeypatch):
+async def test_lotto_sandbox_round(pg_sessions, monkeypatch, tmp_path):
     from config import settings
     from sandbox.chat import LocalChat
     from services import command_registry, runtime
@@ -503,6 +571,8 @@ async def test_lotto_sandbox_round(pg_sessions, monkeypatch):
     monkeypatch.setattr(command_registry, "COMMANDS_INFO", {})
     monkeypatch.setattr(command_registry, "COMMAND_ALIASES", {})
     app = worker.make_app()
+    monkeypatch.setenv("MEDIA_STORAGE_DIR", str(tmp_path / "media"))
+    await app.state.vip.restore()
     chat = LocalChat()
     chat.mount(app)
     path = "/api/v1/interactive/lotto"
@@ -546,17 +616,66 @@ async def test_lotto_sandbox_round(pg_sessions, monkeypatch):
         assert chat.history[-1]["kind"] == "bot"
         assert winner["name"] in chat.history[-1]["text"]
         prize = {"ticket_id": winner["id"], "days": 3}
+        vip = "/api/sandbox/lotto/vip"
+        people = (await client.get(vip)).json()["players"]
+        viewer = next(row["id"] for row in people if row["name"] == winner["name"])
+
+        async def simulate(action, user=viewer):
+            response = await client.post(vip, json={"user": user, "action": action})
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        body = {"user": viewer, "action": "add"}
+        assert (await client.post(vip, json=body, headers={"X-CSRF-Token": "wrong"})).status_code == 403
+        directory = "/api/v1/vip/members"
+        switch = "/api/v1/vip/status"
+        assert not (await client.get(switch)).json()["enabled"]
+        await simulate("add")
+        assert (await client.get(directory)).json()["members"][0]["source"] == "external"
+        assert (await client.post(path + "/vip", json=prize)).status_code == 409
+        await simulate("remove")
+        await simulate("buy", "demo-a")
+        assert "Штраф" in str((await simulate("lose", "demo-b"))["events"])
+        assert "VIP снят" in str((await simulate("win", "demo-b"))["events"])
+        assert "Ответ потерян" in str((await simulate("uncertain", "demo-a"))["events"])
         assert (await client.post(path + "/vip", json=prize)).json()["history"][0]["vip_status"] == "active"
         assert (await client.post(path + "/vip", json=prize)).status_code == 409
+        for kind in ("buy", "win", "lose"):
+            result = await simulate(kind)
+            assert result["events"][1] == "Баллы возвращены"
+            assert next(p for p in result["players"] if p["id"] == viewer)["source"] == "lotto"
+        snapshot = (await client.get(directory)).json()
+        rows = {row["twitch_id"]: row for row in snapshot["members"]}
+        assert rows[viewer]["source"] == "lotto" and rows[viewer]["expires_at"]
+        assert rows["demo-b"]["position"] == 1 and rows["demo-b"]["granted_at"]
+        assert rows["demo-a"]["source"] == "review"
+        assert snapshot["missing"] == 0
+        assert (await client.patch("/api/v1/vip/settings", json={"pool_size": 1})).status_code == 200
+        enabled = (await client.patch(switch, json={"enabled": True})).json()
+        assert enabled["enabled"] and enabled["mode"] == "steal"
+        assert not (await client.patch(switch, json={"enabled": False})).json()["enabled"]
+        await simulate("remove", "demo-b")
+        assert (await client.get(directory)).json()["missing"] == 1
+        await simulate("add", "demo-b")
+        await login(5)
+        assert (await client.get(directory)).status_code == 403
+        await login(1)
         current = (await client.get(path)).json()["history"][0]
         decision = {"ticket_id": winner["id"], "revision": current["vip_revision"], "decision": "manual"}
         url = path + "/vip/decision"
         assert (await client.post(url, json=decision, headers={"X-CSRF-Token": "wrong"})).status_code == 403
         await login(3)
+        assert (await client.get(vip)).status_code == 403
+        assert (await client.post(vip, json=body)).status_code == 403
         assert (await client.post(url, json=decision)).status_code == 403
         await login(2)
         assert (await client.post(url, json=decision)).json()["history"][0]["vip_status"] == "manual"
         assert (await client.post(url, json=decision)).status_code == 409
+        restored = worker.make_app().state.vip
+        await restored.restore()
+        assert restored.roles == app.state.vip.roles
+        assert viewer in restored.roles
+        assert (await client.post(vip, json={"user": viewer, "action": "expire"})).status_code == 409
 
 
 async def test_recap_uses_local_twitch_and_releases_session(pg_sessions, monkeypatch):
@@ -586,12 +705,13 @@ async def test_recap_uses_local_twitch_and_releases_session(pg_sessions, monkeyp
         recap = await events.recap(db, 2)
         assert len(recap.marathons) == 5
         assert [s.stream_id for s in recap.loudest] == [3, 4, 5, 6, 7]
-        assert recap.loudest[0].seconds_per_message == 39
+        assert recap.loudest[0].messages_per_second == pytest.approx(20 / (13 * 60))
         assert recap.chatters[0].image_url == "/sandbox/avatar.svg"
         assert "twitch_id" not in recap.model_dump()["chatters"][0]
         awards = await events.clips(db)
         assert len(awards.clips) == 6 and awards.clipmakers[0].count == 2
         assert all(row.url.startswith("/dev#") for row in awards.clips)
+        assert all(row.creator_name and row.creator_user_id for row in awards.clips)
         sources.scenarios["twitch"] = Scenario(mode="timeout", once=True)
         assert (await events.recap(db, 2)).chatters[0].image_url is None
         sources.scenarios["twitch"] = Scenario(mode="503", once=True)

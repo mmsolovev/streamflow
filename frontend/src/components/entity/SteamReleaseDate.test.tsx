@@ -7,8 +7,8 @@ describe('SteamReleaseDate', () => {
   it('shows a timestamp in Moscow with a tooltip', () => {
     const html = renderToStaticMarkup(<SteamReleaseDate date="2027-01-15" time="2027-01-14T22:15:00Z" />)
     expect(html).toContain('15.01.2027')
-    expect(html).toContain('01:15 МСК')
-    expect(html).toContain('title="примерное время"')
+    expect(html).toContain('>01:15</time>')
+    expect(html).toContain('title="примерное время (МСК)"')
   })
 
   it('keeps a date-only release without a time', () => {

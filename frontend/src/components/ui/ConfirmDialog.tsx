@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 import { Modal } from '@/components/ui/Modal'
 
@@ -16,7 +17,7 @@ export function ConfirmDialog({
 }: {
   open: boolean
   title: string
-  message?: string
+  message?: ReactNode
   confirmLabel?: string
   onConfirm: () => void
   onCancel: () => void

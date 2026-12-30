@@ -11,7 +11,7 @@ import random
 from dataclasses import dataclass
 
 import aiohttp
-from sqlalchemy import func, select
+from sqlalchemy import Text, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import config.settings as app_settings
@@ -19,12 +19,14 @@ from services.twitch.vip import TwitchVipApi, TwitchVipError
 from services.twitch.tokens import get_streamer_access_token
 from database.db import AsyncSessionLocal
 from utils.time_utils import parse_twitch_time, utc_now_naive
-from services.reward_queue import checkpoint, claim_reward, lock_claim, recover_failure
+from services.vip_ownership import Owner, VipAccount, rejected
+from services.reward_queue import require_review, checkpoint, claim_reward, lock_claim, recover_failure
 from database.models import (
     TwitchReward,
     TwitchRewardRedemption,
     User,
     UserProfile,
+    VipOwnership,
     VipHistory,
     VipStealAttempt,
     VipStealPoolEntry,
@@ -291,12 +293,59 @@ async def _confirm_attempt(
     await session.commit()
 
 
+async def _retire(session, settings, entry, reason):
+    entry.revoked_at = utc_now_naive()
+    entry.revoke_reason = reason
+    history = await session.scalar(
+        select(VipHistory).where(
+            VipHistory.streamer_id == settings.streamer_id, VipHistory.user_id == entry.user_id,
+            VipHistory.revoked_at.is_(None), VipHistory.reason == "vip_steal_pool",
+        ).order_by(VipHistory.granted_at.desc()).limit(1)
+    )
+    if history:
+        history.revoked_at = entry.revoked_at
+
+
+async def _pool_full(session, settings, reward, active, capacity):
+    count = await session.scalar(select(func.count()).select_from(active.subquery()))
+    inflight = await session.scalar(
+        select(func.count()).select_from(VipStealAttempt)
+        .join(TwitchRewardRedemption, TwitchRewardRedemption.id == VipStealAttempt.redemption_id)
+        .where(VipStealAttempt.settings_id == settings.id,
+               VipStealAttempt.status.in_(("applying", "needs_review")),
+               VipStealAttempt.pool_entry_id.is_(None),
+               TwitchRewardRedemption.reward_id == reward.id)
+    )
+    return count + inflight >= capacity
+
+
+async def _reserve_swap(session, active, broadcaster_id, swap):
+    candidate = (await session.execute(
+        active.add_columns(User.twitch_user_id)
+        .join(User, User.id == VipStealPoolEntry.user_id)
+        .join(VipOwnership, (VipOwnership.broadcaster_id == broadcaster_id)
+              & (VipOwnership.twitch_id == User.twitch_user_id)
+              & (VipOwnership.source == "pool")
+              & (VipOwnership.reference == cast(VipStealPoolEntry.id, Text)))
+        .order_by(VipStealPoolEntry.granted_at, VipStealPoolEntry.id)
+        .limit(1).with_for_update(of=VipStealPoolEntry, skip_locked=True)
+    )).one_or_none()
+    if not candidate:
+        return None, None
+    entry, old_id = candidate
+    previous = VipAccount(broadcaster_id, old_id)
+    if not await previous.transfer(session, Owner("pool", entry.id), swap):
+        return None, None
+    return entry, previous
+
+
 async def _process_attempt(
     session: AsyncSession,
     settings: VipStealSettings,
     attempt: VipStealAttempt,
     api: TwitchVipApi,
     broadcaster_id: str,
+    *, roll: int | None = None,
 ) -> None:
     if not await lock_claim(session, attempt):
         return
@@ -313,183 +362,140 @@ async def _process_attempt(
         await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
         return
 
-    reward = await session.get(TwitchReward, redemption.reward_id)
-    if reward is not None and reward.title == REWARD_SPECS[0].title:
-        # Наполнение пула: добавляем только нового участника и записываем VIP
-        # в локальный пул до обработки следующей кражи.
-        existing_entry = (
-            await session.execute(
-                select(VipStealPoolEntry).where(
-                    VipStealPoolEntry.settings_id == settings.id,
-                    VipStealPoolEntry.user_id == user.id,
-                    VipStealPoolEntry.revoked_at.is_(None),
-                )
-            )
-        ).scalar_one_or_none()
-        active_count = int(
-            (await session.execute(
-                select(func.count(VipStealPoolEntry.id)).where(
-                    VipStealPoolEntry.settings_id == settings.id,
-                    VipStealPoolEntry.revoked_at.is_(None),
-                )
-            )).scalar_one()
-        )
-        if existing_entry is not None or active_count >= settings.pool_size or not user.twitch_user_id:
-            await _refund(session, api, broadcaster_id, redemption, reason="Пул VIP уже заполнен или пользователь уже в пуле")
-            attempt.status = "refunded"
-            attempt.processed_at = utc_now_naive()
-            await session.commit()
-            return
-        await checkpoint(session, attempt, "applying", utc_now_naive())
+    async def cancel(reason):
+        if attempt.status != "refunding":
+            await checkpoint(session, attempt, "refunding", utc_now_naive())
         try:
-            await api.add_vip(broadcaster_id, str(user.twitch_user_id))
-            entry = VipStealPoolEntry(
-                settings_id=settings.id,
-                user_id=user.id,
-                source_redemption_id=redemption.id,
-                granted_at=utc_now_naive(),
-            )
-            session.add(entry)
-            await session.flush()
-            attempt.pool_entry_id = entry.id
-            session.add(
-                VipHistory(
-                    streamer_id=settings.streamer_id,
-                    user_id=user.id,
-                    granted_at=entry.granted_at,
-                    reason="vip_steal_pool",
-                )
-            )
-        except Exception as exc:
-            if attempt.pool_entry_id:
-                attempt.status = "awaiting_fulfillment"
-                attempt.error_message = str(exc)[:1000]
-            else:
-                try:
-                    await _refund(session, api, broadcaster_id, redemption, reason="Не удалось выдать VIP")
-                    attempt.status = "refunded"
-                    attempt.processed_at = utc_now_naive()
-                except Exception as refund_exc:
-                    attempt.status = "queued"
-                    attempt.error_message = str(refund_exc)[:1000]
-            await session.commit()
-            return
-        await checkpoint(session, attempt, "processing", utc_now_naive())
-        await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
-        return
-
-    # Persist the phase before locking the pool entry so the lock survives the swap.
-    await checkpoint(session, attempt, "applying", utc_now_naive())
-    pool_entry = (
-        await session.execute(
-            select(VipStealPoolEntry)
-            .where(VipStealPoolEntry.settings_id == settings.id, VipStealPoolEntry.revoked_at.is_(None))
-            .order_by(VipStealPoolEntry.granted_at, VipStealPoolEntry.id)
-            .with_for_update(skip_locked=True)
-            .limit(1)
-        )
-    ).scalar_one_or_none()
-    if pool_entry is None:
-        await _refund(session, api, broadcaster_id, redemption, reason="В пуле нет VIP для кражи")
-        attempt.status = "refunded"
-        attempt.processed_at = utc_now_naive()
-        await session.commit()
-        return
-
-    old_user = await session.get(User, pool_entry.user_id)
-    if old_user is None or not old_user.twitch_user_id or not user.twitch_user_id:
-        await _refund(session, api, broadcaster_id, redemption, reason="Не найден Twitch ID участника пула")
-        attempt.status = "refunded"
-        attempt.processed_at = utc_now_naive()
-        await session.commit()
-        return
-
-    already_in_pool = (
-        await session.execute(
-            select(VipStealPoolEntry).where(
-                VipStealPoolEntry.settings_id == settings.id,
-                VipStealPoolEntry.user_id == user.id,
-                VipStealPoolEntry.revoked_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if already_in_pool is not None:
-        await _refund(session, api, broadcaster_id, redemption, reason="Пользователь уже находится в VIP-пуле")
-        attempt.status = "refunded"
-        attempt.processed_at = utc_now_naive()
-        await session.commit()
-        return
-
-    if random.randint(1, 100) > attempt.chance_percent:
-        try:
-            await api.timeout(broadcaster_id, broadcaster_id, str(user.twitch_user_id), attempt.timeout_seconds)
-        except Exception as exc:
-            await _refund(session, api, broadcaster_id, redemption, reason=f"Не удалось применить штраф: {exc}")
-            attempt.status = "refunded"
+            await _refund(session, api, broadcaster_id, redemption, reason=reason)
+        except RefundFailed as exc:
+            attempt.status = "retry_refund"
             attempt.error_message = str(exc)[:1000]
+        else:
+            attempt.status = "refunded"
+            attempt.error_message = reason
             attempt.processed_at = utc_now_naive()
-            await session.commit()
-            return
-        await checkpoint(session, attempt, "confirming_timeout", utc_now_naive())
-        await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
+        await session.commit()
+
+    if attempt.status == "refunding":
+        await cancel("Повтор возврата баллов")
         return
+
+    reward = await session.get(TwitchReward, redemption.reward_id)
+    base = reward.title == REWARD_SPECS[0].title
+    target = VipAccount(broadcaster_id, user.twitch_user_id)
+    pending = Owner("pool_attempt", attempt.id)
+    swap = Owner("pool_swap", attempt.id)
+    pool_entry = previous = None
+
+    # Serialize capacity checks only until reservations are committed.
+    capacity = await session.scalar(
+        select(VipStealSettings.pool_size).where(VipStealSettings.id == settings.id).with_for_update()
+    )
+    active = select(VipStealPoolEntry).where(
+        VipStealPoolEntry.settings_id == settings.id, VipStealPoolEntry.revoked_at.is_(None),
+    )
+    if (not user.twitch_user_id
+            or await session.scalar(active.where(VipStealPoolEntry.user_id == user.id))
+            or not await target.reserve(session, pending)):
+        await cancel("VIP уже есть или недоступен")
+        return
+
+    async def release_reservations(*, missing=False):
+        if not await target.release(session, pending):
+            raise RuntimeError("VIP reservation lost")
+        if previous:
+            if missing:
+                await _retire(session, settings, pool_entry, "missing")
+                restored = await previous.release(session, swap)
+            else:
+                restored = await previous.transfer(session, swap, Owner("pool", pool_entry.id))
+            if not restored:
+                raise RuntimeError("VIP swap reservation lost")
+
+    async def abandon(reason, *, missing=False):
+        await release_reservations(missing=missing)
+        await cancel(reason)
+
+    if base:
+        if await _pool_full(session, settings, reward, active, capacity):
+            await abandon("Пул VIP заполнен")
+            return
+    else:
+        pool_entry, previous = await _reserve_swap(session, active, broadcaster_id, swap)
+        if not previous:
+            await abandon("В пуле нет доступных VIP")
+            return
+
+    attempt.status = "applying"
+    attempt.processing_started_at = utc_now_naive()
+    await session.commit()
+
+    async def review(message):
+        if await lock_claim(session, attempt):
+            require_review(attempt)
+            attempt.error_message = message[:1000]
+            await session.commit()
 
     try:
-        await api.remove_vip(broadcaster_id, str(old_user.twitch_user_id))
-        try:
-            await api.add_vip(broadcaster_id, str(user.twitch_user_id))
-        except Exception:
-            # Сначала стараемся вернуть именно старого участника пула. В БД
-            # его статус меняется только после успешной замены.
-            await api.add_vip(broadcaster_id, str(old_user.twitch_user_id))
-            raise
-        new_entry = VipStealPoolEntry(
-            settings_id=settings.id,
-            user_id=user.id,
-            source_redemption_id=redemption.id,
-            granted_at=utc_now_naive(),
-        )
-        session.add(new_entry)
-        await session.flush()
-        pool_entry.revoked_at = utc_now_naive()
-        pool_entry.revoke_reason = "stolen"
-        attempt.pool_entry_id = new_entry.id
-        session.add(
-            VipHistory(
-                streamer_id=settings.streamer_id,
-                user_id=user.id,
-                granted_at=new_entry.granted_at,
-                reason="vip_steal_pool",
-            )
-        )
-        old_history = (
-            await session.execute(
-                select(VipHistory)
-                .where(
-                    VipHistory.streamer_id == settings.streamer_id,
-                    VipHistory.user_id == old_user.id,
-                    VipHistory.revoked_at.is_(None),
-                    VipHistory.reason == "vip_steal_pool",
-                )
-                .order_by(VipHistory.granted_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if old_history is not None:
-            old_history.revoked_at = utc_now_naive()
-    except Exception as exc:
-        attempt.status = "awaiting_fulfillment" if attempt.pool_entry_id else "refunded"
-        attempt.error_message = str(exc)[:1000]
-        attempt.processed_at = None if attempt.status == "awaiting_fulfillment" else utc_now_naive()
-        if attempt.status == "refunded":
-            try:
-                await _refund(session, api, broadcaster_id, redemption, reason="Ошибка обработки кражи")
-            except Exception as refund_exc:
-                attempt.status = "queued"
-                attempt.error_message = str(refund_exc)[:1000]
-        await session.commit()
+        present = await api.is_vip(broadcaster_id, target.twitch_id)
+        missing = previous and not present and not await api.is_vip(broadcaster_id, previous.twitch_id)
+    except Exception:
+        if await lock_claim(session, attempt):
+            await abandon("Ошибка проверки VIP")
         return
-    await checkpoint(session, attempt, "processing", utc_now_naive())
+    if present or missing:
+        if await lock_claim(session, attempt):
+            await abandon("У зрителя уже есть VIP" if present else "VIP участника пула отсутствует",
+                          missing=missing)
+        return
+
+    if not await lock_claim(session, attempt):
+        return
+    await session.commit()
+    lost = previous and (roll if roll is not None else random.randint(1, 100)) > attempt.chance_percent
+    removed = False
+    try:
+        if lost:
+            await api.timeout(broadcaster_id, broadcaster_id, target.twitch_id, attempt.timeout_seconds)
+        else:
+            if previous:
+                await previous.revoke(session, swap, api)
+                removed = True
+            await target.grant(session, pending, api)
+    except Exception as exc:
+        if not rejected(exc):
+            await review(f"Неизвестен результат операции: {exc}")
+            return
+        if removed:
+            try:
+                await previous.grant(session, swap, api)
+            except Exception as restore_error:
+                await review(f"Не подтверждён возврат VIP: {restore_error}")
+                return
+        if await lock_claim(session, attempt):
+            await abandon(f"Twitch отклонил операцию: {exc}")
+        return
+
+    if not await lock_claim(session, attempt):
+        return
+    if lost:
+        await release_reservations()
+        await checkpoint(session, attempt, "confirming_timeout", utc_now_naive())
+    else:
+        entry = VipStealPoolEntry(settings_id=settings.id, user_id=user.id,
+                                  source_redemption_id=redemption.id, granted_at=utc_now_naive())
+        session.add(entry)
+        await session.flush()
+        if not await target.transfer(session, pending, Owner("pool", entry.id)):
+            raise RuntimeError("VIP reservation lost")
+        if previous:
+            if not await previous.release(session, swap):
+                raise RuntimeError("VIP swap reservation lost")
+            await _retire(session, settings, pool_entry, "stolen")
+        attempt.pool_entry_id = entry.id
+        session.add(VipHistory(streamer_id=settings.streamer_id, user_id=user.id,
+                               granted_at=entry.granted_at, reason="vip_steal_pool"))
+        await checkpoint(session, attempt, "processing", utc_now_naive())
     await _confirm_attempt(session, attempt, api, broadcaster_id, redemption)
 
 
@@ -516,7 +522,6 @@ async def _worker_tick(logger) -> None:
                     except Exception as exc:
                         await recover_failure(
                             work_session, VipStealAttempt, attempt_id, exc,
-                            refund_failed=isinstance(exc, RefundFailed),
                         )
                         logger.warning("[VIP] attempt %s interrupted: %s", attempt_id, exc)
                 if inserted:
@@ -586,13 +591,17 @@ async def get_vip_status(session: AsyncSession) -> dict:
     }
 
 
-async def set_vip_enabled(session: AsyncSession, enabled: bool) -> dict:
+async def channel_client(session):
+    _, broadcaster_id, token = await _context(session)
+    return TwitchVipApi(token), broadcaster_id
+
+
+async def set_vip_enabled(session: AsyncSession, enabled: bool, *, client_factory=None) -> dict:
     streamer_id = await resolve_primary_streamer_id(session)
     settings = await get_or_create_settings(session, streamer_id)
     if enabled:
         try:
-            _, broadcaster_id, token = await _context(session)
-            api = TwitchVipApi(token)
+            api, broadcaster_id = await (client_factory or channel_client)(session)
             settings.enabled = True
             settings.updated_at = utc_now_naive()
             await session.flush()
@@ -609,15 +618,15 @@ async def set_vip_enabled(session: AsyncSession, enabled: bool) -> dict:
         # предупреждение попадёт в лог — восстановить паузу можно после
         # повторной авторизации streamer-токена.
         try:
-            _, broadcaster_id, token = await _context(session)
-            await _sync_rewards(session, settings, TwitchVipApi(token), broadcaster_id)
+            api, broadcaster_id = await (client_factory or channel_client)(session)
+            await _sync_rewards(session, settings, api, broadcaster_id)
         except Exception as exc:
             get_logger("vip_steal").warning("[VIP] could not pause Twitch rewards while disabling: %s", exc)
     await session.commit()
     return await get_vip_status(session)
 
 
-async def update_vip_settings(session: AsyncSession, values: dict[str, int]) -> dict:
+async def update_vip_settings(session: AsyncSession, values: dict[str, int], *, client_factory=None) -> dict:
     """Save admin-edited values and sync Twitch rewards when they are active."""
     streamer_id = await resolve_primary_streamer_id(session)
     settings = await get_or_create_settings(session, streamer_id)
@@ -642,8 +651,8 @@ async def update_vip_settings(session: AsyncSession, values: dict[str, int]) -> 
     if settings.enabled:
         # Пока механика включена, изменение стоимости/размера пула требует
         # доступного streamer-токена и сразу обновляет Twitch-награды.
-        _, broadcaster_id, token = await _context(session)
-        await _sync_rewards(session, settings, TwitchVipApi(token), broadcaster_id)
+        api, broadcaster_id = await (client_factory or channel_client)(session)
+        await _sync_rewards(session, settings, api, broadcaster_id)
 
     await session.commit()
     return await get_vip_status(session)

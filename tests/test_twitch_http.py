@@ -195,7 +195,7 @@ async def test_api_lifespan_closes_pool(monkeypatch):
     from backend import app
 
     monkeypatch.setattr(app, "AsyncSessionLocal", lambda: nullcontext(None))
-    for name in ("ensure_default_social_icons", "cleanup_expired_sessions_loop", "sync_twitch_bans_loop"):
+    for name in ("ensure_default_social_icons", "cleanup_expired_sessions_loop", "sync_twitch_bans_loop", "history_loop"):
         monkeypatch.setattr(app, name, AsyncMock())
     api = app.create_app()
     async with api.router.lifespan_context(api):

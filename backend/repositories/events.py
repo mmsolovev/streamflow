@@ -25,13 +25,13 @@ async def get_recap(session: AsyncSession, streamer_id: int) -> dict:
         .where(Stream.started_at >= START, Stream.started_at < END, Stream.duration_minutes > 0)
         .order_by(Stream.duration_minutes.desc(), Stream.id).limit(5)
     )).mappings().all()
-    interval = Stream.duration_minutes * 60.0 / func.count()
+    rate = func.count() / (Stream.duration_minutes * 60.0)
     loudest = (await session.execute(
-        select(*fields, interval.label("seconds_per_message"))
+        select(*fields, rate.label("messages_per_second"))
         .join(ChatMessage, ChatMessage.stream_id == Stream.id)
         .where(*messages, Stream.started_at >= START, Stream.started_at < END,
                Stream.duration_minutes > 0).group_by(Stream.id)
-        .order_by(interval.asc(), Stream.id).limit(5)
+        .order_by(rate.desc(), Stream.id).limit(5)
     )).mappings().all()
 
     counts = (
@@ -50,7 +50,7 @@ async def get_recap(session: AsyncSession, streamer_id: int) -> dict:
         .order_by(UserProfile.id.desc()).limit(1).correlate(leaders).scalar_subquery()
     )
     rows = await session.execute(
-        select(leaders, User.twitch_user_id.label("twitch_id"),
+        select(leaders, User.twitch_user_id.label("twitch_id"), UserProfile.login,
                func.coalesce(UserProfile.display_name, UserProfile.login, "Зритель").label("name"),
                UserProfile.profile_image_url.label("image_url"))
         .select_from(leaders).join(User, User.id == leaders.c.user_id)

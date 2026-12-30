@@ -19,6 +19,8 @@ os.environ.setdefault("BOT_LOG_FILE", "backend.log")
 from backend.config import get_backend_settings
 from services import twitch_http
 from services.lotto_vip import prize_loop
+from services.seventv_history import history_loop
+from services.nickname_styles import StyleWorker
 from pipeline.ingest.igdb_api import igdb_pool
 from backend.routers import (
     admin,
@@ -84,6 +86,9 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def workers(app: FastAPI):
+        app.state.styles = StyleWorker()
+        style_task = asyncio.create_task(app.state.styles.run())
+        history_task = asyncio.create_task(history_loop())
         lotto_task = asyncio.create_task(prize_loop())
         cleanup_task = asyncio.create_task(cleanup_expired_sessions_loop())
         ban_sync_task = asyncio.create_task(sync_twitch_bans_loop())
@@ -95,10 +100,12 @@ def create_app() -> FastAPI:
                 logger.exception("Failed to import placeholder social media icons")
             yield
         finally:
+            style_task.cancel()
+            history_task.cancel()
             lotto_task.cancel()
             cleanup_task.cancel()
             ban_sync_task.cancel()
-            await asyncio.gather(lotto_task, cleanup_task, ban_sync_task, return_exceptions=True)
+            await asyncio.gather(style_task, history_task, lotto_task, cleanup_task, ban_sync_task, return_exceptions=True)
 
     app = FastAPI(
         title="streamflow API",

@@ -70,6 +70,8 @@ def test_missing_clip_replaced_and_excluded_from_creator_total(monkeypatch):
     monkeypatch.setattr(recap_service, "lookup", lookup)
     awards = asyncio.run(recap_service.clip_awards(candidates))
     assert [clip["views"] for clip in awards["clips"]] == [60, 40, 30, 10, 5]
+    assert awards["clips"][0]["creator_name"] == "2"
+    assert awards["clips"][0]["creator_user_id"] == 2
     assert awards["clipmakers"][0]["name"] == "2"
     assert awards["clipmakers"][0]["views"] == 90
 
